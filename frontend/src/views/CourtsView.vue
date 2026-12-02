@@ -231,9 +231,9 @@ onMounted(() => {
               </span>
               <span class="tabular-nums" style="font-weight: 700">
                 {{ occupancyMap[court._id].occupancyRate }}% ·
-                {{ occupancyMap[court._id].bookingsCount }} reservas ({{
-                  occupancyMap[court._id].bookedHours
-                }}h)
+                {{ occupancyMap[court._id].bookingsCount }}
+                {{ occupancyMap[court._id].bookingsCount === 1 ? 'aula' : 'aulas' }}
+                ({{ occupancyMap[court._id].enrolledStudentsCount }} alunos)
               </span>
             </div>
             <div class="occupancy-track">
@@ -259,7 +259,7 @@ onMounted(() => {
             "
           >
             <Button
-              label="Agendar nesta Quadra"
+              label="Agendar Aula"
               icon="pi pi-calendar-plus"
               size="small"
               :disabled="court.status === 'maintenance'"

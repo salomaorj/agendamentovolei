@@ -10,13 +10,17 @@ import {
   Booking,
   BookingDocument,
   BookingStatus,
+  MAX_STUDENTS_PER_CLASS,
 } from './schemas/booking.schema.js';
 import {
   Court,
   CourtDocument,
   CourtStatus,
 } from '../courts/schemas/court.schema.js';
-import { Team, TeamDocument } from '../teams/schemas/team.schema.js';
+import {
+  Student,
+  StudentDocument,
+} from '../students/schemas/student.schema.js';
 import { CreateBookingDto } from './dto/create-booking.dto.js';
 import { UpdateBookingDto } from './dto/update-booking.dto.js';
 import { QueryBookingDto } from './dto/query-booking.dto.js';
@@ -28,47 +32,42 @@ export class BookingsService {
     private readonly bookingModel: Model<BookingDocument>,
     @InjectModel(Court.name)
     private readonly courtModel: Model<CourtDocument>,
-    @InjectModel(Team.name)
-    private readonly teamModel: Model<TeamDocument>,
+    @InjectModel(Student.name)
+    private readonly studentModel: Model<StudentDocument>,
   ) {}
 
   async create(dto: CreateBookingDto): Promise<BookingDocument> {
-    const [court, team] = await Promise.all([
-      this.courtModel.findById(dto.courtId).exec(),
-      this.teamModel.findById(dto.teamId).exec(),
-    ]);
-
+    const court = await this.courtModel.findById(dto.courtId).exec();
     if (!court) {
       throw new NotFoundException('Quadra não encontrada.');
     }
-    if (!team) {
-      throw new NotFoundException('Time não encontrado.');
-    }
-    if (!team.active) {
-      throw new BadRequestException(
-        `O time "${team.name}" está inativo e não pode realizar agendamentos.`,
-      );
-    }
 
+    const uniqueStudentIds = Array.from(new Set(dto.studentIds ?? []));
+    const studentObjectIds = await this.validateAndResolveStudents(
+      uniqueStudentIds,
+    );
+
+    const endTime = dto.endTime ?? this.addOneHour(dto.startTime);
     const status = dto.status ?? BookingStatus.CONFIRMED;
+
     if (status !== BookingStatus.CANCELLED) {
-      this.validateCourtAvailabilityAndTime(court, dto.startTime, dto.endTime);
+      this.validateCourtAvailabilityAndTime(court, dto.startTime, endTime);
       await this.ensureNoConflicts({
         courtId: court._id,
-        teamId: team._id,
+        studentIds: studentObjectIds,
         date: dto.date,
         startTime: dto.startTime,
-        endTime: dto.endTime,
+        endTime,
       });
     }
 
     const created = new this.bookingModel({
       court: court._id,
-      team: team._id,
+      students: studentObjectIds,
+      maxStudents: MAX_STUDENTS_PER_CLASS,
       date: dto.date,
       startTime: dto.startTime,
-      endTime: dto.endTime,
-      bookingType: dto.bookingType,
+      endTime,
       coachName: dto.coachName?.trim() ?? '',
       status,
       notes: dto.notes?.trim() ?? '',
@@ -93,8 +92,8 @@ export class BookingsService {
     if (queryDto.courtId) {
       filter.court = new Types.ObjectId(queryDto.courtId);
     }
-    if (queryDto.teamId) {
-      filter.team = new Types.ObjectId(queryDto.teamId);
+    if (queryDto.studentId) {
+      filter.students = new Types.ObjectId(queryDto.studentId);
     }
     if (queryDto.status) {
       filter.status = queryDto.status;
@@ -103,65 +102,67 @@ export class BookingsService {
     return this.bookingModel
       .find(filter)
       .populate('court')
-      .populate('team')
+      .populate('students')
       .sort({ date: -1, startTime: 1 })
       .exec();
   }
 
   async findOne(id: string): Promise<BookingDocument> {
     if (!isValidObjectId(id)) {
-      throw new BadRequestException('ID do agendamento inválido.');
+      throw new BadRequestException('ID da aula inválido.');
     }
     const booking = await this.bookingModel
       .findById(id)
       .populate('court')
-      .populate('team')
+      .populate('students')
       .exec();
 
     if (!booking) {
-      throw new NotFoundException('Agendamento não encontrado.');
+      throw new NotFoundException('Aula não encontrada.');
     }
     return booking;
   }
 
   async update(id: string, dto: UpdateBookingDto): Promise<BookingDocument> {
     if (!isValidObjectId(id)) {
-      throw new BadRequestException('ID do agendamento inválido.');
+      throw new BadRequestException('ID da aula inválido.');
     }
     const existing = await this.bookingModel.findById(id).exec();
     if (!existing) {
-      throw new NotFoundException('Agendamento não encontrado.');
+      throw new NotFoundException('Aula não encontrada.');
     }
 
     const courtId = dto.courtId ?? existing.court.toString();
-    const teamId = dto.teamId ?? existing.team.toString();
     const date = dto.date ?? existing.date;
     const startTime = dto.startTime ?? existing.startTime;
-    const endTime = dto.endTime ?? existing.endTime;
+    const endTime =
+      dto.endTime ??
+      (dto.startTime !== undefined
+        ? this.addOneHour(startTime)
+        : this.normalizeEndTime(startTime, existing.endTime));
     const status = dto.status ?? existing.status;
 
-    const [court, team] = await Promise.all([
-      this.courtModel.findById(courtId).exec(),
-      this.teamModel.findById(teamId).exec(),
-    ]);
-
+    const court = await this.courtModel.findById(courtId).exec();
     if (!court) {
       throw new NotFoundException('Quadra não encontrada.');
     }
-    if (!team) {
-      throw new NotFoundException('Time não encontrado.');
-    }
-    if (dto.teamId && !team.active) {
-      throw new BadRequestException(
-        `O time "${team.name}" está inativo e não pode ser selecionado.`,
-      );
-    }
+
+    const existingStudentIdSet = new Set(
+      (existing.students ?? []).map((s) => s.toString()),
+    );
+    const studentObjectIds =
+      dto.studentIds !== undefined
+        ? await this.validateAndResolveStudents(
+            Array.from(new Set(dto.studentIds)),
+            existingStudentIdSet,
+          )
+        : (existing.students ?? []);
 
     if (status !== BookingStatus.CANCELLED) {
       this.validateCourtAvailabilityAndTime(court, startTime, endTime);
       await this.ensureNoConflicts({
         courtId: court._id,
-        teamId: team._id,
+        studentIds: studentObjectIds,
         date,
         startTime,
         endTime,
@@ -170,12 +171,12 @@ export class BookingsService {
     }
 
     existing.court = court._id;
-    existing.team = team._id;
+    existing.students = studentObjectIds;
+    existing.maxStudents = MAX_STUDENTS_PER_CLASS;
     existing.date = date;
     existing.startTime = startTime;
     existing.endTime = endTime;
     existing.status = status;
-    if (dto.bookingType !== undefined) existing.bookingType = dto.bookingType;
     if (dto.coachName !== undefined) existing.coachName = dto.coachName.trim();
     if (dto.notes !== undefined) existing.notes = dto.notes.trim();
 
@@ -192,11 +193,11 @@ export class BookingsService {
 
   async remove(id: string): Promise<{ deleted: boolean; id: string }> {
     if (!isValidObjectId(id)) {
-      throw new BadRequestException('ID do agendamento inválido.');
+      throw new BadRequestException('ID da aula inválido.');
     }
     const existing = await this.bookingModel.findById(id).exec();
     if (!existing) {
-      throw new NotFoundException('Agendamento não encontrado.');
+      throw new NotFoundException('Aula não encontrada.');
     }
     await this.bookingModel.deleteOne({ _id: existing._id }).exec();
     return { deleted: true, id };
@@ -212,7 +213,7 @@ export class BookingsService {
       this.bookingModel
         .find({ date, status: { $ne: BookingStatus.CANCELLED } })
         .populate('court')
-        .populate('team')
+        .populate('students')
         .sort({ startTime: 1 })
         .exec(),
     ]);
@@ -232,6 +233,10 @@ export class BookingsService {
           (this.timeToMinutes(b.endTime) - this.timeToMinutes(b.startTime)),
         0,
       );
+      const enrolledStudentsCount = courtBookings.reduce(
+        (acc, b) => acc + (b.students?.length ?? 0),
+        0,
+      );
       const occupancyRate =
         totalMinutes > 0
           ? Math.min(100, Math.round((bookedMinutes / totalMinutes) * 100))
@@ -243,23 +248,31 @@ export class BookingsService {
         bookedHours: Number((bookedMinutes / 60).toFixed(1)),
         totalHours: Number((totalMinutes / 60).toFixed(1)),
         occupancyRate,
+        enrolledStudentsCount,
       };
     });
+
+    const totalEnrolledStudents = courtsWithSchedule.reduce(
+      (acc, c) => acc + c.enrolledStudentsCount,
+      0,
+    );
 
     return {
       date,
       courts: courtsWithSchedule,
       totalBookings: bookings.length,
+      totalEnrolledStudents,
+      maxStudentsPerClass: MAX_STUDENTS_PER_CLASS,
     };
   }
 
   async getStats(date?: string) {
     const targetDate = date ?? this.getTodayDateString();
-    const [schedule, activeTeamsCount, totalTeamsCount, courts] =
+    const [schedule, activeStudentsCount, totalStudentsCount, courts] =
       await Promise.all([
         this.getDailySchedule(targetDate),
-        this.teamModel.countDocuments({ active: true }).exec(),
-        this.teamModel.countDocuments().exec(),
+        this.studentModel.countDocuments({ active: true }).exec(),
+        this.studentModel.countDocuments().exec(),
         this.courtModel.find().sort({ number: 1 }).exec(),
       ]);
 
@@ -273,7 +286,7 @@ export class BookingsService {
         status: { $in: [BookingStatus.CONFIRMED, BookingStatus.PENDING] },
       })
       .populate('court')
-      .populate('team')
+      .populate('students')
       .sort({ date: 1, startTime: 1 })
       .limit(6)
       .exec();
@@ -282,9 +295,11 @@ export class BookingsService {
       date: targetDate,
       totalCourts: courts.length,
       availableCourtsCount,
-      activeTeamsCount,
-      totalTeamsCount,
+      activeStudentsCount,
+      totalStudentsCount,
       todayBookingsCount: schedule.totalBookings,
+      todayEnrolledStudentsCount: schedule.totalEnrolledStudents,
+      maxStudentsPerClass: MAX_STUDENTS_PER_CLASS,
       courtsOccupancy: schedule.courts.map((c) => ({
         courtId: c.court._id,
         courtNumber: c.court.number,
@@ -294,9 +309,47 @@ export class BookingsService {
         totalHours: c.totalHours,
         occupancyRate: c.occupancyRate,
         bookingsCount: c.bookings.length,
+        enrolledStudentsCount: c.enrolledStudentsCount,
       })),
       upcomingBookings,
     };
+  }
+
+  private async validateAndResolveStudents(
+    studentIds: string[],
+    allowedInactiveIds: Set<string> = new Set(),
+  ): Promise<Types.ObjectId[]> {
+    if (studentIds.length > MAX_STUDENTS_PER_CLASS) {
+      throw new BadRequestException(
+        `Cada aula permite no máximo ${MAX_STUDENTS_PER_CLASS} alunos.`,
+      );
+    }
+    if (studentIds.length === 0) {
+      return [];
+    }
+
+    const students = await this.studentModel
+      .find({ _id: { $in: studentIds } })
+      .exec();
+
+    if (students.length !== studentIds.length) {
+      throw new NotFoundException(
+        'Um ou mais alunos selecionados não foram encontrados.',
+      );
+    }
+
+    const inactiveAdded = students.filter(
+      (s) => !s.active && !allowedInactiveIds.has(s._id.toString()),
+    );
+    if (inactiveAdded.length > 0) {
+      const names = inactiveAdded.map((s) => s.name).join(', ');
+      throw new BadRequestException(
+        `Não é possível matricular aluno(s) inativo(s): ${names}.`,
+      );
+    }
+
+    const studentMap = new Map(students.map((s) => [s._id.toString(), s._id]));
+    return studentIds.map((id) => studentMap.get(id)!);
   }
 
   private validateCourtAvailabilityAndTime(
@@ -306,7 +359,7 @@ export class BookingsService {
   ): void {
     if (court.status === CourtStatus.MAINTENANCE) {
       throw new BadRequestException(
-        `A ${court.name} está em manutenção e indisponível para agendamentos.`,
+        `A ${court.name} está em manutenção e indisponível para aulas.`,
       );
     }
 
@@ -315,21 +368,15 @@ export class BookingsService {
     const openMinutes = this.timeToMinutes(court.openTime);
     const closeMinutes = this.timeToMinutes(court.closeTime);
 
-    if (startMinutes >= endMinutes) {
+    if (startMinutes % 60 !== 0 || endMinutes % 60 !== 0) {
       throw new BadRequestException(
-        'O horário de término deve ser posterior ao horário de início.',
+        'As aulas são realizadas de hora em hora (horários cheios, ex: 08:00 às 09:00).',
       );
     }
 
-    const duration = endMinutes - startMinutes;
-    if (duration < 30) {
+    if (endMinutes - startMinutes !== 60) {
       throw new BadRequestException(
-        'A duração mínima de um agendamento é de 30 minutos.',
-      );
-    }
-    if (duration > 240) {
-      throw new BadRequestException(
-        'A duração máxima de um agendamento é de 4 horas.',
+        'Cada aula deve ter duração fixa de 1 hora (de hora em hora).',
       );
     }
 
@@ -342,7 +389,7 @@ export class BookingsService {
 
   private async ensureNoConflicts(params: {
     courtId: Types.ObjectId;
-    teamId: Types.ObjectId;
+    studentIds: Types.ObjectId[];
     date: string;
     startTime: string;
     endTime: string;
@@ -361,29 +408,65 @@ export class BookingsService {
 
     const courtConflict = await this.bookingModel
       .findOne({ ...baseFilter, court: params.courtId })
-      .populate('team')
       .populate('court')
       .exec();
 
     if (courtConflict) {
-      const conflictTeam = courtConflict.team as unknown as Team;
       const conflictCourt = courtConflict.court as unknown as Court;
       throw new ConflictException(
-        `Conflito de horário na ${conflictCourt?.name ?? 'quadra'}: já existe reserva de ${conflictTeam?.name ?? 'outro time'} das ${courtConflict.startTime} às ${courtConflict.endTime}.`,
+        `Já existe uma aula agendada na ${conflictCourt?.name ?? 'quadra'} das ${courtConflict.startTime} às ${courtConflict.endTime}.`,
       );
     }
 
-    const teamConflict = await this.bookingModel
-      .findOne({ ...baseFilter, team: params.teamId })
-      .populate('court')
-      .exec();
+    if (params.studentIds.length > 0) {
+      const studentConflicts = await this.bookingModel
+        .find({ ...baseFilter, students: { $in: params.studentIds } })
+        .populate('court')
+        .populate('students')
+        .exec();
 
-    if (teamConflict) {
-      const conflictCourt = teamConflict.court as unknown as Court;
-      throw new ConflictException(
-        `Este time já possui um agendamento na ${conflictCourt?.name ?? 'outra quadra'} das ${teamConflict.startTime} às ${teamConflict.endTime}.`,
-      );
+      if (studentConflicts.length > 0) {
+        const requestedSet = new Set(params.studentIds.map((id) => id.toString()));
+        const conflictDetails: string[] = [];
+
+        for (const conflict of studentConflicts) {
+          const conflictCourt = conflict.court as unknown as Court;
+          const conflictStudents = (conflict.students ?? []) as unknown as Student[];
+          const overlappingNames = conflictStudents
+            .filter((s) =>
+              requestedSet.has(
+                (s as unknown as { _id: Types.ObjectId })._id?.toString(),
+              ),
+            )
+            .map((s) => s.name);
+
+          if (overlappingNames.length > 0) {
+            conflictDetails.push(
+              `${overlappingNames.join(', ')} (${conflictCourt?.name ?? 'outra quadra'}, ${conflict.startTime}–${conflict.endTime})`,
+            );
+          }
+        }
+
+        if (conflictDetails.length > 0) {
+          throw new ConflictException(
+            `Conflito de horário para aluno(s) já inscrito(s) neste horário: ${conflictDetails.join('; ')}.`,
+          );
+        }
+      }
     }
+  }
+
+  private addOneHour(time: string): string {
+    const minutes = this.timeToMinutes(time) + 60;
+    const h = Math.floor(minutes / 60);
+    const m = minutes % 60;
+    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+  }
+
+  private normalizeEndTime(startTime: string, currentEndTime: string): string {
+    const diff =
+      this.timeToMinutes(currentEndTime) - this.timeToMinutes(startTime);
+    return diff === 60 ? currentEndTime : this.addOneHour(startTime);
   }
 
   private timeToMinutes(time: string): number {

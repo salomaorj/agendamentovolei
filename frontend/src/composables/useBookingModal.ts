@@ -3,7 +3,6 @@ import type { Booking } from '../types';
 
 export interface BookingModalPreset {
   courtId?: string;
-  teamId?: string;
   date?: string;
   startTime?: string;
   endTime?: string;

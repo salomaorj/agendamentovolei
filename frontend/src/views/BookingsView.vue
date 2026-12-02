@@ -14,7 +14,12 @@ import {
   courtsApi,
   extractErrorMessage,
 } from '../services/api';
-import type { Booking, BookingStatus, Court } from '../types';
+import {
+  MAX_STUDENTS_PER_CLASS,
+  type Booking,
+  type BookingStatus,
+  type Court,
+} from '../types';
 import {
   formatDateISO,
   formatDateShortPtBR,
@@ -37,28 +42,22 @@ const filterStatus = ref<BookingStatus | null>(null);
 const filterDate = ref<Date | null>(null);
 
 const statusOptions: { label: string; value: BookingStatus }[] = [
-  { label: 'Confirmado', value: 'confirmed' },
+  { label: 'Confirmada', value: 'confirmed' },
   { label: 'Pendente', value: 'pending' },
-  { label: 'Concluído', value: 'completed' },
-  { label: 'Cancelado', value: 'cancelled' },
+  { label: 'Concluída', value: 'completed' },
+  { label: 'Cancelada', value: 'cancelled' },
 ];
 
 const filteredBookings = computed(() => {
   const q = searchTerm.value.trim().toLowerCase();
   if (!q) return bookings.value;
   return bookings.value.filter((b) => {
-    const teamName = b.team?.name?.toLowerCase() ?? '';
-    const captain = b.team?.captainName?.toLowerCase() ?? '';
     const coach = b.coachName?.toLowerCase() ?? '';
     const notes = b.notes?.toLowerCase() ?? '';
-    const type = b.bookingType?.toLowerCase() ?? '';
-    return (
-      teamName.includes(q) ||
-      captain.includes(q) ||
-      coach.includes(q) ||
-      notes.includes(q) ||
-      type.includes(q)
+    const studentMatch = (b.students ?? []).some((s) =>
+      s.name.toLowerCase().includes(q),
     );
+    return studentMatch || coach.includes(q) || notes.includes(q);
   });
 });
 
@@ -85,7 +84,7 @@ async function fetchBookings() {
   } catch (err) {
     toast.add({
       severity: 'error',
-      summary: 'Erro ao carregar agendamentos',
+      summary: 'Erro ao carregar aulas',
       detail: extractErrorMessage(err),
       life: 4000,
     });
@@ -115,7 +114,7 @@ async function quickStatusChange(booking: Booking, status: BookingStatus) {
     toast.add({
       severity: 'success',
       summary: 'Status atualizado',
-      detail: `Agendamento marcado como ${getStatusMeta(status).label}.`,
+      detail: `Aula marcada como ${getStatusMeta(status).label}.`,
       life: 2800,
     });
     fetchBookings();
@@ -131,7 +130,7 @@ async function quickStatusChange(booking: Booking, status: BookingStatus) {
 
 function confirmDelete(booking: Booking) {
   confirm.require({
-    message: `Excluir o agendamento de "${booking.team?.name}" em ${formatDateShortPtBR(booking.date)} (${booking.startTime}–${booking.endTime})?`,
+    message: `Excluir a aula de ${formatDateShortPtBR(booking.date)} (${booking.startTime}–${booking.endTime}) na ${booking.court?.name ?? 'quadra'}?`,
     header: 'Confirmar Exclusão',
     icon: 'pi pi-exclamation-triangle',
     rejectProps: {
@@ -148,7 +147,7 @@ function confirmDelete(booking: Booking) {
         await bookingsApi.remove(booking._id);
         toast.add({
           severity: 'info',
-          summary: 'Agendamento removido',
+          summary: 'Aula removida',
           life: 2800,
         });
         fetchBookings();
@@ -184,14 +183,15 @@ onMounted(async () => {
   <section>
     <div class="page-header">
       <div>
-        <h1 class="page-title">Agendamentos</h1>
+        <h1 class="page-title">Aulas</h1>
         <p class="page-subtitle">
-          Histórico completo e gestão de reservas das Quadras 1 e 2.
+          Histórico completo e gestão de aulas de hora em hora (até
+          {{ MAX_STUDENTS_PER_CLASS }} alunos por aula) nas Quadras 1 e 2.
         </p>
       </div>
       <Button
         id="btn-bookings-new"
-        label="Novo Agendamento"
+        label="Nova Aula"
         icon="pi pi-plus"
         @click="openCreate()"
       />
@@ -202,7 +202,7 @@ onMounted(async () => {
         <InputText
           id="bookings-search"
           v-model="searchTerm"
-          placeholder="Buscar time, professor, observação..."
+          placeholder="Buscar por aluno, professor ou observação..."
           style="min-width: 240px; flex: 1"
         />
 
@@ -261,9 +261,9 @@ onMounted(async () => {
         <template #empty>
           <div class="empty-state">
             <i class="pi pi-calendar-times" />
-            <div>Nenhum agendamento encontrado para os filtros selecionados.</div>
+            <div>Nenhuma aula encontrada para os filtros selecionados.</div>
             <Button
-              label="Criar Agendamento"
+              label="Agendar Nova Aula"
               icon="pi pi-plus"
               size="small"
               @click="openCreate()"
@@ -302,39 +302,69 @@ onMounted(async () => {
           </template>
         </Column>
 
-        <Column header="Time" sortable sortField="team.name">
+        <Column header="Alunos">
           <template #body="{ data }">
-            <div style="display: flex; align-items: center; gap: 0.55rem">
-              <span
-                :style="{
-                  width: '10px',
-                  height: '10px',
-                  borderRadius: '999px',
-                  background: data.team?.color || '#D9622B',
-                  flexShrink: 0,
-                }"
-              />
-              <div>
-                <div style="font-weight: 600">
-                  {{ data.team?.name ?? 'Time removido' }}
-                </div>
-                <div style="font-size: 0.76rem; color: var(--ink-500)">
-                  {{ data.team?.category }} · Resp.: {{ data.team?.captainName }}
-                </div>
+            <div style="display: flex; flex-direction: column; gap: 0.35rem">
+              <div style="display: flex; align-items: center; gap: 0.45rem">
+                <span
+                  class="capacity-badge tabular-nums"
+                  :class="{
+                    'is-full':
+                      (data.students?.length ?? 0) >=
+                      (data.maxStudents || MAX_STUDENTS_PER_CLASS),
+                  }"
+                >
+                  <i class="pi pi-users" style="font-size: 0.72rem" />
+                  {{ data.students?.length ?? 0 }} /
+                  {{ data.maxStudents || MAX_STUDENTS_PER_CLASS }}
+                </span>
               </div>
+              <div
+                v-if="data.students?.length > 0"
+                class="team-players-list"
+              >
+                <span
+                  v-for="student in data.students.slice(0, 4)"
+                  :key="student._id"
+                  class="player-chip"
+                >
+                  {{ student.name }}
+                </span>
+                <span
+                  v-if="data.students.length > 4"
+                  class="player-chip"
+                  style="font-weight: 600"
+                >
+                  +{{ data.students.length - 4 }}
+                </span>
+              </div>
+              <span
+                v-else
+                style="font-size: 0.78rem; color: var(--ink-400)"
+              >
+                Sem alunos inscritos
+              </span>
             </div>
           </template>
         </Column>
 
-        <Column header="Atividade">
+        <Column header="Professor / Obs.">
           <template #body="{ data }">
-            <div style="font-weight: 500">{{ data.bookingType }}</div>
-            <div
-              v-if="data.coachName"
-              style="font-size: 0.76rem; color: var(--ink-500)"
-            >
+            <div v-if="data.coachName" style="font-weight: 600">
               {{ data.coachName }}
             </div>
+            <div
+              v-if="data.notes"
+              style="font-size: 0.78rem; color: var(--ink-500); max-width: 240px"
+            >
+              {{ data.notes }}
+            </div>
+            <span
+              v-if="!data.coachName && !data.notes"
+              style="color: var(--ink-400)"
+            >
+              —
+            </span>
           </template>
         </Column>
 
@@ -367,7 +397,7 @@ onMounted(async () => {
                 text
                 rounded
                 size="small"
-                v-tooltip.top="'Marcar como concluído'"
+                v-tooltip.top="'Marcar como concluída'"
                 @click="quickStatusChange(data, 'completed')"
               />
               <Button
@@ -376,7 +406,7 @@ onMounted(async () => {
                 text
                 rounded
                 size="small"
-                v-tooltip.top="'Editar'"
+                v-tooltip.top="'Editar aula / alunos'"
                 @click="openEdit(data)"
               />
               <Button
@@ -386,7 +416,7 @@ onMounted(async () => {
                 text
                 rounded
                 size="small"
-                v-tooltip.top="'Cancelar reserva'"
+                v-tooltip.top="'Cancelar aula'"
                 @click="quickStatusChange(data, 'cancelled')"
               />
               <Button

@@ -534,10 +534,103 @@ h4 {
 .booking-block-meta {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
-  flex-wrap: wrap;
+  gap: 0.4rem;
   font-size: 0.76rem;
   color: var(--ink-700);
+  min-width: 0;
+}
+
+.booking-students-preview {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.class-full-pill {
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: #fff;
+  background: #c23b3b;
+  padding: 0.08rem 0.42rem;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.capacity-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--ocean-600);
+  background: var(--ocean-100);
+  padding: 0.16rem 0.55rem;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.capacity-badge.is-full {
+  color: #a92626;
+  background: #fde8e8;
+}
+
+.occupancy-fill.is-full {
+  background: linear-gradient(90deg, #d9622b, #c23b3b);
+}
+
+.quick-add-box {
+  background: var(--sand-50);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-md);
+  padding: 0.75rem 0.85rem;
+  margin-top: 0.25rem;
+}
+
+.student-roster {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.35rem;
+  max-height: 150px;
+  overflow-y: auto;
+  padding: 0.15rem 0;
+}
+
+.student-roster-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.22rem 0.55rem;
+  border-radius: 999px;
+  background: var(--sand-100);
+  border: 1px solid var(--border);
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: var(--ink-900);
+}
+
+.student-roster-index {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--ink-500);
+}
+
+.student-roster-remove {
+  border: none;
+  background: none;
+  color: var(--ink-500);
+  cursor: pointer;
+  padding: 0;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+}
+
+.student-roster-remove:hover {
+  color: #c23b3b;
 }
 
 .booking-status-dot {
@@ -545,6 +638,7 @@ h4 {
   height: 7px;
   border-radius: 999px;
   display: inline-block;
+  flex-shrink: 0;
 }
 
 /* Filter Toolbar */

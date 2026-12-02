@@ -45,16 +45,47 @@ export function minutesToTime(minutes: number): string {
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 }
 
+export function addOneHour(time: string): string {
+  return minutesToTime(timeToMinutes(time) + 60);
+}
+
 export function generateTimeOptions(
   startHour = 6,
   endHour = 22,
-  stepMinutes = 30,
+  stepMinutes = 60,
 ): string[] {
   const result: string[] = [];
   for (let mins = startHour * 60; mins <= endHour * 60; mins += stepMinutes) {
     result.push(minutesToTime(mins));
   }
   return result;
+}
+
+export interface HourlySlotOption {
+  label: string;
+  startTime: string;
+  endTime: string;
+}
+
+export function generateHourlySlots(
+  openTime = '06:00',
+  closeTime = '22:00',
+): HourlySlotOption[] {
+  const startHour = Math.ceil(timeToMinutes(openTime) / 60);
+  const endHour = Math.floor(timeToMinutes(closeTime) / 60);
+  const slots: HourlySlotOption[] = [];
+
+  for (let h = startHour; h < endHour; h += 1) {
+    const startTime = minutesToTime(h * 60);
+    const endTime = minutesToTime((h + 1) * 60);
+    slots.push({
+      label: `${startTime} – ${endTime}`,
+      startTime,
+      endTime,
+    });
+  }
+
+  return slots;
 }
 
 export function formatDurationLabel(startTime: string, endTime: string): string {
@@ -73,13 +104,13 @@ export function getStatusMeta(status: BookingStatus): {
 } {
   switch (status) {
     case 'confirmed':
-      return { label: 'Confirmado', severity: 'success' };
+      return { label: 'Confirmada', severity: 'success' };
     case 'pending':
       return { label: 'Pendente', severity: 'warn' };
     case 'completed':
-      return { label: 'Concluído', severity: 'info' };
+      return { label: 'Concluída', severity: 'info' };
     case 'cancelled':
-      return { label: 'Cancelado', severity: 'danger' };
+      return { label: 'Cancelada', severity: 'danger' };
   }
 }
 

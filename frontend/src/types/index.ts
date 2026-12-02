@@ -1,5 +1,7 @@
 export type CourtStatus = 'available' | 'maintenance';
 
+export const MAX_STUDENTS_PER_CLASS = 16;
+
 export interface Court {
   _id: string;
   number: number;
@@ -16,62 +18,43 @@ export interface Court {
   updatedAt?: string;
 }
 
-export type TeamCategory =
-  | 'Dupla Masculina'
-  | 'Dupla Feminina'
-  | 'Dupla Mista'
-  | 'Quarteto Misto'
-  | 'Treino Escola';
-
-export type TeamLevel =
+export type StudentLevel =
   | 'Iniciante'
   | 'Intermediário'
   | 'Avançado'
   | 'Competição';
 
-export interface Team {
+export interface Student {
   _id: string;
   name: string;
-  category: TeamCategory;
-  level: TeamLevel;
-  captainName: string;
   phone: string;
   email: string;
-  players: string[];
-  color: string;
+  level: StudentLevel;
+  notes: string;
   active: boolean;
   createdAt?: string;
   updatedAt?: string;
 }
 
-export interface CreateTeamPayload {
+export interface CreateStudentPayload {
   name: string;
-  category: TeamCategory;
-  level: TeamLevel;
-  captainName: string;
   phone: string;
   email?: string;
-  players: string[];
-  color: string;
+  level: StudentLevel;
+  notes?: string;
   active: boolean;
 }
 
 export type BookingStatus = 'confirmed' | 'pending' | 'completed' | 'cancelled';
 
-export type BookingType =
-  | 'Treino Livre'
-  | 'Aula com Professor'
-  | 'Jogo Amistoso'
-  | 'Torneio Interno';
-
 export interface Booking {
   _id: string;
   court: Court;
-  team: Team;
+  students: Student[];
+  maxStudents: number;
   date: string; // YYYY-MM-DD
-  startTime: string; // HH:mm
-  endTime: string; // HH:mm
-  bookingType: BookingType;
+  startTime: string; // HH:00
+  endTime: string; // HH:00
   coachName: string;
   status: BookingStatus;
   notes: string;
@@ -81,11 +64,10 @@ export interface Booking {
 
 export interface CreateBookingPayload {
   courtId: string;
-  teamId: string;
+  studentIds: string[];
   date: string;
   startTime: string;
-  endTime: string;
-  bookingType: BookingType;
+  endTime?: string;
   coachName?: string;
   status?: BookingStatus;
   notes?: string;
@@ -97,12 +79,15 @@ export interface CourtDailySchedule {
   bookedHours: number;
   totalHours: number;
   occupancyRate: number;
+  enrolledStudentsCount: number;
 }
 
 export interface DailyScheduleResponse {
   date: string;
   courts: CourtDailySchedule[];
   totalBookings: number;
+  totalEnrolledStudents: number;
+  maxStudentsPerClass: number;
 }
 
 export interface CourtOccupancyStat {
@@ -114,48 +99,25 @@ export interface CourtOccupancyStat {
   totalHours: number;
   occupancyRate: number;
   bookingsCount: number;
+  enrolledStudentsCount: number;
 }
 
 export interface StatsResponse {
   date: string;
   totalCourts: number;
   availableCourtsCount: number;
-  activeTeamsCount: number;
-  totalTeamsCount: number;
+  activeStudentsCount: number;
+  totalStudentsCount: number;
   todayBookingsCount: number;
+  todayEnrolledStudentsCount: number;
+  maxStudentsPerClass: number;
   courtsOccupancy: CourtOccupancyStat[];
   upcomingBookings: Booking[];
 }
 
-export const TEAM_CATEGORIES: TeamCategory[] = [
-  'Dupla Masculina',
-  'Dupla Feminina',
-  'Dupla Mista',
-  'Quarteto Misto',
-  'Treino Escola',
-];
-
-export const TEAM_LEVELS: TeamLevel[] = [
+export const STUDENT_LEVELS: StudentLevel[] = [
   'Iniciante',
   'Intermediário',
   'Avançado',
   'Competição',
-];
-
-export const BOOKING_TYPES: BookingType[] = [
-  'Treino Livre',
-  'Aula com Professor',
-  'Jogo Amistoso',
-  'Torneio Interno',
-];
-
-export const TEAM_COLOR_SWATCHES = [
-  '#E06D3B',
-  '#1F8A8A',
-  '#2B59C3',
-  '#D9822B',
-  '#2E7D5B',
-  '#B84A62',
-  '#6E56CF',
-  '#0F766E',
 ];

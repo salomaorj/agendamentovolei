@@ -27,8 +27,8 @@ export class QueryBookingDto {
 
   @ApiPropertyOptional()
   @IsOptional()
-  @IsMongoId({ message: 'teamId inválido.' })
-  teamId?: string;
+  @IsMongoId({ message: 'studentId inválido.' })
+  studentId?: string;
 
   @ApiPropertyOptional({ enum: BookingStatus })
   @IsOptional()

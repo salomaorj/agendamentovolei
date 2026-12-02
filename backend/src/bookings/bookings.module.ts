@@ -4,13 +4,13 @@ import { Booking, BookingSchema } from './schemas/booking.schema.js';
 import { BookingsService } from './bookings.service.js';
 import { BookingsController } from './bookings.controller.js';
 import { CourtsModule } from '../courts/courts.module.js';
-import { TeamsModule } from '../teams/teams.module.js';
+import { StudentsModule } from '../students/students.module.js';
 
 @Module({
   imports: [
     MongooseModule.forFeature([{ name: Booking.name, schema: BookingSchema }]),
     CourtsModule,
-    TeamsModule,
+    StudentsModule,
   ],
   controllers: [BookingsController],
   providers: [BookingsService],

@@ -7,16 +7,15 @@ import {
   CourtStatus,
 } from '../courts/schemas/court.schema.js';
 import {
-  Team,
-  TeamCategory,
-  TeamDocument,
-  TeamLevel,
-} from '../teams/schemas/team.schema.js';
+  Student,
+  StudentDocument,
+  StudentLevel,
+} from '../students/schemas/student.schema.js';
 import {
   Booking,
   BookingDocument,
   BookingStatus,
-  BookingType,
+  MAX_STUDENTS_PER_CLASS,
 } from '../bookings/schemas/booking.schema.js';
 
 @Injectable()
@@ -25,14 +24,16 @@ export class SeedService implements OnApplicationBootstrap {
 
   constructor(
     @InjectModel(Court.name) private readonly courtModel: Model<CourtDocument>,
-    @InjectModel(Team.name) private readonly teamModel: Model<TeamDocument>,
+    @InjectModel(Student.name)
+    private readonly studentModel: Model<StudentDocument>,
     @InjectModel(Booking.name)
     private readonly bookingModel: Model<BookingDocument>,
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
     await this.seedCourts();
-    await this.seedInitialDataIfEmpty();
+    await this.migrateLegacyBookings();
+    await this.seedInitialStudentsAndClasses();
   }
 
   private async seedCourts(): Promise<void> {
@@ -81,79 +82,137 @@ export class SeedService implements OnApplicationBootstrap {
     this.logger.log('2 quadras padrão garantidas no MongoDB.');
   }
 
-  private async seedInitialDataIfEmpty(): Promise<void> {
-    const teamCount = await this.teamModel.countDocuments().exec();
-    if (teamCount > 0) {
+  private async migrateLegacyBookings(): Promise<void> {
+    await this.bookingModel
+      .updateMany(
+        { students: { $exists: false } },
+        { $set: { students: [], maxStudents: MAX_STUDENTS_PER_CLASS } },
+      )
+      .exec();
+  }
+
+  private async seedInitialStudentsAndClasses(): Promise<void> {
+    const studentCount = await this.studentModel.countDocuments().exec();
+    let students: StudentDocument[] = [];
+
+    if (studentCount === 0) {
+      students = await this.studentModel.insertMany([
+        {
+          name: 'Lucas Andrade',
+          phone: '(21) 99123-4567',
+          email: 'lucas.andrade@email.com',
+          level: StudentLevel.AVANCADO,
+          notes: 'Treina saque viagem e bloqueio.',
+          active: true,
+        },
+        {
+          name: 'Rafael Mendes',
+          phone: '(21) 99234-5678',
+          email: 'rafael.mendes@email.com',
+          level: StudentLevel.AVANCADO,
+          notes: '',
+          active: true,
+        },
+        {
+          name: 'Camila Ferreira',
+          phone: '(21) 98456-7890',
+          email: 'camila.ferreira@email.com',
+          level: StudentLevel.COMPETICAO,
+          notes: 'Etapas estaduais de vôlei de praia.',
+          active: true,
+        },
+        {
+          name: 'Juliana Rocha',
+          phone: '(21) 98567-8901',
+          email: 'juliana.rocha@email.com',
+          level: StudentLevel.COMPETICAO,
+          notes: '',
+          active: true,
+        },
+        {
+          name: 'Pedro Henrique',
+          phone: '(21) 97654-3210',
+          email: 'pedro.henrique@email.com',
+          level: StudentLevel.INTERMEDIARIO,
+          notes: '',
+          active: true,
+        },
+        {
+          name: 'Ana Clara Silva',
+          phone: '(21) 97765-4321',
+          email: 'ana.clara@email.com',
+          level: StudentLevel.INTERMEDIARIO,
+          notes: 'Prefere horários no fim da tarde.',
+          active: true,
+        },
+        {
+          name: 'Thiago Lima',
+          phone: '(21) 97876-5432',
+          email: '',
+          level: StudentLevel.INTERMEDIARIO,
+          notes: '',
+          active: true,
+        },
+        {
+          name: 'Beatriz Dias',
+          phone: '(21) 97987-6543',
+          email: '',
+          level: StudentLevel.INICIANTE,
+          notes: '',
+          active: true,
+        },
+        {
+          name: 'Fernanda Oliveira',
+          phone: '(21) 96321-8765',
+          email: 'fernanda.oliveira@email.com',
+          level: StudentLevel.INICIANTE,
+          notes: 'Fundamentos de manchete e toque.',
+          active: true,
+        },
+        {
+          name: 'Bruno Costa',
+          phone: '(21) 96432-9876',
+          email: '',
+          level: StudentLevel.INICIANTE,
+          notes: '',
+          active: true,
+        },
+        {
+          name: 'Mariana Souza',
+          phone: '(21) 95544-3322',
+          email: 'mariana.souza@email.com',
+          level: StudentLevel.INTERMEDIARIO,
+          notes: '',
+          active: true,
+        },
+        {
+          name: 'Gabriel Nogueira',
+          phone: '(21) 95655-4433',
+          email: '',
+          level: StudentLevel.INICIANTE,
+          notes: '',
+          active: true,
+        },
+      ]);
+
+      this.logger.log(
+        `${students.length} alunos iniciais populados no MongoDB.`,
+      );
+    }
+
+    const bookingCount = await this.bookingModel.countDocuments().exec();
+    if (bookingCount > 0) {
       return;
+    }
+
+    if (students.length === 0) {
+      students = await this.studentModel.find({ active: true }).exec();
     }
 
     const courts = await this.courtModel.find().sort({ number: 1 }).exec();
-    if (courts.length < 2) {
+    if (courts.length < 2 || students.length < 6) {
       return;
     }
-
-    const teams = await this.teamModel.insertMany([
-      {
-        name: 'Dupla Areia Quente',
-        category: TeamCategory.DUPLA_MASCULINA,
-        level: TeamLevel.AVANCADO,
-        captainName: 'Lucas Andrade',
-        phone: '(11) 99123-4567',
-        email: 'lucas@areiaquente.com.br',
-        players: ['Lucas Andrade', 'Rafael Mendes'],
-        color: '#E06D3B',
-        active: true,
-      },
-      {
-        name: 'Brisa Feminina',
-        category: TeamCategory.DUPLA_FEMININA,
-        level: TeamLevel.COMPETICAO,
-        captainName: 'Camila Ferreira',
-        phone: '(11) 98456-7890',
-        email: 'camila@brisafeminina.com.br',
-        players: ['Camila Ferreira', 'Juliana Rocha'],
-        color: '#1F8A8A',
-        active: true,
-      },
-      {
-        name: 'Quarteto Atlântico',
-        category: TeamCategory.QUARTETO_MISTO,
-        level: TeamLevel.INTERMEDIARIO,
-        captainName: 'Pedro Henrique',
-        phone: '(11) 97654-3210',
-        email: 'pedro@atlantico.com.br',
-        players: ['Pedro Henrique', 'Ana Clara', 'Thiago Lima', 'Beatriz Dias'],
-        color: '#2B59C3',
-        active: true,
-      },
-      {
-        name: 'Turma Manhã Iniciantes',
-        category: TeamCategory.TREINO_ESCOLA,
-        level: TeamLevel.INICIANTE,
-        captainName: 'Fernanda Oliveira',
-        phone: '(11) 96321-8765',
-        email: 'fernanda@escolavolei.com.br',
-        players: [
-          'Fernanda Oliveira',
-          'Bruno Costa',
-          'Larissa Martins',
-          'Diego Alves',
-        ],
-        color: '#D9822B',
-        active: true,
-      },
-      {
-        name: 'Dupla Pôr do Sol',
-        category: TeamCategory.DUPLA_MISTA,
-        level: TeamLevel.INTERMEDIARIO,
-        captainName: 'Mariana Souza',
-        phone: '(11) 95544-3322',
-        email: 'mariana@pordosol.com.br',
-        players: ['Mariana Souza', 'Gabriel Nogueira'],
-        color: '#2E7D5B',
-        active: true,
-      },
-    ]);
 
     const today = this.formatDate(new Date());
     const tomorrowDate = new Date();
@@ -163,66 +222,66 @@ export class SeedService implements OnApplicationBootstrap {
     await this.bookingModel.insertMany([
       {
         court: courts[0]._id,
-        team: teams[3]._id,
+        students: students.slice(7, 12).map((s) => s._id),
+        maxStudents: MAX_STUDENTS_PER_CLASS,
         date: today,
         startTime: '07:00',
         endTime: '08:00',
-        bookingType: BookingType.AULA_PROFESSOR,
         coachName: 'Prof. Ricardo Souza',
         status: BookingStatus.CONFIRMED,
         notes: 'Fundamentos de manchete, toque e deslocamento na areia.',
       },
       {
         court: courts[1]._id,
-        team: teams[0]._id,
+        students: students.slice(0, 6).map((s) => s._id),
+        maxStudents: MAX_STUDENTS_PER_CLASS,
         date: today,
         startTime: '08:00',
-        endTime: '10:00',
-        bookingType: BookingType.TREINO_LIVRE,
-        coachName: '',
+        endTime: '09:00',
+        coachName: 'Prof. Carla Ribeiro',
         status: BookingStatus.CONFIRMED,
         notes: 'Treino de saque viagem e transição defensiva.',
       },
       {
         court: courts[0]._id,
-        team: teams[1]._id,
+        students: students.slice(2, 8).map((s) => s._id),
+        maxStudents: MAX_STUDENTS_PER_CLASS,
         date: today,
         startTime: '10:00',
         endTime: '11:00',
-        bookingType: BookingType.AULA_PROFESSOR,
         coachName: 'Prof. Carla Ribeiro',
         status: BookingStatus.CONFIRMED,
-        notes: 'Preparação tática para etapa regional.',
+        notes: 'Preparação tática e jogo condicionado.',
       },
       {
         court: courts[0]._id,
-        team: teams[2]._id,
+        students: students.slice(0, 8).map((s) => s._id),
+        maxStudents: MAX_STUDENTS_PER_CLASS,
         date: today,
         startTime: '17:00',
-        endTime: '19:00',
-        bookingType: BookingType.JOGO_AMISTOSO,
-        coachName: '',
+        endTime: '18:00',
+        coachName: 'Prof. Ricardo Souza',
         status: BookingStatus.CONFIRMED,
-        notes: 'Amistoso 4x4 com rotação completa.',
+        notes: 'Treino coletivo com rotação completa.',
       },
       {
         court: courts[1]._id,
-        team: teams[4]._id,
+        students: students.slice(4, 10).map((s) => s._id),
+        maxStudents: MAX_STUDENTS_PER_CLASS,
         date: today,
         startTime: '18:00',
         endTime: '19:00',
-        bookingType: BookingType.TREINO_LIVRE,
         coachName: '',
         status: BookingStatus.PENDING,
-        notes: 'Aguardando confirmação final da dupla.',
+        notes: 'Aguardando confirmação dos alunos.',
       },
       {
         court: courts[0]._id,
-        team: teams[1]._id,
+        students: students.slice(0, 4).map((s) => s._id),
+        maxStudents: MAX_STUDENTS_PER_CLASS,
         date: tomorrow,
         startTime: '08:00',
         endTime: '09:00',
-        bookingType: BookingType.AULA_PROFESSOR,
         coachName: 'Prof. Carla Ribeiro',
         status: BookingStatus.CONFIRMED,
         notes: 'Treino físico na areia e bloqueio.',
@@ -230,7 +289,7 @@ export class SeedService implements OnApplicationBootstrap {
     ]);
 
     this.logger.log(
-      'Dados iniciais de times e agendamentos de exemplo populados no MongoDB.',
+      'Dados iniciais de aulas de hora em hora populados no MongoDB.',
     );
   }
 

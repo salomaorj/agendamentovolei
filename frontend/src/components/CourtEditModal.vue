@@ -26,7 +26,7 @@ const toast = useToast();
 const saving = ref(false);
 const errorMessage = ref('');
 
-const timeOptions = generateTimeOptions(5, 23, 30);
+const timeOptions = generateTimeOptions(5, 23, 60);
 
 const statusOptions: { label: string; value: CourtStatus }[] = [
   { label: 'Disponível para agendamentos', value: 'available' },

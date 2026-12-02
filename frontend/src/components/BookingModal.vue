@@ -2,6 +2,7 @@
 import { computed, reactive, ref, watch } from 'vue';
 import Dialog from 'primevue/dialog';
 import Select from 'primevue/select';
+import MultiSelect from 'primevue/multiselect';
 import DatePicker from 'primevue/datepicker';
 import InputText from 'primevue/inputtext';
 import Textarea from 'primevue/textarea';
@@ -14,23 +15,20 @@ import {
   bookingsApi,
   courtsApi,
   extractErrorMessage,
-  teamsApi,
+  studentsApi,
 } from '../services/api';
 import {
-  BOOKING_TYPES,
+  MAX_STUDENTS_PER_CLASS,
   type BookingStatus,
-  type BookingType,
   type Court,
-  type Team,
+  type Student,
 } from '../types';
 import {
+  addOneHour,
   formatDateISO,
-  formatDurationLabel,
-  generateTimeOptions,
+  generateHourlySlots,
   getStatusMeta,
-  minutesToTime,
   parseDateISO,
-  timeToMinutes,
 } from '../utils/date';
 import { useBookingModal } from '../composables/useBookingModal';
 
@@ -39,37 +37,39 @@ const confirm = useConfirm();
 const { state, close, notifyChanged } = useBookingModal();
 
 const courts = ref<Court[]>([]);
-const teams = ref<Team[]>([]);
+const students = ref<Student[]>([]);
 const loadingOptions = ref(false);
 const saving = ref(false);
 const errorMessage = ref('');
 
-const timeOptions = generateTimeOptions(6, 22, 30);
+// Quick-register student inline inside the class modal
+const showQuickAdd = ref(false);
+const quickAddSaving = ref(false);
+const quickStudent = reactive({
+  name: '',
+  phone: '',
+});
 
 const statusOptions: { label: string; value: BookingStatus }[] = [
-  { label: 'Confirmado', value: 'confirmed' },
+  { label: 'Confirmada', value: 'confirmed' },
   { label: 'Pendente', value: 'pending' },
-  { label: 'Concluído', value: 'completed' },
-  { label: 'Cancelado', value: 'cancelled' },
+  { label: 'Concluída', value: 'completed' },
+  { label: 'Cancelada', value: 'cancelled' },
 ];
 
 const form = reactive<{
   courtId: string;
-  teamId: string;
+  studentIds: string[];
   dateObj: Date;
   startTime: string;
-  endTime: string;
-  bookingType: BookingType;
   coachName: string;
   status: BookingStatus;
   notes: string;
 }>({
   courtId: '',
-  teamId: '',
+  studentIds: [],
   dateObj: new Date(),
   startTime: '08:00',
-  endTime: '09:00',
-  bookingType: 'Treino Livre',
   coachName: '',
   status: 'confirmed',
   notes: '',
@@ -77,47 +77,62 @@ const form = reactive<{
 
 const isEditing = computed(() => Boolean(state.editingBooking));
 
-const availableEndTimes = computed(() => {
-  const startMins = timeToMinutes(form.startTime);
-  return timeOptions.filter((t) => {
-    const mins = timeToMinutes(t);
-    return mins >= startMins + 30 && mins <= startMins + 240;
-  });
-});
-
-const durationLabel = computed(() =>
-  formatDurationLabel(form.startTime, form.endTime),
+const selectedCourt = computed(() =>
+  courts.value.find((c) => c._id === form.courtId),
 );
 
-const selectableTeams = computed(() => {
-  if (isEditing.value && state.editingBooking?.team) {
-    const currentId = state.editingBooking.team._id;
-    return teams.value.filter((t) => t.active || t._id === currentId);
+const hourlySlotOptions = computed(() => {
+  const open = selectedCourt.value?.openTime || '06:00';
+  const closeTime = selectedCourt.value?.closeTime || '22:00';
+  return generateHourlySlots(open, closeTime);
+});
+
+const computedEndTime = computed(() => addOneHour(form.startTime));
+
+const selectableStudents = computed(() => {
+  const enrolledIds = new Set(
+    (state.editingBooking?.students ?? []).map((s) => s._id),
+  );
+  return students.value.filter((s) => s.active || enrolledIds.has(s._id));
+});
+
+const selectedStudentsList = computed(() => {
+  const map = new Map(students.value.map((s) => [s._id, s]));
+  return form.studentIds
+    .map((id) => map.get(id))
+    .filter((s): s is Student => Boolean(s));
+});
+
+const remainingSpots = computed(() =>
+  Math.max(0, MAX_STUDENTS_PER_CLASS - form.studentIds.length),
+);
+
+const capacityPercent = computed(() =>
+  Math.min(
+    100,
+    Math.round((form.studentIds.length / MAX_STUDENTS_PER_CLASS) * 100),
+  ),
+);
+
+const isClassFull = computed(
+  () => form.studentIds.length >= MAX_STUDENTS_PER_CLASS,
+);
+
+watch(hourlySlotOptions, (slots) => {
+  if (slots.length > 0 && !slots.some((s) => s.startTime === form.startTime)) {
+    form.startTime = slots[0].startTime;
   }
-  return teams.value.filter((t) => t.active);
 });
-
-watch(
-  () => form.startTime,
-  (newStart) => {
-    const startMins = timeToMinutes(newStart);
-    const endMins = timeToMinutes(form.endTime);
-    if (endMins <= startMins || endMins - startMins > 240) {
-      const nextEnd = Math.min(startMins + 60, 22 * 60);
-      form.endTime = minutesToTime(nextEnd);
-    }
-  },
-);
 
 async function loadOptions() {
   loadingOptions.value = true;
   try {
-    const [courtList, teamList] = await Promise.all([
+    const [courtList, studentList] = await Promise.all([
       courtsApi.list(),
-      teamsApi.list(),
+      studentsApi.list(),
     ]);
     courts.value = courtList;
-    teams.value = teamList;
+    students.value = studentList;
   } catch (err) {
     errorMessage.value = extractErrorMessage(err);
   } finally {
@@ -130,38 +145,77 @@ watch(
   async (isVisible) => {
     if (!isVisible) return;
     errorMessage.value = '';
+    showQuickAdd.value = false;
+    quickStudent.name = '';
+    quickStudent.phone = '';
     await loadOptions();
 
     if (state.editingBooking) {
       const b = state.editingBooking;
       form.courtId = b.court?._id ?? '';
-      form.teamId = b.team?._id ?? '';
+      form.studentIds = (b.students ?? []).map((s) => s._id);
       form.dateObj = parseDateISO(b.date);
       form.startTime = b.startTime;
-      form.endTime = b.endTime;
-      form.bookingType = b.bookingType;
       form.coachName = b.coachName ?? '';
       form.status = b.status;
       form.notes = b.notes ?? '';
     } else {
       const firstAvailableCourt =
         courts.value.find((c) => c.status === 'available') ?? courts.value[0];
-      const firstActiveTeam = teams.value.find((t) => t.active);
 
       form.courtId = state.preset.courtId || firstAvailableCourt?._id || '';
-      form.teamId = state.preset.teamId || firstActiveTeam?._id || '';
+      form.studentIds = [];
       form.dateObj = state.preset.date
         ? parseDateISO(state.preset.date)
         : new Date();
       form.startTime = state.preset.startTime || '08:00';
-      form.endTime = state.preset.endTime || '09:00';
-      form.bookingType = 'Treino Livre';
       form.coachName = '';
       form.status = 'confirmed';
       form.notes = '';
     }
   },
 );
+
+function removeStudent(studentId: string) {
+  form.studentIds = form.studentIds.filter((id) => id !== studentId);
+}
+
+async function handleQuickAddStudent() {
+  if (!quickStudent.name.trim() || !quickStudent.phone.trim()) {
+    errorMessage.value =
+      'Informe o nome e o telefone para cadastrar o aluno rapidamente.';
+    return;
+  }
+  errorMessage.value = '';
+  quickAddSaving.value = true;
+  try {
+    const created = await studentsApi.create({
+      name: quickStudent.name.trim(),
+      phone: quickStudent.phone.trim(),
+      level: 'Iniciante',
+      active: true,
+    });
+    students.value = [...students.value, created].sort((a, b) =>
+      a.name.localeCompare(b.name, 'pt-BR'),
+    );
+    if (form.studentIds.length < MAX_STUDENTS_PER_CLASS) {
+      form.studentIds = [...form.studentIds, created._id];
+    }
+    quickStudent.name = '';
+    quickStudent.phone = '';
+    showQuickAdd.value = false;
+    toast.add({
+      severity: 'success',
+      summary: 'Aluno cadastrado e adicionado',
+      detail: `"${created.name}" foi incluído nesta aula.`,
+      life: 2800,
+    });
+  } catch (err) {
+    errorMessage.value = extractErrorMessage(err);
+  } finally {
+    quickAddSaving.value = false;
+  }
+}
 
 async function handleSubmit() {
   errorMessage.value = '';
@@ -170,19 +224,18 @@ async function handleSubmit() {
     errorMessage.value = 'Selecione uma das quadras disponíveis.';
     return;
   }
-  if (!form.teamId) {
-    errorMessage.value = 'Selecione um time para realizar o agendamento.';
+  if (form.studentIds.length > MAX_STUDENTS_PER_CLASS) {
+    errorMessage.value = `Cada aula permite no máximo ${MAX_STUDENTS_PER_CLASS} alunos.`;
     return;
   }
 
   saving.value = true;
   const payload = {
     courtId: form.courtId,
-    teamId: form.teamId,
+    studentIds: form.studentIds,
     date: formatDateISO(form.dateObj),
     startTime: form.startTime,
-    endTime: form.endTime,
-    bookingType: form.bookingType,
+    endTime: computedEndTime.value,
     coachName: form.coachName.trim(),
     status: form.status,
     notes: form.notes.trim(),
@@ -193,16 +246,16 @@ async function handleSubmit() {
       await bookingsApi.update(state.editingBooking._id, payload);
       toast.add({
         severity: 'success',
-        summary: 'Agendamento atualizado',
-        detail: `Horário ${payload.startTime}–${payload.endTime} salvo com sucesso.`,
+        summary: 'Aula atualizada',
+        detail: `Horário ${payload.startTime}–${payload.endTime} (${payload.studentIds.length}/${MAX_STUDENTS_PER_CLASS} alunos) salvo.`,
         life: 3200,
       });
     } else {
       await bookingsApi.create(payload);
       toast.add({
         severity: 'success',
-        summary: 'Quadra agendada',
-        detail: `Reserva confirmada para ${payload.startTime}–${payload.endTime}.`,
+        summary: 'Aula agendada',
+        detail: `Aula de ${payload.startTime}–${payload.endTime} criada com ${payload.studentIds.length}/${MAX_STUDENTS_PER_CLASS} alunos.`,
         life: 3200,
       });
     }
@@ -220,8 +273,8 @@ function handleDelete() {
   const target = state.editingBooking;
 
   confirm.require({
-    message: `Deseja excluir permanentemente o agendamento de "${target.team?.name}" (${target.startTime}–${target.endTime})?`,
-    header: 'Excluir Agendamento',
+    message: `Deseja excluir permanentemente a aula das ${target.startTime}–${target.endTime} na ${target.court?.name ?? 'quadra'}?`,
+    header: 'Excluir Aula',
     icon: 'pi pi-trash',
     rejectProps: {
       label: 'Voltar',
@@ -237,7 +290,7 @@ function handleDelete() {
         await bookingsApi.remove(target._id);
         toast.add({
           severity: 'info',
-          summary: 'Agendamento excluído',
+          summary: 'Aula excluída',
           detail: 'O horário foi liberado na grade da quadra.',
           life: 3000,
         });
@@ -260,7 +313,7 @@ function handleDelete() {
   <Dialog
     v-model:visible="state.visible"
     modal
-    :style="{ width: '36rem', maxWidth: '94vw' }"
+    :style="{ width: '38rem', maxWidth: '95vw' }"
     :draggable="false"
   >
     <template #header>
@@ -272,7 +325,7 @@ function handleDelete() {
             font-size: 1.15rem;
           "
         >
-          {{ isEditing ? 'Editar Agendamento' : 'Novo Agendamento de Quadra' }}
+          {{ isEditing ? 'Editar Aula' : 'Nova Aula' }}
         </span>
         <Tag
           v-if="isEditing && state.editingBooking"
@@ -334,81 +387,16 @@ function handleDelete() {
         </div>
       </div>
 
-      <div class="form-field">
-        <label for="booking-team">Time *</label>
-        <Select
-          id="booking-team"
-          v-model="form.teamId"
-          :options="selectableTeams"
-          optionLabel="name"
-          optionValue="_id"
-          placeholder="Selecione o time"
-          filter
-          filterPlaceholder="Buscar time..."
-          :loading="loadingOptions"
-          fluid
-        >
-          <template #option="{ option }">
-            <div style="display: flex; align-items: center; gap: 0.6rem">
-              <span
-                :style="{
-                  width: '10px',
-                  height: '10px',
-                  borderRadius: '999px',
-                  background: option.color,
-                  flexShrink: 0,
-                }"
-              />
-              <div>
-                <div style="font-weight: 600">{{ option.name }}</div>
-                <div style="font-size: 0.76rem; color: var(--ink-500)">
-                  {{ option.category }} · {{ option.level }}
-                </div>
-              </div>
-            </div>
-          </template>
-        </Select>
-      </div>
-
       <div class="form-row">
         <div class="form-field">
-          <label for="booking-start">Início *</label>
+          <label for="booking-slot">Horário da Aula (1h) *</label>
           <Select
-            id="booking-start"
+            id="booking-slot"
             v-model="form.startTime"
-            :options="timeOptions.slice(0, -1)"
-            placeholder="Início"
-            fluid
-          />
-        </div>
-
-        <div class="form-field">
-          <label for="booking-end">
-            Término *
-            <span
-              class="tabular-nums"
-              style="font-weight: 500; color: var(--ocean-600)"
-            >
-              ({{ durationLabel }})
-            </span>
-          </label>
-          <Select
-            id="booking-end"
-            v-model="form.endTime"
-            :options="availableEndTimes"
-            placeholder="Término"
-            fluid
-          />
-        </div>
-      </div>
-
-      <div class="form-row">
-        <div class="form-field">
-          <label for="booking-type">Modalidade / Tipo</label>
-          <Select
-            id="booking-type"
-            v-model="form.bookingType"
-            :options="BOOKING_TYPES"
+            :options="hourlySlotOptions"
+            optionLabel="label"
+            optionValue="startTime"
+            placeholder="Escolha o horário"
             fluid
           />
         </div>
@@ -426,8 +414,166 @@ function handleDelete() {
         </div>
       </div>
 
+      <!-- Student Selection (up to 16 per class) -->
       <div class="form-field">
-        <label for="booking-coach">Professor / Técnico (opcional)</label>
+        <div
+          style="
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.5rem;
+            flex-wrap: wrap;
+          "
+        >
+          <label for="booking-students" style="margin: 0">
+            Alunos da Aula
+          </label>
+          <div style="display: flex; align-items: center; gap: 0.5rem">
+            <span
+              class="capacity-badge tabular-nums"
+              :class="{ 'is-full': isClassFull }"
+            >
+              <i class="pi pi-users" style="font-size: 0.72rem" />
+              {{ form.studentIds.length }} / {{ MAX_STUDENTS_PER_CLASS }}
+              <template v-if="isClassFull">· Lotada</template>
+              <template v-else>
+                · {{ remainingSpots }}
+                {{ remainingSpots === 1 ? 'vaga' : 'vagas' }}
+              </template>
+            </span>
+            <Button
+              type="button"
+              :label="showQuickAdd ? 'Fechar' : 'Novo aluno'"
+              :icon="showQuickAdd ? 'pi pi-times' : 'pi pi-user-plus'"
+              size="small"
+              severity="secondary"
+              text
+              @click="showQuickAdd = !showQuickAdd"
+            />
+          </div>
+        </div>
+
+        <div class="occupancy-track" style="height: 6px; margin-bottom: 0.15rem">
+          <div
+            class="occupancy-fill"
+            :class="{ 'is-full': isClassFull }"
+            :style="{ width: `${capacityPercent}%` }"
+          />
+        </div>
+
+        <MultiSelect
+          id="booking-students"
+          v-model="form.studentIds"
+          :options="selectableStudents"
+          optionLabel="name"
+          optionValue="_id"
+          placeholder="Selecione até 16 alunos cadastrados..."
+          filter
+          filterPlaceholder="Buscar aluno pelo nome ou telefone..."
+          :selectionLimit="MAX_STUDENTS_PER_CLASS"
+          :loading="loadingOptions"
+          :maxSelectedLabels="3"
+          selectedItemsLabel="{0} alunos selecionados"
+          emptyMessage="Nenhum aluno cadastrado. Clique em 'Novo aluno' acima."
+          emptyFilterMessage="Nenhum aluno encontrado."
+          fluid
+        >
+          <template #option="{ option }">
+            <div
+              style="
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                width: 100%;
+                gap: 0.75rem;
+              "
+            >
+              <div>
+                <div style="font-weight: 600">{{ option.name }}</div>
+                <div
+                  class="tabular-nums"
+                  style="font-size: 0.76rem; color: var(--ink-500)"
+                >
+                  {{ option.phone }} · {{ option.level }}
+                </div>
+              </div>
+              <Tag
+                v-if="!option.active"
+                value="Inativo"
+                severity="danger"
+              />
+            </div>
+          </template>
+        </MultiSelect>
+
+        <!-- Inline Quick Student Registration -->
+        <div v-if="showQuickAdd" class="quick-add-box">
+          <div
+            style="
+              font-size: 0.78rem;
+              font-weight: 700;
+              color: var(--ink-700);
+              margin-bottom: 0.45rem;
+            "
+          >
+            Cadastro rápido de aluno
+          </div>
+          <div class="form-row">
+            <InputText
+              v-model="quickStudent.name"
+              placeholder="Nome completo *"
+              size="small"
+              fluid
+            />
+            <InputText
+              v-model="quickStudent.phone"
+              placeholder="WhatsApp / Telefone *"
+              size="small"
+              fluid
+              @keydown.enter.prevent="handleQuickAddStudent"
+            />
+          </div>
+          <div
+            style="
+              display: flex;
+              justify-content: flex-end;
+              margin-top: 0.5rem;
+            "
+          >
+            <Button
+              type="button"
+              label="Cadastrar e adicionar à aula"
+              icon="pi pi-check"
+              size="small"
+              :loading="quickAddSaving"
+              @click="handleQuickAddStudent"
+            />
+          </div>
+        </div>
+
+        <!-- Selected Students Roster -->
+        <div v-if="selectedStudentsList.length > 0" class="student-roster">
+          <span
+            v-for="(student, idx) in selectedStudentsList"
+            :key="student._id"
+            class="student-roster-chip"
+          >
+            <span class="student-roster-index tabular-nums">{{ idx + 1 }}.</span>
+            <span>{{ student.name }}</span>
+            <button
+              type="button"
+              class="student-roster-remove"
+              :aria-label="`Remover ${student.name}`"
+              @click="removeStudent(student._id)"
+            >
+              <i class="pi pi-times" style="font-size: 0.68rem" />
+            </button>
+          </span>
+        </div>
+      </div>
+
+      <div class="form-field">
+        <label for="booking-coach">Professor (opcional)</label>
         <InputText
           id="booking-coach"
           v-model="form.coachName"
@@ -437,12 +583,12 @@ function handleDelete() {
       </div>
 
       <div class="form-field">
-        <label for="booking-notes">Observações</label>
+        <label for="booking-notes">Observações (opcional)</label>
         <Textarea
           id="booking-notes"
           v-model="form.notes"
           rows="2"
-          placeholder="Foco do treino, equipamentos extras, bola oficial..."
+          placeholder="Foco técnico da aula, equipamentos extras..."
           autoResize
           fluid
         />
@@ -482,7 +628,7 @@ function handleDelete() {
           <Button
             type="submit"
             form="booking-form"
-            :label="isEditing ? 'Salvar Alterações' : 'Confirmar Reserva'"
+            :label="isEditing ? 'Salvar Alterações' : 'Confirmar Aula'"
             icon="pi pi-check"
             :loading="saving"
           />

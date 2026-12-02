@@ -10,8 +10,8 @@ const { openCreate } = useBookingModal();
 
 const navItems = [
   { to: '/', label: 'Grade das Quadras', icon: 'pi pi-calendar' },
-  { to: '/agendamentos', label: 'Agendamentos', icon: 'pi pi-list' },
-  { to: '/times', label: 'Times', icon: 'pi pi-users' },
+  { to: '/agendamentos', label: 'Aulas', icon: 'pi pi-list' },
+  { to: '/alunos', label: 'Alunos', icon: 'pi pi-users' },
   { to: '/quadras', label: 'Quadras (2)', icon: 'pi pi-map-marker' },
 ];
 </script>
@@ -44,7 +44,7 @@ const navItems = [
           </div>
           <div class="brand-text">
             <span class="brand-name">Escolinha Bernard de Vôlei - Arena Shopping Tijuca</span>
-            <span class="brand-sub">Escola de Vôlei de Praia · 2 Quadras</span>
+            <span class="brand-sub">Aulas de Hora em Hora · 2 Quadras</span>
           </div>
         </RouterLink>
 
@@ -62,7 +62,7 @@ const navItems = [
 
         <Button
           id="btn-header-new-booking"
-          label="Novo Agendamento"
+          label="Nova Aula"
           icon="pi pi-plus"
           @click="openCreate()"
         />

@@ -1,20 +1,21 @@
 # Escolinha Bernard de Vôlei - Arena Shopping Tijuca — Sistema de Agendamento de Vôlei de Praia
 
-Sistema completo para gestão de times e agendamento de horários em uma escola de vôlei de praia com **2 quadras oficiais disponíveis**, desenvolvido com **Vue 3 + PrimeVue 4**, **NestJS** e **MongoDB**, pronto para deploy no **Coolify**.
+Sistema completo para gestão de alunos e agendamento de aulas de hora em hora (até **16 alunos por aula**) em uma escola de vôlei de praia com **2 quadras oficiais disponíveis**, desenvolvido com **Vue 3 + PrimeVue 4**, **NestJS** e **MongoDB**, pronto para deploy no **Coolify**.
 
 ---
 
 ## Funcionalidades
 
-- **Grade Interativa das 2 Quadras (`/`)**: Visualização diária lado a lado da **Quadra 1 — Sol Nascente** e **Quadra 2 — Brisa do Mar** (06:00 às 22:00), com barra de ocupação do dia, clique em qualquer horário livre para agendar e edição rápida clicando nas reservas.
+- **Grade Interativa das 2 Quadras (`/`)**: Visualização diária lado a lado da **Quadra 1 — Sol Nascente** e **Quadra 2 — Brisa do Mar** (06:00 às 22:00, de hora em hora), com barra de ocupação do dia, contador de vagas (`X / 16 alunos`) e clique em qualquer horário livre para agendar.
 - **Prevenção de Conflitos no Backend (MongoDB + NestJS)**:
+  - Garante aulas em horários cheios de 1 hora (`HH:00`, duração fixa de 1h) e limite de até **16 alunos por aula**.
   - Bloqueia sobreposição de horários na mesma quadra.
-  - Impede que o mesmo time seja agendado simultaneamente nas duas quadras.
+  - Impede que o mesmo aluno seja inscrito simultaneamente nas duas quadras no mesmo horário.
   - Valida horário de funcionamento de cada quadra e bloqueios de manutenção.
-- **Gestão de Agendamentos (`/agendamentos`)**: Tabela paginada e filtrável (PrimeVue `DataTable`) por data, quadra, status ou busca livre, com alteração rápida de status (`Confirmado`, `Pendente`, `Concluído`, `Cancelado`).
-- **Gestão de Times (`/times`)**: Cadastro de duplas, quartetos e turmas da escola com categoria, nível, capitão, telefone/WhatsApp, lista de atletas, cor na grade e atalho direto para agendar quadra.
+- **Gestão de Aulas (`/agendamentos`)**: Tabela paginada e filtrável (PrimeVue `DataTable`) por data, quadra, status ou busca por aluno/professor, com alteração rápida de status (`Confirmada`, `Pendente`, `Concluída`, `Cancelada`).
+- **Gestão de Alunos (`/alunos`)**: Cadastro prévio de alunos (nome, telefone/WhatsApp, e-mail, nível e observações) para matrícula rápida nas aulas.
 - **Gestão das 2 Quadras (`/quadras`)**: Configuração de horários de abertura/fechamento, especificações da areia/iluminação/cobertura e modo de manutenção com motivo.
-- **Seed Automático**: Ao iniciar com o banco MongoDB vazio, as 2 quadras oficiais e dados iniciais de exemplo (times e agendamentos) são criados automaticamente.
+- **Seed Automático**: Ao iniciar com o banco MongoDB vazio, as 2 quadras oficiais, alunos iniciais e aulas de exemplo são criados automaticamente.
 - **Documentação OpenAPI (Swagger)**: Disponível em `/api/docs`.
 
 ---
@@ -97,14 +98,14 @@ Acesse:
 | `GET` | `/api/health` | Status da API |
 | `GET` | `/api/courts` | Lista as 2 quadras disponíveis |
 | `PATCH` | `/api/courts/:id` | Atualiza horários, specs ou status de manutenção da quadra |
-| `GET` | `/api/teams` | Lista times (filtros: `search`, `active`, `level`, `category`) |
-| `POST` | `/api/teams` | Cadastra um novo time |
-| `PATCH` | `/api/teams/:id` | Atualiza dados do time |
-| `DELETE` | `/api/teams/:id` | Remove um time |
-| `GET` | `/api/bookings` | Lista agendamentos (filtros: `date`, `startDate`, `endDate`, `courtId`, `teamId`, `status`) |
-| `GET` | `/api/bookings/schedule?date=YYYY-MM-DD` | Grade diária das 2 quadras + taxa de ocupação |
-| `GET` | `/api/bookings/stats?date=YYYY-MM-DD` | Estatísticas do dia e próximos agendamentos |
-| `POST` | `/api/bookings` | Cria agendamento com validação de conflitos |
-| `PATCH` | `/api/bookings/:id` | Edita agendamento com validação de conflitos |
-| `PATCH` | `/api/bookings/:id/status` | Atualiza apenas o status da reserva |
-| `DELETE` | `/api/bookings/:id` | Exclui permanentemente um agendamento |
+| `GET` | `/api/students` | Lista alunos cadastrados (filtros: `search`, `active`, `level`) |
+| `POST` | `/api/students` | Cadastra um novo aluno |
+| `PATCH` | `/api/students/:id` | Atualiza dados do aluno |
+| `DELETE` | `/api/students/:id` | Remove um aluno e o desvincula das aulas |
+| `GET` | `/api/bookings` | Lista aulas (filtros: `date`, `startDate`, `endDate`, `courtId`, `studentId`, `status`) |
+| `GET` | `/api/bookings/schedule?date=YYYY-MM-DD` | Grade diária das 2 quadras + taxa de ocupação e alunos inscritos |
+| `GET` | `/api/bookings/stats?date=YYYY-MM-DD` | Estatísticas do dia, alunos ativos e próximas aulas |
+| `POST` | `/api/bookings` | Cria aula de 1h (até 16 alunos) com validação de conflitos |
+| `PATCH` | `/api/bookings/:id` | Edita aula/alunos com validação de conflitos |
+| `PATCH` | `/api/bookings/:id/status` | Atualiza apenas o status da aula |
+| `DELETE` | `/api/bookings/:id` | Exclui permanentemente uma aula |

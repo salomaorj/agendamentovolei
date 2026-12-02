@@ -6,11 +6,12 @@ import Tag from 'primevue/tag';
 import Skeleton from 'primevue/skeleton';
 import { useToast } from 'primevue/usetoast';
 import { bookingsApi, extractErrorMessage } from '../services/api';
-import type {
-  Booking,
-  CourtDailySchedule,
-  DailyScheduleResponse,
-  StatsResponse,
+import {
+  MAX_STUDENTS_PER_CLASS,
+  type Booking,
+  type CourtDailySchedule,
+  type DailyScheduleResponse,
+  type StatsResponse,
 } from '../types';
 import {
   addDaysISO,
@@ -115,21 +116,35 @@ function handleSlotClick(courtSchedule: CourtDailySchedule, hour: number) {
   });
 }
 
-function getBookingStyle(booking: Booking) {
+function getBookingStyle(booking: Booking, courtNumber: number) {
   const startMins = timeToMinutes(booking.startTime);
   const endMins = timeToMinutes(booking.endTime);
   const baseMins = START_HOUR * 60;
 
   const topPx = ((startMins - baseMins) / 60) * HOUR_HEIGHT + 3;
-  const heightPx = Math.max(((endMins - startMins) / 60) * HOUR_HEIGHT - 6, 36);
-  const color = booking.team?.color || '#D9622B';
+  const heightPx = Math.max(((endMins - startMins) / 60) * HOUR_HEIGHT - 6, 56);
+  const max = booking.maxStudents || MAX_STUDENTS_PER_CLASS;
+  const isFull = (booking.students?.length ?? 0) >= max;
+  const color = isFull
+    ? '#C23B3B'
+    : courtNumber === 1
+      ? '#D9622B'
+      : '#197B7D';
 
   return {
     top: `${topPx}px`,
     height: `${heightPx}px`,
     borderLeftColor: color,
-    backgroundColor: hexToRgba(color, 0.12),
+    backgroundColor: hexToRgba(color, 0.11),
   };
+}
+
+function getStudentsPreview(booking: Booking): string {
+  const list = booking.students ?? [];
+  if (list.length === 0) return 'Nenhum aluno inscrito ainda';
+  const shown = list.slice(0, 3).map((s) => s.name);
+  const extra = list.length - shown.length;
+  return extra > 0 ? `${shown.join(', ')} +${extra}` : shown.join(', ');
 }
 
 function getStatusDotColor(status: Booking['status']): string {
@@ -167,8 +182,8 @@ onMounted(() => {
       <div>
         <h1 class="page-title">Grade das Quadras</h1>
         <p class="page-subtitle">
-          Visualize a ocupação das 2 quadras lado a lado e clique em qualquer
-          horário livre para agendar um time.
+          Aulas de hora em hora nas 2 quadras (até {{ MAX_STUDENTS_PER_CLASS }}
+          alunos por aula). Clique em qualquer horário livre para agendar.
         </p>
       </div>
       <div style="display: flex; gap: 0.5rem">
@@ -183,7 +198,7 @@ onMounted(() => {
         />
         <Button
           id="btn-schedule-new-booking"
-          label="Agendar Horário"
+          label="Nova Aula"
           icon="pi pi-plus"
           @click="openCreate({ date: selectedDateISO })"
         />
@@ -212,8 +227,9 @@ onMounted(() => {
           </span>
           <span class="occupancy-detail tabular-nums">
             {{ item.bookings.length }}
-            {{ item.bookings.length === 1 ? 'reserva' : 'reservas' }} ·
-            {{ item.bookedHours }}h / {{ item.totalHours }}h
+            {{ item.bookings.length === 1 ? 'aula' : 'aulas' }} ·
+            {{ item.enrolledStudentsCount }}
+            {{ item.enrolledStudentsCount === 1 ? 'aluno' : 'alunos' }}
           </span>
         </div>
         <div class="occupancy-track">
@@ -226,7 +242,7 @@ onMounted(() => {
 
       <div class="occupancy-card">
         <div class="occupancy-header">
-          <span class="occupancy-title">Times &amp; Reservas do Dia</span>
+          <span class="occupancy-title">Aulas &amp; Alunos do Dia</span>
           <Tag
             :value="`${stats?.availableCourtsCount ?? 2}/2 quadras ativas`"
             severity="info"
@@ -237,11 +253,13 @@ onMounted(() => {
             {{ schedule?.totalBookings ?? 0 }}
           </span>
           <span class="occupancy-detail tabular-nums">
-            {{ stats?.activeTeamsCount ?? 0 }} times ativos cadastrados
+            {{ schedule?.totalEnrolledStudents ?? 0 }} inscritos hoje ·
+            {{ stats?.activeStudentsCount ?? 0 }} alunos ativos
           </span>
         </div>
         <div style="font-size: 0.78rem; color: var(--ink-500)">
-          Funcionamento padrão: 06:00 às 22:00
+          Aulas de 1h (06:00 às 22:00) · Limite de
+          {{ MAX_STUDENTS_PER_CLASS }} alunos/aula
         </div>
       </div>
     </div>
@@ -301,7 +319,7 @@ onMounted(() => {
               class="booking-status-dot"
               style="background: #1f7a5c"
             />
-            Confirmado
+            Confirmada
           </span>
           <span style="display: inline-flex; align-items: center; gap: 0.35rem">
             <span
@@ -315,7 +333,7 @@ onMounted(() => {
               class="booking-status-dot"
               style="background: #2b59c3"
             />
-            Concluído
+            Concluída
           </span>
         </div>
       </div>
@@ -394,7 +412,7 @@ onMounted(() => {
                 class="slot-hint tabular-nums"
               >
                 <i class="pi pi-plus-circle" />
-                Reservar {{ minutesToTime(hour * 60) }} –
+                Agendar aula {{ minutesToTime(hour * 60) }} –
                 {{ minutesToTime((hour + 1) * 60) }}
               </span>
             </div>
@@ -420,17 +438,17 @@ onMounted(() => {
               >
                 {{
                   courtItem.court.maintenanceNote ||
-                  'Indisponível temporariamente para agendamentos.'
+                  'Indisponível temporariamente para aulas.'
                 }}
               </div>
             </div>
 
-            <!-- Positioned Booking Blocks -->
+            <!-- Positioned Hourly Class Blocks (nameless, capacity up to 16) -->
             <div
               v-for="booking in courtItem.bookings"
               :key="booking._id"
               class="booking-block"
-              :style="getBookingStyle(booking)"
+              :style="getBookingStyle(booking, courtItem.court.number)"
               @click.stop="openEdit(booking)"
             >
               <div class="booking-block-top">
@@ -438,7 +456,7 @@ onMounted(() => {
                   style="
                     display: flex;
                     align-items: center;
-                    gap: 0.4rem;
+                    gap: 0.45rem;
                     min-width: 0;
                   "
                 >
@@ -447,8 +465,19 @@ onMounted(() => {
                     :style="{ background: getStatusDotColor(booking.status) }"
                     v-tooltip.top="getStatusMeta(booking.status).label"
                   />
-                  <span class="booking-team-name">
-                    {{ booking.team?.name ?? 'Time removido' }}
+                  <span class="booking-team-name tabular-nums">
+                    <i class="pi pi-users" style="font-size: 0.78rem; margin-right: 0.2rem" />
+                    {{ booking.students?.length ?? 0 }} /
+                    {{ booking.maxStudents || MAX_STUDENTS_PER_CLASS }} alunos
+                  </span>
+                  <span
+                    v-if="
+                      (booking.students?.length ?? 0) >=
+                      (booking.maxStudents || MAX_STUDENTS_PER_CLASS)
+                    "
+                    class="class-full-pill"
+                  >
+                    Lotada
                   </span>
                 </div>
                 <span class="booking-time-pill">
@@ -457,11 +486,10 @@ onMounted(() => {
               </div>
 
               <div class="booking-block-meta">
-                <span>{{ booking.bookingType }}</span>
-                <span v-if="booking.team?.category">
-                  · {{ booking.team.category }}
+                <span class="booking-students-preview">
+                  {{ getStudentsPreview(booking) }}
                 </span>
-                <span v-if="booking.coachName">
+                <span v-if="booking.coachName" style="flex-shrink: 0">
                   · <i class="pi pi-user" style="font-size: 0.7rem" />
                   {{ booking.coachName }}
                 </span>

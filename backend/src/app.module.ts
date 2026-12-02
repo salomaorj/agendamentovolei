@@ -4,7 +4,7 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
 import { CourtsModule } from './courts/courts.module.js';
-import { TeamsModule } from './teams/teams.module.js';
+import { StudentsModule } from './students/students.module.js';
 import { BookingsModule } from './bookings/bookings.module.js';
 import { SeedModule } from './seed/seed.module.js';
 
@@ -23,7 +23,7 @@ import { SeedModule } from './seed/seed.module.js';
       }),
     }),
     CourtsModule,
-    TeamsModule,
+    StudentsModule,
     BookingsModule,
     SeedModule,
   ],
