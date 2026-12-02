@@ -1,0 +1,96 @@
+import { computed, reactive } from 'vue';
+import {
+  AUTH_TOKEN_KEY,
+  authApi,
+  setUnauthorizedHandler,
+} from '../services/api';
+import type { AuthUser, LoginPayload, RegisterPayload } from '../types';
+
+const state = reactive<{
+  user: AuthUser | null;
+  token: string | null;
+  initialized: boolean;
+}>({
+  user: null,
+  token: localStorage.getItem(AUTH_TOKEN_KEY),
+  initialized: false,
+});
+
+let initPromise: Promise<void> | null = null;
+
+function clearSession() {
+  state.user = null;
+  state.token = null;
+  localStorage.removeItem(AUTH_TOKEN_KEY);
+}
+
+setUnauthorizedHandler(() => {
+  clearSession();
+});
+
+export function useAuth() {
+  const isAuthenticated = computed(() => Boolean(state.user && state.token));
+  const isAdmin = computed(() => state.user?.role === 'admin');
+  const isStudent = computed(() => state.user?.role === 'student');
+  const studentId = computed(() => state.user?.studentId ?? null);
+
+  async function init(): Promise<void> {
+    if (state.initialized) return;
+    if (initPromise) return initPromise;
+
+    initPromise = (async () => {
+      const savedToken = localStorage.getItem(AUTH_TOKEN_KEY);
+      if (!savedToken) {
+        state.token = null;
+        state.user = null;
+        state.initialized = true;
+        return;
+      }
+
+      state.token = savedToken;
+      try {
+        state.user = await authApi.me();
+      } catch {
+        clearSession();
+      } finally {
+        state.initialized = true;
+      }
+    })();
+
+    return initPromise;
+  }
+
+  async function login(payload: LoginPayload): Promise<AuthUser> {
+    const res = await authApi.login(payload);
+    localStorage.setItem(AUTH_TOKEN_KEY, res.accessToken);
+    state.token = res.accessToken;
+    state.user = res.user;
+    state.initialized = true;
+    return res.user;
+  }
+
+  async function register(payload: RegisterPayload): Promise<AuthUser> {
+    const res = await authApi.register(payload);
+    localStorage.setItem(AUTH_TOKEN_KEY, res.accessToken);
+    state.token = res.accessToken;
+    state.user = res.user;
+    state.initialized = true;
+    return res.user;
+  }
+
+  function logout() {
+    clearSession();
+  }
+
+  return {
+    state,
+    isAuthenticated,
+    isAdmin,
+    isStudent,
+    studentId,
+    init,
+    login,
+    register,
+    logout,
+  };
+}

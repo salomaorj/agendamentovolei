@@ -1,4 +1,5 @@
 import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import {
@@ -17,21 +18,31 @@ import {
   BookingStatus,
   MAX_STUDENTS_PER_CLASS,
 } from '../bookings/schemas/booking.schema.js';
+import {
+  User,
+  UserDocument,
+  UserRole,
+} from '../auth/schemas/user.schema.js';
+import { hashPassword } from '../auth/password.util.js';
 
 @Injectable()
 export class SeedService implements OnApplicationBootstrap {
   private readonly logger = new Logger(SeedService.name);
 
   constructor(
+    private readonly configService: ConfigService,
     @InjectModel(Court.name) private readonly courtModel: Model<CourtDocument>,
     @InjectModel(Student.name)
     private readonly studentModel: Model<StudentDocument>,
     @InjectModel(Booking.name)
     private readonly bookingModel: Model<BookingDocument>,
+    @InjectModel(User.name) private readonly userModel: Model<UserDocument>,
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
     await this.seedCourts();
+    await this.normalizeCourtNames();
+    await this.seedDefaultAdmin();
     await this.migrateLegacyBookings();
     await this.seedInitialStudentsAndClasses();
   }
@@ -45,7 +56,7 @@ export class SeedService implements OnApplicationBootstrap {
     const defaultCourts = [
       {
         number: 1,
-        name: 'Quadra 1 — Sol Nascente',
+        name: 'Quadra 1',
         description:
           'Quadra principal com areia fina peneirada padrão FIVB, rede oficial com antenas e iluminação LED de alta definição.',
         surface: 'Areia Fina Oficial FIVB',
@@ -58,7 +69,7 @@ export class SeedService implements OnApplicationBootstrap {
       },
       {
         number: 2,
-        name: 'Quadra 2 — Brisa do Mar',
+        name: 'Quadra 2',
         description:
           'Quadra lateral com ótima ventilação natural, área de aquecimento exclusiva, ducha refrescante e arquibancada para torcida.',
         surface: 'Areia Fina Oficial FIVB',
@@ -79,14 +90,82 @@ export class SeedService implements OnApplicationBootstrap {
       );
     }
 
-    this.logger.log('2 quadras padrão garantidas no MongoDB.');
+    this.logger.log('Quadra 1 e Quadra 2 garantidas no MongoDB.');
+  }
+
+  private async normalizeCourtNames(): Promise<void> {
+    await Promise.all([
+      this.courtModel
+        .updateOne(
+          { number: 1, name: { $ne: 'Quadra 1' } },
+          { $set: { name: 'Quadra 1' } },
+        )
+        .exec(),
+      this.courtModel
+        .updateOne(
+          { number: 2, name: { $ne: 'Quadra 2' } },
+          { $set: { name: 'Quadra 2' } },
+        )
+        .exec(),
+    ]);
+  }
+
+  private async seedDefaultAdmin(): Promise<void> {
+    const existingAdmin = await this.userModel
+      .findOne({ role: UserRole.ADMIN })
+      .exec();
+
+    if (existingAdmin) {
+      return;
+    }
+
+    const adminEmail = (
+      this.configService.get<string>('ADMIN_EMAIL') ||
+      'admin@escolinhabernard.com.br'
+    )
+      .trim()
+      .toLowerCase();
+    const adminPassword =
+      this.configService.get<string>('ADMIN_PASSWORD') || 'admin123';
+    const adminName =
+      this.configService.get<string>('ADMIN_NAME') || 'Administrador';
+
+    const passwordHash = await hashPassword(adminPassword);
+    await new this.userModel({
+      name: adminName,
+      email: adminEmail,
+      passwordHash,
+      role: UserRole.ADMIN,
+      student: null,
+      active: true,
+    }).save();
+
+    this.logger.log(`Conta de administrador inicial criada: ${adminEmail}`);
+    if (!this.configService.get<string>('ADMIN_PASSWORD')) {
+      this.logger.warn(
+        'Usando senha padrão de admin (ADMIN_PASSWORD não configurada). Altere a senha pelo painel ou configure ADMIN_PASSWORD no Coolify.',
+      );
+    }
   }
 
   private async migrateLegacyBookings(): Promise<void> {
     await this.bookingModel
       .updateMany(
         { students: { $exists: false } },
-        { $set: { students: [], maxStudents: MAX_STUDENTS_PER_CLASS } },
+        {
+          $set: {
+            students: [],
+            maxStudents: MAX_STUDENTS_PER_CLASS,
+            cancellationReason: '',
+          },
+        },
+      )
+      .exec();
+
+    await this.bookingModel
+      .updateMany(
+        { cancellationReason: { $exists: false } },
+        { $set: { cancellationReason: '' } },
       )
       .exec();
   }
@@ -229,6 +308,7 @@ export class SeedService implements OnApplicationBootstrap {
         endTime: '08:00',
         coachName: 'Prof. Ricardo Souza',
         status: BookingStatus.CONFIRMED,
+        cancellationReason: '',
         notes: 'Fundamentos de manchete, toque e deslocamento na areia.',
       },
       {
@@ -240,6 +320,7 @@ export class SeedService implements OnApplicationBootstrap {
         endTime: '09:00',
         coachName: 'Prof. Carla Ribeiro',
         status: BookingStatus.CONFIRMED,
+        cancellationReason: '',
         notes: 'Treino de saque viagem e transição defensiva.',
       },
       {
@@ -251,6 +332,7 @@ export class SeedService implements OnApplicationBootstrap {
         endTime: '11:00',
         coachName: 'Prof. Carla Ribeiro',
         status: BookingStatus.CONFIRMED,
+        cancellationReason: '',
         notes: 'Preparação tática e jogo condicionado.',
       },
       {
@@ -262,6 +344,7 @@ export class SeedService implements OnApplicationBootstrap {
         endTime: '18:00',
         coachName: 'Prof. Ricardo Souza',
         status: BookingStatus.CONFIRMED,
+        cancellationReason: '',
         notes: 'Treino coletivo com rotação completa.',
       },
       {
@@ -273,6 +356,7 @@ export class SeedService implements OnApplicationBootstrap {
         endTime: '19:00',
         coachName: '',
         status: BookingStatus.PENDING,
+        cancellationReason: '',
         notes: 'Aguardando confirmação dos alunos.',
       },
       {
@@ -284,6 +368,7 @@ export class SeedService implements OnApplicationBootstrap {
         endTime: '09:00',
         coachName: 'Prof. Carla Ribeiro',
         status: BookingStatus.CONFIRMED,
+        cancellationReason: '',
         notes: 'Treino físico na areia e bloqueio.',
       },
     ]);

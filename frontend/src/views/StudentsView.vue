@@ -53,9 +53,9 @@ const filteredStudents = computed(() => {
     if (!q) return true;
     return (
       s.name.toLowerCase().includes(q) ||
-      s.phone.toLowerCase().includes(q) ||
-      s.email.toLowerCase().includes(q) ||
-      s.notes.toLowerCase().includes(q)
+      (s.phone ?? '').toLowerCase().includes(q) ||
+      (s.email ?? '').toLowerCase().includes(q) ||
+      (s.notes ?? '').toLowerCase().includes(q)
     );
   });
 });

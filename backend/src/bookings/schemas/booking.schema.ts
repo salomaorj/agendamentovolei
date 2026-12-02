@@ -49,6 +49,9 @@ export class Booking {
   status: BookingStatus;
 
   @Prop({ default: '', trim: true })
+  cancellationReason: string;
+
+  @Prop({ default: '', trim: true })
   notes: string;
 }
 

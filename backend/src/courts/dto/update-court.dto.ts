@@ -12,14 +12,9 @@ import { CourtStatus } from '../schemas/court.schema.js';
 const TIME_REGEX = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 export class UpdateCourtDto {
-  @ApiPropertyOptional({ example: 'Quadra 1 — Sol Nascente' })
-  @IsOptional()
-  @IsString()
-  @MaxLength(80)
-  name?: string;
-
   @ApiPropertyOptional({
-    example: 'Quadra principal com areia fina oficial e iluminação LED de alta potência.',
+    example:
+      'Quadra oficial com areia fina peneirada e iluminação LED de alta potência.',
   })
   @IsOptional()
   @IsString()

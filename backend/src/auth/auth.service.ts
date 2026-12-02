@@ -1,0 +1,200 @@
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
+import { JwtService } from '@nestjs/jwt';
+import { Model } from 'mongoose';
+import { User, UserDocument, UserRole } from './schemas/user.schema.js';
+import {
+  Student,
+  StudentDocument,
+  StudentLevel,
+} from '../students/schemas/student.schema.js';
+import { LoginDto } from './dto/login.dto.js';
+import { RegisterDto } from './dto/register.dto.js';
+import { ChangePasswordDto } from './dto/change-password.dto.js';
+import { hashPassword, verifyPassword } from './password.util.js';
+import type { AuthJwtPayload } from './auth.types.js';
+
+@Injectable()
+export class AuthService {
+  constructor(
+    @InjectModel(User.name) private readonly userModel: Model<UserDocument>,
+    @InjectModel(Student.name)
+    private readonly studentModel: Model<StudentDocument>,
+    private readonly jwtService: JwtService,
+  ) {}
+
+  async registerStudent(dto: RegisterDto) {
+    const email = dto.email.trim().toLowerCase();
+    const name = dto.name.trim();
+    const phone = dto.phone.trim();
+
+    const existingUser = await this.userModel.findOne({ email }).exec();
+    if (existingUser) {
+      throw new ConflictException(
+        'Já existe uma conta cadastrada com este e-mail.',
+      );
+    }
+
+    // Reuse an existing student profile if admin already pre-registered this email
+    let student = await this.studentModel
+      .findOne({ email: new RegExp(`^${this.escapeRegex(email)}$`, 'i') })
+      .exec();
+
+    if (student) {
+      student.name = name;
+      student.phone = phone;
+      student.email = email;
+      if (dto.level) student.level = dto.level;
+      student.active = true;
+      await student.save();
+    } else {
+      student = await new this.studentModel({
+        name,
+        phone,
+        email,
+        level: dto.level ?? StudentLevel.INICIANTE,
+        notes: '',
+        active: true,
+      }).save();
+    }
+
+    const passwordHash = await hashPassword(dto.password);
+    const user = await new this.userModel({
+      name,
+      email,
+      passwordHash,
+      role: UserRole.STUDENT,
+      student: student._id,
+      active: true,
+    }).save();
+
+    return this.buildAuthResponse(user, student);
+  }
+
+  async login(dto: LoginDto) {
+    const email = dto.email.trim().toLowerCase();
+    const user = await this.userModel
+      .findOne({ email })
+      .select('+passwordHash')
+      .exec();
+
+    if (!user) {
+      throw new UnauthorizedException('E-mail ou senha inválidos.');
+    }
+
+    const valid = await verifyPassword(dto.password, user.passwordHash);
+    if (!valid) {
+      throw new UnauthorizedException('E-mail ou senha inválidos.');
+    }
+
+    if (!user.active) {
+      throw new UnauthorizedException(
+        'Sua conta está desativada. Entre em contato com a escolinha.',
+      );
+    }
+
+    let student: StudentDocument | null = null;
+    if (user.role === UserRole.STUDENT && user.student) {
+      student = await this.studentModel.findById(user.student).exec();
+      if (student && !student.active) {
+        throw new UnauthorizedException(
+          'Sua matrícula de aluno está inativa. Procure a administração.',
+        );
+      }
+    }
+
+    return this.buildAuthResponse(user, student);
+  }
+
+  async getProfile(userId: string) {
+    const user = await this.userModel.findById(userId).exec();
+    if (!user || !user.active) {
+      throw new UnauthorizedException('Usuário não encontrado ou inativo.');
+    }
+
+    let student: StudentDocument | null = null;
+    if (user.role === UserRole.STUDENT && user.student) {
+      student = await this.studentModel.findById(user.student).exec();
+    }
+
+    return this.serializeUser(user, student);
+  }
+
+  async changePassword(userId: string, dto: ChangePasswordDto) {
+    const user = await this.userModel
+      .findById(userId)
+      .select('+passwordHash')
+      .exec();
+
+    if (!user) {
+      throw new UnauthorizedException('Usuário não encontrado.');
+    }
+
+    const valid = await verifyPassword(dto.currentPassword, user.passwordHash);
+    if (!valid) {
+      throw new BadRequestException('A senha atual está incorreta.');
+    }
+
+    user.passwordHash = await hashPassword(dto.newPassword);
+    await user.save();
+
+    return { updated: true };
+  }
+
+  private async buildAuthResponse(
+    user: UserDocument,
+    student: StudentDocument | null,
+  ) {
+    const studentId = student
+      ? student._id.toString()
+      : (user.student?.toString() ?? null);
+
+    const payload: AuthJwtPayload = {
+      sub: user._id.toString(),
+      email: user.email,
+      name: student?.name ?? user.name,
+      role: user.role,
+      studentId,
+    };
+
+    const accessToken = await this.jwtService.signAsync(payload);
+
+    return {
+      accessToken,
+      user: this.serializeUser(user, student),
+    };
+  }
+
+  private serializeUser(user: UserDocument, student: StudentDocument | null) {
+    const studentId = student
+      ? student._id.toString()
+      : (user.student?.toString() ?? null);
+
+    return {
+      id: user._id.toString(),
+      name: student?.name ?? user.name,
+      email: user.email,
+      role: user.role,
+      studentId,
+      student: student
+        ? {
+            _id: student._id.toString(),
+            name: student.name,
+            phone: student.phone,
+            email: student.email,
+            level: student.level,
+            active: student.active,
+          }
+        : null,
+    };
+  }
+
+  private escapeRegex(value: string): string {
+    return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }
+}

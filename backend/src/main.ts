@@ -31,8 +31,9 @@ async function bootstrap() {
   const swaggerConfig = new DocumentBuilder()
     .setTitle('Escolinha Bernard de Vôlei - Arena Shopping Tijuca — Agendamento de Vôlei de Praia')
     .setDescription(
-      'API NestJS + MongoDB para gestão de alunos, 2 quadras de vôlei de praia e aulas de hora em hora (até 16 alunos por aula) sem conflito de horário.',
+      'API NestJS + MongoDB para gestão de alunos, 2 quadras de vôlei de praia e aulas de hora em hora (até 16 alunos por aula) com perfis de Admin e Aluno.',
     )
+    .addBearerAuth()
     .setVersion('1.0.0')
     .build();
 

@@ -18,6 +18,7 @@ import {
   studentsApi,
 } from '../services/api';
 import {
+  CANCELLATION_REASON_PRESETS,
   MAX_STUDENTS_PER_CLASS,
   type BookingStatus,
   type Court,
@@ -64,6 +65,7 @@ const form = reactive<{
   startTime: string;
   coachName: string;
   status: BookingStatus;
+  cancellationReason: string;
   notes: string;
 }>({
   courtId: '',
@@ -72,6 +74,7 @@ const form = reactive<{
   startTime: '08:00',
   coachName: '',
   status: 'confirmed',
+  cancellationReason: '',
   notes: '',
 });
 
@@ -158,6 +161,7 @@ watch(
       form.startTime = b.startTime;
       form.coachName = b.coachName ?? '';
       form.status = b.status;
+      form.cancellationReason = b.cancellationReason ?? '';
       form.notes = b.notes ?? '';
     } else {
       const firstAvailableCourt =
@@ -171,6 +175,7 @@ watch(
       form.startTime = state.preset.startTime || '08:00';
       form.coachName = '';
       form.status = 'confirmed';
+      form.cancellationReason = '';
       form.notes = '';
     }
   },
@@ -178,6 +183,13 @@ watch(
 
 function removeStudent(studentId: string) {
   form.studentIds = form.studentIds.filter((id) => id !== studentId);
+}
+
+function triggerQuickCancel() {
+  form.status = 'cancelled';
+  if (!form.cancellationReason) {
+    form.cancellationReason = CANCELLATION_REASON_PRESETS[0];
+  }
 }
 
 async function handleQuickAddStudent() {
@@ -221,7 +233,7 @@ async function handleSubmit() {
   errorMessage.value = '';
 
   if (!form.courtId) {
-    errorMessage.value = 'Selecione uma das quadras disponíveis.';
+    errorMessage.value = 'Selecione Quadra 1 ou Quadra 2.';
     return;
   }
   if (form.studentIds.length > MAX_STUDENTS_PER_CLASS) {
@@ -238,6 +250,8 @@ async function handleSubmit() {
     endTime: computedEndTime.value,
     coachName: form.coachName.trim(),
     status: form.status,
+    cancellationReason:
+      form.status === 'cancelled' ? form.cancellationReason.trim() : '',
     notes: form.notes.trim(),
   };
 
@@ -245,16 +259,20 @@ async function handleSubmit() {
     if (state.editingBooking) {
       await bookingsApi.update(state.editingBooking._id, payload);
       toast.add({
-        severity: 'success',
-        summary: 'Aula atualizada',
-        detail: `Horário ${payload.startTime}–${payload.endTime} (${payload.studentIds.length}/${MAX_STUDENTS_PER_CLASS} alunos) salvo.`,
+        severity: payload.status === 'cancelled' ? 'warn' : 'success',
+        summary:
+          payload.status === 'cancelled' ? 'Aula cancelada' : 'Aula atualizada',
+        detail:
+          payload.status === 'cancelled'
+            ? payload.cancellationReason || 'Cancelamento registrado.'
+            : `Horário ${payload.startTime}–${payload.endTime} (${payload.studentIds.length}/${MAX_STUDENTS_PER_CLASS} alunos) salvo.`,
         life: 3200,
       });
     } else {
       await bookingsApi.create(payload);
       toast.add({
         severity: 'success',
-        summary: 'Aula agendada',
+        summary: 'Aula criada',
         detail: `Aula de ${payload.startTime}–${payload.endTime} criada com ${payload.studentIds.length}/${MAX_STUDENTS_PER_CLASS} alunos.`,
         life: 3200,
       });
@@ -273,8 +291,8 @@ function handleDelete() {
   const target = state.editingBooking;
 
   confirm.require({
-    message: `Deseja excluir permanentemente a aula das ${target.startTime}–${target.endTime} na ${target.court?.name ?? 'quadra'}?`,
-    header: 'Excluir Aula',
+    message: `Deseja apagar permanentemente a aula das ${target.startTime}–${target.endTime} na ${target.court?.name ?? 'quadra'}?`,
+    header: 'Apagar Aula',
     icon: 'pi pi-trash',
     rejectProps: {
       label: 'Voltar',
@@ -282,7 +300,7 @@ function handleDelete() {
       outlined: true,
     },
     acceptProps: {
-      label: 'Excluir',
+      label: 'Apagar',
       severity: 'danger',
     },
     accept: async () => {
@@ -290,7 +308,7 @@ function handleDelete() {
         await bookingsApi.remove(target._id);
         toast.add({
           severity: 'info',
-          summary: 'Aula excluída',
+          summary: 'Aula apagada',
           detail: 'O horário foi liberado na grade da quadra.',
           life: 3000,
         });
@@ -299,7 +317,7 @@ function handleDelete() {
       } catch (err) {
         toast.add({
           severity: 'error',
-          summary: 'Erro ao excluir',
+          summary: 'Erro ao apagar',
           detail: extractErrorMessage(err),
           life: 4000,
         });
@@ -325,7 +343,7 @@ function handleDelete() {
             font-size: 1.15rem;
           "
         >
-          {{ isEditing ? 'Editar Aula' : 'Nova Aula' }}
+          {{ isEditing ? 'Gerenciar Aula' : 'Nova Aula' }}
         </span>
         <Tag
           v-if="isEditing && state.editingBooking"
@@ -412,6 +430,31 @@ function handleDelete() {
             fluid
           />
         </div>
+      </div>
+
+      <!-- Cancellation Reason Section (shown when status is cancelled) -->
+      <div v-if="form.status === 'cancelled'" class="cancel-box">
+        <label for="booking-cancel-reason" style="font-size: 0.82rem; font-weight: 700; color: #8a2c17">
+          Motivo do Cancelamento
+        </label>
+        <div style="display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0.4rem 0">
+          <Button
+            v-for="preset in CANCELLATION_REASON_PRESETS"
+            :key="preset"
+            type="button"
+            :label="preset"
+            size="small"
+            :severity="form.cancellationReason === preset ? 'warn' : 'secondary'"
+            :outlined="form.cancellationReason !== preset"
+            @click="form.cancellationReason = preset"
+          />
+        </div>
+        <InputText
+          id="booking-cancel-reason"
+          v-model="form.cancellationReason"
+          placeholder="Ex: Chuva forte, falta de alunos..."
+          fluid
+        />
       </div>
 
       <!-- Student Selection (up to 16 per class) -->
@@ -551,7 +594,7 @@ function handleDelete() {
           </div>
         </div>
 
-        <!-- Selected Students Roster -->
+        <!-- Selected Students Roster with 1-click removal -->
         <div v-if="selectedStudentsList.length > 0" class="student-roster">
           <span
             v-for="(student, idx) in selectedStudentsList"
@@ -564,6 +607,7 @@ function handleDelete() {
               type="button"
               class="student-roster-remove"
               :aria-label="`Remover ${student.name}`"
+              v-tooltip.top="'Remover aluno da aula'"
               @click="removeStudent(student._id)"
             >
               <i class="pi pi-times" style="font-size: 0.68rem" />
@@ -603,24 +647,34 @@ function handleDelete() {
           justify-content: space-between;
           width: 100%;
           gap: 0.5rem;
+          flex-wrap: wrap;
         "
       >
-        <div>
+        <div style="display: flex; gap: 0.25rem">
           <Button
             v-if="isEditing"
             type="button"
-            label="Excluir"
+            label="Apagar"
             icon="pi pi-trash"
             severity="danger"
             text
             @click="handleDelete"
+          />
+          <Button
+            v-if="isEditing && form.status !== 'cancelled'"
+            type="button"
+            label="Cancelar Aula"
+            icon="pi pi-ban"
+            severity="warn"
+            text
+            @click="triggerQuickCancel"
           />
         </div>
 
         <div style="display: flex; gap: 0.5rem">
           <Button
             type="button"
-            label="Cancelar"
+            label="Fechar"
             severity="secondary"
             outlined
             @click="close"
@@ -628,7 +682,14 @@ function handleDelete() {
           <Button
             type="submit"
             form="booking-form"
-            :label="isEditing ? 'Salvar Alterações' : 'Confirmar Aula'"
+            :label="
+              isEditing
+                ? form.status === 'cancelled'
+                  ? 'Confirmar Cancelamento'
+                  : 'Salvar Alterações'
+                : 'Criar Aula'
+            "
+            :severity="form.status === 'cancelled' ? 'warn' : undefined"
             icon="pi pi-check"
             :loading="saving"
           />

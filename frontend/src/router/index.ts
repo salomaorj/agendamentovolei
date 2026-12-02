@@ -3,27 +3,42 @@ import ScheduleView from '../views/ScheduleView.vue';
 import BookingsView from '../views/BookingsView.vue';
 import StudentsView from '../views/StudentsView.vue';
 import CourtsView from '../views/CourtsView.vue';
+import MyClassesView from '../views/MyClassesView.vue';
+import AuthView from '../views/AuthView.vue';
+import { useAuth } from '../composables/useAuth';
 
 const router = createRouter({
   history: createWebHistory(),
   routes: [
     {
+      path: '/entrar',
+      name: 'auth',
+      component: AuthView,
+      meta: { title: 'Entrar', guestOnly: true },
+    },
+    {
       path: '/',
       name: 'schedule',
       component: ScheduleView,
-      meta: { title: 'Grade das Quadras' },
+      meta: { title: 'Grade das Quadras', requiresAuth: true },
+    },
+    {
+      path: '/minhas-aulas',
+      name: 'my-classes',
+      component: MyClassesView,
+      meta: { title: 'Minhas Aulas', requiresAuth: true, requiresStudent: true },
     },
     {
       path: '/agendamentos',
       name: 'bookings',
       component: BookingsView,
-      meta: { title: 'Aulas' },
+      meta: { title: 'Aulas', requiresAuth: true, requiresAdmin: true },
     },
     {
       path: '/alunos',
       name: 'students',
       component: StudentsView,
-      meta: { title: 'Alunos' },
+      meta: { title: 'Alunos', requiresAuth: true, requiresAdmin: true },
     },
     {
       path: '/times',
@@ -33,9 +48,36 @@ const router = createRouter({
       path: '/quadras',
       name: 'courts',
       component: CourtsView,
-      meta: { title: 'Quadras' },
+      meta: { title: 'Quadras', requiresAuth: true, requiresAdmin: true },
+    },
+    {
+      path: '/:pathMatch(.*)*',
+      redirect: '/',
     },
   ],
+});
+
+router.beforeEach(async (to) => {
+  const auth = useAuth();
+  await auth.init();
+
+  if (to.meta.guestOnly && auth.isAuthenticated.value) {
+    return { name: 'schedule' };
+  }
+
+  if (to.meta.requiresAuth && !auth.isAuthenticated.value) {
+    return { name: 'auth' };
+  }
+
+  if (to.meta.requiresAdmin && !auth.isAdmin.value) {
+    return { name: 'schedule' };
+  }
+
+  if (to.meta.requiresStudent && !auth.isStudent.value) {
+    return { name: 'schedule' };
+  }
+
+  return true;
 });
 
 router.afterEach((to) => {

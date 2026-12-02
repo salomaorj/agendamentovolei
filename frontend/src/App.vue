@@ -1,28 +1,63 @@
 <script setup lang="ts">
-import { RouterLink, RouterView } from 'vue-router';
+import { computed, ref, watch } from 'vue';
+import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router';
 import Button from 'primevue/button';
+import Tag from 'primevue/tag';
 import Toast from 'primevue/toast';
 import ConfirmDialog from 'primevue/confirmdialog';
 import BookingModal from './components/BookingModal.vue';
+import ChangePasswordModal from './components/ChangePasswordModal.vue';
 import { useBookingModal } from './composables/useBookingModal';
+import { useAuth } from './composables/useAuth';
 
+const route = useRoute();
+const router = useRouter();
 const { openCreate } = useBookingModal();
+const { state: authState, isAuthenticated, isAdmin, logout } = useAuth();
 
-const navItems = [
+const passwordModalVisible = ref(false);
+
+const adminNavItems = [
   { to: '/', label: 'Grade das Quadras', icon: 'pi pi-calendar' },
   { to: '/agendamentos', label: 'Aulas', icon: 'pi pi-list' },
   { to: '/alunos', label: 'Alunos', icon: 'pi pi-users' },
   { to: '/quadras', label: 'Quadras (2)', icon: 'pi pi-map-marker' },
 ];
+
+const studentNavItems = [
+  { to: '/', label: 'Horários & Check-in', icon: 'pi pi-calendar' },
+  { to: '/minhas-aulas', label: 'Minhas Aulas', icon: 'pi pi-check-circle' },
+];
+
+const navItems = computed(() =>
+  isAdmin.value ? adminNavItems : studentNavItems,
+);
+
+const isAuthRoute = computed(() => route.name === 'auth');
+
+watch(isAuthenticated, (loggedIn) => {
+  if (!loggedIn && route.meta.requiresAuth) {
+    router.replace({ name: 'auth' });
+  }
+});
+
+async function handleLogout() {
+  logout();
+  await router.replace({ name: 'auth' });
+}
 </script>
 
 <template>
   <div class="app-shell">
     <Toast position="top-right" />
     <ConfirmDialog />
-    <BookingModal />
+    <BookingModal v-if="isAuthenticated && isAdmin" />
+    <ChangePasswordModal
+      v-if="isAuthenticated"
+      v-model:visible="passwordModalVisible"
+    />
 
-    <header class="app-header">
+    <header v-if="isAuthenticated && !isAuthRoute" class="app-header">
       <div class="app-header-inner">
         <RouterLink to="/" class="brand-link">
           <div class="brand-mark" aria-hidden="true">
@@ -43,8 +78,12 @@ const navItems = [
             </svg>
           </div>
           <div class="brand-text">
-            <span class="brand-name">Escolinha Bernard de Vôlei - Arena Shopping Tijuca</span>
-            <span class="brand-sub">Aulas de Hora em Hora · 2 Quadras</span>
+            <span class="brand-name">
+              Escolinha Bernard de Vôlei - Arena Shopping Tijuca
+            </span>
+            <span class="brand-sub">
+              Aulas de Hora em Hora · Quadra 1 e Quadra 2
+            </span>
           </div>
         </RouterLink>
 
@@ -60,16 +99,48 @@ const navItems = [
           </RouterLink>
         </nav>
 
-        <Button
-          id="btn-header-new-booking"
-          label="Nova Aula"
-          icon="pi pi-plus"
-          @click="openCreate()"
-        />
+        <div class="header-actions">
+          <Button
+            v-if="isAdmin"
+            id="btn-header-new-booking"
+            label="Nova Aula"
+            icon="pi pi-plus"
+            size="small"
+            @click="openCreate()"
+          />
+
+          <div class="user-chip">
+            <Tag
+              :value="isAdmin ? 'Admin' : 'Aluno'"
+              :severity="isAdmin ? 'warn' : 'info'"
+            />
+            <span class="user-chip-name">{{ authState.user?.name }}</span>
+            <Button
+              icon="pi pi-key"
+              severity="secondary"
+              text
+              rounded
+              size="small"
+              aria-label="Alterar senha"
+              v-tooltip.bottom="'Alterar senha'"
+              @click="passwordModalVisible = true"
+            />
+            <Button
+              icon="pi pi-sign-out"
+              severity="secondary"
+              text
+              rounded
+              size="small"
+              aria-label="Sair"
+              v-tooltip.bottom="'Sair'"
+              @click="handleLogout"
+            />
+          </div>
+        </div>
       </div>
     </header>
 
-    <main class="app-main">
+    <main :class="isAuthRoute ? 'auth-main' : 'app-main'">
       <RouterView />
     </main>
   </div>

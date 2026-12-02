@@ -1,0 +1,204 @@
+<script setup lang="ts">
+import { onMounted, ref } from 'vue';
+import { RouterLink } from 'vue-router';
+import Button from 'primevue/button';
+import Tag from 'primevue/tag';
+import Skeleton from 'primevue/skeleton';
+import { useToast } from 'primevue/usetoast';
+import { useConfirm } from 'primevue/useconfirm';
+import { bookingsApi, extractErrorMessage } from '../services/api';
+import { MAX_STUDENTS_PER_CLASS, type Booking } from '../types';
+import { formatDateLongPtBR, getStatusMeta } from '../utils/date';
+
+const toast = useToast();
+const confirm = useConfirm();
+
+const classes = ref<Booking[]>([]);
+const loading = ref(true);
+
+async function fetchMyClasses() {
+  loading.value = true;
+  try {
+    classes.value = await bookingsApi.listMine();
+  } catch (err) {
+    toast.add({
+      severity: 'error',
+      summary: 'Erro ao carregar suas aulas',
+      detail: extractErrorMessage(err),
+      life: 4000,
+    });
+  } finally {
+    loading.value = false;
+  }
+}
+
+function confirmCheckOut(booking: Booking) {
+  confirm.require({
+    message: `Deseja cancelar sua vaga na aula da ${booking.court?.name} (${booking.startTime}–${booking.endTime})?`,
+    header: 'Cancelar Vaga',
+    icon: 'pi pi-exclamation-triangle',
+    rejectProps: {
+      label: 'Manter vaga',
+      severity: 'secondary',
+      outlined: true,
+    },
+    acceptProps: {
+      label: 'Cancelar vaga',
+      severity: 'danger',
+    },
+    accept: async () => {
+      try {
+        await bookingsApi.checkOut(booking._id);
+        toast.add({
+          severity: 'info',
+          summary: 'Vaga liberada',
+          detail: 'Você saiu desta aula.',
+          life: 3000,
+        });
+        fetchMyClasses();
+      } catch (err) {
+        toast.add({
+          severity: 'error',
+          summary: 'Erro ao cancelar vaga',
+          detail: extractErrorMessage(err),
+          life: 4000,
+        });
+      }
+    },
+  });
+}
+
+onMounted(() => {
+  fetchMyClasses();
+});
+</script>
+
+<template>
+  <section>
+    <div class="page-header">
+      <div>
+        <h1 class="page-title">Minhas Aulas</h1>
+        <p class="page-subtitle">
+          Acompanhe as aulas em que você reservou vaga e avisos de cancelamento.
+        </p>
+      </div>
+      <RouterLink to="/" style="text-decoration: none">
+        <Button label="Ver Grade de Horários" icon="pi pi-calendar" />
+      </RouterLink>
+    </div>
+
+    <div v-if="loading" class="teams-grid">
+      <Skeleton v-for="n in 3" :key="n" height="10rem" borderRadius="16px" />
+    </div>
+
+    <div v-else-if="classes.length === 0" class="surface-card">
+      <div class="empty-state">
+        <i class="pi pi-calendar-plus" />
+        <div>Você ainda não reservou vaga em nenhuma aula.</div>
+        <RouterLink to="/" style="text-decoration: none">
+          <Button
+            label="Escolher um horário"
+            icon="pi pi-calendar"
+            size="small"
+          />
+        </RouterLink>
+      </div>
+    </div>
+
+    <div v-else class="teams-grid">
+      <article
+        v-for="item in classes"
+        :key="item._id"
+        class="team-card"
+        :class="{ 'is-cancelled-card': item.status === 'cancelled' }"
+      >
+        <div class="team-card-header">
+          <div style="display: flex; align-items: center; gap: 0.65rem">
+            <span
+              class="court-badge-num"
+              :class="`court-${item.court?.number ?? 1}`"
+            >
+              Q{{ item.court?.number }}
+            </span>
+            <div>
+              <h3 style="font-size: 1rem; font-weight: 800">
+                {{ item.court?.name }} ·
+                <span class="tabular-nums">
+                  {{ item.startTime }} – {{ item.endTime }}
+                </span>
+              </h3>
+              <div style="font-size: 0.78rem; color: var(--ink-500)">
+                {{ formatDateLongPtBR(item.date) }}
+              </div>
+            </div>
+          </div>
+
+          <Tag
+            :value="getStatusMeta(item.status).label"
+            :severity="getStatusMeta(item.status).severity"
+          />
+        </div>
+
+        <div
+          v-if="item.status === 'cancelled'"
+          class="cancel-reason-banner"
+        >
+          <i class="pi pi-ban" />
+          <span>
+            <strong>Aula cancelada</strong>
+            <template v-if="item.cancellationReason">
+              — {{ item.cancellationReason }}
+            </template>
+          </span>
+        </div>
+
+        <div
+          style="
+            display: flex;
+            flex-direction: column;
+            gap: 0.35rem;
+            font-size: 0.84rem;
+            color: var(--ink-700);
+          "
+        >
+          <div style="display: flex; align-items: center; gap: 0.5rem">
+            <i class="pi pi-users" style="color: var(--ocean-500)" />
+            <span class="tabular-nums">
+              <strong>{{ item.students?.length ?? 0 }} /
+              {{ item.maxStudents || MAX_STUDENTS_PER_CLASS }}</strong>
+              alunos inscritos
+            </span>
+          </div>
+          <div
+            v-if="item.coachName"
+            style="display: flex; align-items: center; gap: 0.5rem"
+          >
+            <i class="pi pi-user" style="color: var(--ink-400)" />
+            <span>{{ item.coachName }}</span>
+          </div>
+          <div
+            v-if="item.notes"
+            style="font-size: 0.8rem; color: var(--ink-500)"
+          >
+            {{ item.notes }}
+          </div>
+        </div>
+
+        <div class="team-card-footer">
+          <span style="font-size: 0.78rem; color: var(--ink-500)">
+            Duração: 1h
+          </span>
+          <Button
+            v-if="item.status === 'confirmed' || item.status === 'pending'"
+            label="Cancelar vaga"
+            icon="pi pi-times"
+            severity="danger"
+            outlined
+            size="small"
+            @click="confirmCheckOut(item)"
+          />
+        </div>
+      </article>
+    </div>
+  </section>
+</template>

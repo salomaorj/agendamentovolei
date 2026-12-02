@@ -24,9 +24,12 @@ import {
   timeToMinutes,
 } from '../utils/date';
 import { useBookingModal } from '../composables/useBookingModal';
+import { useAuth } from '../composables/useAuth';
+import StudentClassModal from '../components/StudentClassModal.vue';
 
 const toast = useToast();
 const { state: modalState, openCreate, openEdit } = useBookingModal();
+const { isAdmin, isStudent, studentId } = useAuth();
 
 const START_HOUR = 6;
 const END_HOUR = 22;
@@ -50,6 +53,9 @@ const selectedDateObj = computed({
 const schedule = ref<DailyScheduleResponse | null>(null);
 const stats = ref<StatsResponse | null>(null);
 const loading = ref(true);
+
+const studentModalVisible = ref(false);
+const selectedStudentBooking = ref<Booking | null>(null);
 
 const formattedLongDate = computed(() =>
   formatDateLongPtBR(selectedDateISO.value),
@@ -93,6 +99,10 @@ function goToday() {
 }
 
 function handleSlotClick(courtSchedule: CourtDailySchedule, hour: number) {
+  if (!isAdmin.value) {
+    return;
+  }
+
   if (courtSchedule.court.status === 'maintenance') {
     toast.add({
       severity: 'warn',
@@ -116,6 +126,25 @@ function handleSlotClick(courtSchedule: CourtDailySchedule, hour: number) {
   });
 }
 
+function handleBookingClick(booking: Booking) {
+  if (isAdmin.value) {
+    openEdit(booking);
+    return;
+  }
+  selectedStudentBooking.value = booking;
+  studentModalVisible.value = true;
+}
+
+function isStudentEnrolled(booking: Booking): boolean {
+  if (!studentId.value) return false;
+  return (booking.students ?? []).some((s) => s._id === studentId.value);
+}
+
+function isClassFull(booking: Booking): boolean {
+  const max = booking.maxStudents || MAX_STUDENTS_PER_CLASS;
+  return (booking.students?.length ?? 0) >= max;
+}
+
 function getBookingStyle(booking: Booking, courtNumber: number) {
   const startMins = timeToMinutes(booking.startTime);
   const endMins = timeToMinutes(booking.endTime);
@@ -123,13 +152,25 @@ function getBookingStyle(booking: Booking, courtNumber: number) {
 
   const topPx = ((startMins - baseMins) / 60) * HOUR_HEIGHT + 3;
   const heightPx = Math.max(((endMins - startMins) / 60) * HOUR_HEIGHT - 6, 56);
-  const max = booking.maxStudents || MAX_STUDENTS_PER_CLASS;
-  const isFull = (booking.students?.length ?? 0) >= max;
-  const color = isFull
-    ? '#C23B3B'
-    : courtNumber === 1
-      ? '#D9622B'
-      : '#197B7D';
+
+  if (booking.status === 'cancelled') {
+    return {
+      top: `${topPx}px`,
+      height: `${heightPx}px`,
+      borderLeftColor: '#9aa5b1',
+      backgroundColor: 'rgba(194, 59, 59, 0.08)',
+    };
+  }
+
+  const enrolled = isStudent.value && isStudentEnrolled(booking);
+  const full = isClassFull(booking);
+  const color = enrolled
+    ? '#1F7A5C'
+    : full
+      ? '#C23B3B'
+      : courtNumber === 1
+        ? '#D9622B'
+        : '#197B7D';
 
   return {
     top: `${topPx}px`,
@@ -140,8 +181,17 @@ function getBookingStyle(booking: Booking, courtNumber: number) {
 }
 
 function getStudentsPreview(booking: Booking): string {
+  if (booking.status === 'cancelled') {
+    return booking.cancellationReason
+      ? `Motivo: ${booking.cancellationReason}`
+      : 'Aula cancelada pela administração';
+  }
   const list = booking.students ?? [];
-  if (list.length === 0) return 'Nenhum aluno inscrito ainda';
+  if (list.length === 0) {
+    return isStudent.value
+      ? 'Clique para reservar sua vaga'
+      : 'Nenhum aluno inscrito ainda';
+  }
   const shown = list.slice(0, 3).map((s) => s.name);
   const extra = list.length - shown.length;
   return extra > 0 ? `${shown.join(', ')} +${extra}` : shown.join(', ');
@@ -180,10 +230,20 @@ onMounted(() => {
   <section>
     <div class="page-header">
       <div>
-        <h1 class="page-title">Grade das Quadras</h1>
+        <h1 class="page-title">
+          {{ isAdmin ? 'Grade das Quadras' : 'Horários & Check-in' }}
+        </h1>
         <p class="page-subtitle">
-          Aulas de hora em hora nas 2 quadras (até {{ MAX_STUDENTS_PER_CLASS }}
-          alunos por aula). Clique em qualquer horário livre para agendar.
+          <template v-if="isAdmin">
+            Aulas de hora em hora na Quadra 1 e Quadra 2 (até
+            {{ MAX_STUDENTS_PER_CLASS }} alunos por aula). Clique em um horário
+            livre para criar ou em uma aula para gerenciar alunos e cancelamentos.
+          </template>
+          <template v-else>
+            Clique em uma aula disponível na Quadra 1 ou Quadra 2 para reservar
+            uma das {{ MAX_STUDENTS_PER_CLASS }} vagas (check-in encerra ao
+            atingir 16 alunos).
+          </template>
         </p>
       </div>
       <div style="display: flex; gap: 0.5rem">
@@ -197,6 +257,7 @@ onMounted(() => {
           @click="fetchData"
         />
         <Button
+          v-if="isAdmin"
           id="btn-schedule-new-booking"
           label="Nova Aula"
           icon="pi pi-plus"
@@ -226,9 +287,13 @@ onMounted(() => {
             {{ item.occupancyRate }}%
           </span>
           <span class="occupancy-detail tabular-nums">
-            {{ item.bookings.length }}
-            {{ item.bookings.length === 1 ? 'aula' : 'aulas' }} ·
-            {{ item.enrolledStudentsCount }}
+            {{ item.activeBookingsCount ?? item.bookings.length }}
+            {{
+              (item.activeBookingsCount ?? item.bookings.length) === 1
+                ? 'aula'
+                : 'aulas'
+            }}
+            · {{ item.enrolledStudentsCount }}
             {{ item.enrolledStudentsCount === 1 ? 'aluno' : 'alunos' }}
           </span>
         </div>
@@ -242,7 +307,7 @@ onMounted(() => {
 
       <div class="occupancy-card">
         <div class="occupancy-header">
-          <span class="occupancy-title">Aulas &amp; Alunos do Dia</span>
+          <span class="occupancy-title">Aulas &amp; Vagas do Dia</span>
           <Tag
             :value="`${stats?.availableCourtsCount ?? 2}/2 quadras ativas`"
             severity="info"
@@ -253,8 +318,10 @@ onMounted(() => {
             {{ schedule?.totalBookings ?? 0 }}
           </span>
           <span class="occupancy-detail tabular-nums">
-            {{ schedule?.totalEnrolledStudents ?? 0 }} inscritos hoje ·
-            {{ stats?.activeStudentsCount ?? 0 }} alunos ativos
+            {{ schedule?.totalEnrolledStudents ?? 0 }} inscritos hoje
+            <template v-if="isAdmin">
+              · {{ stats?.activeStudentsCount ?? 0 }} alunos ativos
+            </template>
           </span>
         </div>
         <div style="font-size: 0.78rem; color: var(--ink-500)">
@@ -312,6 +379,7 @@ onMounted(() => {
             gap: 0.85rem;
             font-size: 0.78rem;
             color: var(--ink-500);
+            flex-wrap: wrap;
           "
         >
           <span style="display: inline-flex; align-items: center; gap: 0.35rem">
@@ -331,9 +399,9 @@ onMounted(() => {
           <span style="display: inline-flex; align-items: center; gap: 0.35rem">
             <span
               class="booking-status-dot"
-              style="background: #2b59c3"
+              style="background: #c23b3b"
             />
-            Concluída
+            Cancelada / Lotada
           </span>
         </div>
       </div>
@@ -400,19 +468,20 @@ onMounted(() => {
               'is-maintenance': courtItem.court.status === 'maintenance',
             }"
           >
-            <!-- Background clickable 1-hour slots -->
+            <!-- Background 1-hour slots -->
             <div
               v-for="hour in hours"
               :key="`slot-${courtItem.court._id}-${hour}`"
               class="slot-cell"
+              :class="{ 'is-readonly': !isAdmin }"
               @click="handleSlotClick(courtItem, hour)"
             >
               <span
-                v-if="courtItem.court.status === 'available'"
+                v-if="isAdmin && courtItem.court.status === 'available'"
                 class="slot-hint tabular-nums"
               >
                 <i class="pi pi-plus-circle" />
-                Agendar aula {{ minutesToTime(hour * 60) }} –
+                Criar aula {{ minutesToTime(hour * 60) }} –
                 {{ minutesToTime((hour + 1) * 60) }}
               </span>
             </div>
@@ -427,7 +496,7 @@ onMounted(() => {
                 style="font-size: 1.5rem; color: #c87a19; margin-bottom: 0.4rem"
               />
               <div style="font-weight: 700; color: var(--ink-900)">
-                Quadra em Manutenção
+                {{ courtItem.court.name }} em Manutenção
               </div>
               <div
                 style="
@@ -443,13 +512,14 @@ onMounted(() => {
               </div>
             </div>
 
-            <!-- Positioned Hourly Class Blocks (nameless, capacity up to 16) -->
+            <!-- Positioned Hourly Class Blocks -->
             <div
               v-for="booking in courtItem.bookings"
               :key="booking._id"
               class="booking-block"
+              :class="{ 'is-cancelled-block': booking.status === 'cancelled' }"
               :style="getBookingStyle(booking, courtItem.court.number)"
-              @click.stop="openEdit(booking)"
+              @click.stop="handleBookingClick(booking)"
             >
               <div class="booking-block-top">
                 <div
@@ -465,20 +535,38 @@ onMounted(() => {
                     :style="{ background: getStatusDotColor(booking.status) }"
                     v-tooltip.top="getStatusMeta(booking.status).label"
                   />
-                  <span class="booking-team-name tabular-nums">
-                    <i class="pi pi-users" style="font-size: 0.78rem; margin-right: 0.2rem" />
-                    {{ booking.students?.length ?? 0 }} /
-                    {{ booking.maxStudents || MAX_STUDENTS_PER_CLASS }} alunos
-                  </span>
-                  <span
-                    v-if="
-                      (booking.students?.length ?? 0) >=
-                      (booking.maxStudents || MAX_STUDENTS_PER_CLASS)
-                    "
-                    class="class-full-pill"
-                  >
-                    Lotada
-                  </span>
+
+                  <template v-if="booking.status === 'cancelled'">
+                    <span class="booking-team-name" style="color: #a92626">
+                      <i
+                        class="pi pi-ban"
+                        style="font-size: 0.76rem; margin-right: 0.2rem"
+                      />
+                      Aula Cancelada
+                    </span>
+                  </template>
+                  <template v-else>
+                    <span class="booking-team-name tabular-nums">
+                      <i
+                        class="pi pi-users"
+                        style="font-size: 0.78rem; margin-right: 0.2rem"
+                      />
+                      {{ booking.students?.length ?? 0 }} /
+                      {{ booking.maxStudents || MAX_STUDENTS_PER_CLASS }} alunos
+                    </span>
+                    <span
+                      v-if="isStudent && isStudentEnrolled(booking)"
+                      class="class-enrolled-pill"
+                    >
+                      Inscrito ✓
+                    </span>
+                    <span
+                      v-else-if="isClassFull(booking)"
+                      class="class-full-pill"
+                    >
+                      {{ isStudent ? 'Check-in fechado' : 'Lotada' }}
+                    </span>
+                  </template>
                 </div>
                 <span class="booking-time-pill">
                   {{ booking.startTime }} – {{ booking.endTime }}
@@ -489,7 +577,10 @@ onMounted(() => {
                 <span class="booking-students-preview">
                   {{ getStudentsPreview(booking) }}
                 </span>
-                <span v-if="booking.coachName" style="flex-shrink: 0">
+                <span
+                  v-if="booking.status !== 'cancelled' && booking.coachName"
+                  style="flex-shrink: 0"
+                >
                   · <i class="pi pi-user" style="font-size: 0.7rem" />
                   {{ booking.coachName }}
                 </span>
@@ -499,5 +590,11 @@ onMounted(() => {
         </div>
       </div>
     </div>
+
+    <StudentClassModal
+      v-model:visible="studentModalVisible"
+      :booking="selectedStudentBooking"
+      @updated="fetchData"
+    />
   </section>
 </template>

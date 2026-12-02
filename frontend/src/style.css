@@ -867,14 +867,184 @@ h4 {
   color: var(--ink-400);
 }
 
+/* Header User Controls */
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  flex-shrink: 0;
+}
+
+.user-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.25rem 0.35rem 0.25rem 0.5rem;
+  border-radius: 999px;
+  background: var(--sand-100);
+  border: 1px solid var(--border);
+}
+
+.user-chip-name {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--ink-900);
+  max-width: 140px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Auth Page */
+.auth-main {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2rem 1rem;
+}
+
+.auth-page {
+  width: 100%;
+  max-width: 480px;
+}
+
+.auth-card {
+  padding: 2rem;
+  box-shadow: var(--shadow-lg);
+}
+
+.auth-header {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 0.5rem;
+  margin-bottom: 1.4rem;
+}
+
+.auth-brand-mark {
+  width: 52px;
+  height: 52px;
+  border-radius: 15px;
+}
+
+.auth-title {
+  font-size: 1.2rem;
+  font-weight: 800;
+  line-height: 1.25;
+}
+
+.auth-subtitle {
+  margin: 0;
+  font-size: 0.83rem;
+  color: var(--ink-500);
+}
+
+.auth-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.35rem;
+  background: var(--sand-100);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 0.25rem;
+  margin-bottom: 1.25rem;
+}
+
+.auth-tab {
+  border: none;
+  background: transparent;
+  padding: 0.55rem 0.75rem;
+  border-radius: 9px;
+  font-family: var(--font-sans);
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--ink-700);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  transition: all 0.16s ease;
+}
+
+.auth-tab.active {
+  background: var(--surface);
+  color: var(--sun-600);
+  box-shadow: var(--shadow-sm);
+}
+
+.auth-hint {
+  margin: 0.25rem 0 0;
+  text-align: center;
+  font-size: 0.78rem;
+  color: var(--ink-500);
+}
+
+/* Student & Cancelled Class States */
+.slot-cell.is-readonly {
+  cursor: default;
+}
+
+.slot-cell.is-readonly:hover {
+  background: transparent;
+}
+
+.class-enrolled-pill {
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: #fff;
+  background: #1f7a5c;
+  padding: 0.08rem 0.45rem;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.booking-block.is-cancelled-block {
+  border-style: dashed;
+  border-left-style: solid;
+  opacity: 0.9;
+}
+
+.cancel-box {
+  padding: 0.85rem 0.95rem;
+  border-radius: var(--radius-md);
+  background: #fff4f2;
+  border: 1px solid #f5c2b8;
+}
+
+.cancel-reason-banner {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.6rem 0.8rem;
+  border-radius: var(--radius-sm);
+  background: #fde8e8;
+  border: 1px solid #f4b8b8;
+  color: #9b1c1c;
+  font-size: 0.82rem;
+}
+
+.team-card.is-cancelled-card {
+  border-color: #f4b8b8;
+  background: #fffafa;
+}
+
+.student-roster-chip.is-me {
+  background: #dff2ec;
+  border-color: #8ccbb6;
+  color: #14533e;
+}
+
 /* Responsive */
-@media (max-width: 1180px) {
+@media (max-width: 1260px) {
   .app-header-inner {
     flex-wrap: wrap;
     padding: 0.75rem 1rem;
   }
 
-  .app-header-inner > .p-button {
+  .header-actions {
     flex-shrink: 0;
   }
 
@@ -898,6 +1068,14 @@ h4 {
 @media (max-width: 640px) {
   .brand-name {
     font-size: 0.88rem;
+  }
+
+  .user-chip-name {
+    display: none;
+  }
+
+  .auth-card {
+    padding: 1.35rem;
   }
 
   .app-main {

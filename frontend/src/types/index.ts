@@ -2,6 +2,35 @@ export type CourtStatus = 'available' | 'maintenance';
 
 export const MAX_STUDENTS_PER_CLASS = 16;
 
+export type UserRole = 'admin' | 'student';
+
+export interface AuthUser {
+  id: string;
+  name: string;
+  email: string;
+  role: UserRole;
+  studentId: string | null;
+  student?: Pick<Student, '_id' | 'name' | 'phone' | 'email' | 'level' | 'active'> | null;
+}
+
+export interface AuthResponse {
+  accessToken: string;
+  user: AuthUser;
+}
+
+export interface LoginPayload {
+  email: string;
+  password: string;
+}
+
+export interface RegisterPayload {
+  name: string;
+  email: string;
+  password: string;
+  phone: string;
+  level: StudentLevel;
+}
+
 export interface Court {
   _id: string;
   number: number;
@@ -27,10 +56,10 @@ export type StudentLevel =
 export interface Student {
   _id: string;
   name: string;
-  phone: string;
-  email: string;
+  phone?: string;
+  email?: string;
   level: StudentLevel;
-  notes: string;
+  notes?: string;
   active: boolean;
   createdAt?: string;
   updatedAt?: string;
@@ -57,6 +86,7 @@ export interface Booking {
   endTime: string; // HH:00
   coachName: string;
   status: BookingStatus;
+  cancellationReason: string;
   notes: string;
   createdAt?: string;
   updatedAt?: string;
@@ -70,12 +100,14 @@ export interface CreateBookingPayload {
   endTime?: string;
   coachName?: string;
   status?: BookingStatus;
+  cancellationReason?: string;
   notes?: string;
 }
 
 export interface CourtDailySchedule {
   court: Court;
   bookings: Booking[];
+  activeBookingsCount?: number;
   bookedHours: number;
   totalHours: number;
   occupancyRate: number;
@@ -120,4 +152,10 @@ export const STUDENT_LEVELS: StudentLevel[] = [
   'Intermediário',
   'Avançado',
   'Competição',
+];
+
+export const CANCELLATION_REASON_PRESETS: string[] = [
+  'Chuva / condições climáticas',
+  'Falta de alunos (quórum mínimo)',
+  'Manutenção emergencial na quadra',
 ];

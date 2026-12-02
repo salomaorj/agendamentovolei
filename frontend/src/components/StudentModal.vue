@@ -51,7 +51,7 @@ watch(
 
     if (props.student) {
       form.name = props.student.name;
-      form.phone = props.student.phone;
+      form.phone = props.student.phone ?? '';
       form.email = props.student.email ?? '';
       form.level = props.student.level;
       form.notes = props.student.notes ?? '';

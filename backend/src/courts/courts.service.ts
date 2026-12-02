@@ -40,7 +40,18 @@ export class CourtsService {
       );
     }
 
-    Object.assign(court, dto);
+    court.name = `Quadra ${court.number}`;
+    if (dto.description !== undefined) court.description = dto.description.trim();
+    if (dto.surface !== undefined) court.surface = dto.surface.trim();
+    if (dto.hasLighting !== undefined) court.hasLighting = dto.hasLighting;
+    if (dto.isCovered !== undefined) court.isCovered = dto.isCovered;
+    if (dto.openTime !== undefined) court.openTime = dto.openTime;
+    if (dto.closeTime !== undefined) court.closeTime = dto.closeTime;
+    if (dto.status !== undefined) court.status = dto.status;
+    if (dto.maintenanceNote !== undefined) {
+      court.maintenanceNote = dto.maintenanceNote.trim();
+    }
+
     return court.save();
   }
 }

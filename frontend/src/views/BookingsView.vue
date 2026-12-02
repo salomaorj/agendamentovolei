@@ -27,6 +27,7 @@ import {
   getStatusMeta,
 } from '../utils/date';
 import { useBookingModal } from '../composables/useBookingModal';
+import CancelClassModal from '../components/CancelClassModal.vue';
 
 const toast = useToast();
 const confirm = useConfirm();
@@ -41,6 +42,9 @@ const filterCourtId = ref<string | null>(null);
 const filterStatus = ref<BookingStatus | null>(null);
 const filterDate = ref<Date | null>(null);
 
+const cancelModalVisible = ref(false);
+const cancelingBooking = ref<Booking | null>(null);
+
 const statusOptions: { label: string; value: BookingStatus }[] = [
   { label: 'Confirmada', value: 'confirmed' },
   { label: 'Pendente', value: 'pending' },
@@ -54,10 +58,16 @@ const filteredBookings = computed(() => {
   return bookings.value.filter((b) => {
     const coach = b.coachName?.toLowerCase() ?? '';
     const notes = b.notes?.toLowerCase() ?? '';
+    const reason = b.cancellationReason?.toLowerCase() ?? '';
     const studentMatch = (b.students ?? []).some((s) =>
       s.name.toLowerCase().includes(q),
     );
-    return studentMatch || coach.includes(q) || notes.includes(q);
+    return (
+      studentMatch ||
+      coach.includes(q) ||
+      notes.includes(q) ||
+      reason.includes(q)
+    );
   });
 });
 
@@ -108,6 +118,11 @@ function clearFilters() {
   filterDate.value = null;
 }
 
+function openCancelModal(booking: Booking) {
+  cancelingBooking.value = booking;
+  cancelModalVisible.value = true;
+}
+
 async function quickStatusChange(booking: Booking, status: BookingStatus) {
   try {
     await bookingsApi.updateStatus(booking._id, status);
@@ -130,7 +145,7 @@ async function quickStatusChange(booking: Booking, status: BookingStatus) {
 
 function confirmDelete(booking: Booking) {
   confirm.require({
-    message: `Excluir a aula de ${formatDateShortPtBR(booking.date)} (${booking.startTime}–${booking.endTime}) na ${booking.court?.name ?? 'quadra'}?`,
+    message: `Apagar permanentemente a aula de ${formatDateShortPtBR(booking.date)} (${booking.startTime}–${booking.endTime}) na ${booking.court?.name ?? 'quadra'}?`,
     header: 'Confirmar Exclusão',
     icon: 'pi pi-exclamation-triangle',
     rejectProps: {
@@ -139,7 +154,7 @@ function confirmDelete(booking: Booking) {
       outlined: true,
     },
     acceptProps: {
-      label: 'Excluir',
+      label: 'Apagar',
       severity: 'danger',
     },
     accept: async () => {
@@ -147,14 +162,14 @@ function confirmDelete(booking: Booking) {
         await bookingsApi.remove(booking._id);
         toast.add({
           severity: 'info',
-          summary: 'Aula removida',
+          summary: 'Aula apagada',
           life: 2800,
         });
         fetchBookings();
       } catch (err) {
         toast.add({
           severity: 'error',
-          summary: 'Erro ao remover',
+          summary: 'Erro ao apagar',
           detail: extractErrorMessage(err),
           life: 4000,
         });
@@ -185,8 +200,9 @@ onMounted(async () => {
       <div>
         <h1 class="page-title">Aulas</h1>
         <p class="page-subtitle">
-          Histórico completo e gestão de aulas de hora em hora (até
-          {{ MAX_STUDENTS_PER_CLASS }} alunos por aula) nas Quadras 1 e 2.
+          Gerencie aulas de hora em hora na Quadra 1 e Quadra 2 (até
+          {{ MAX_STUDENTS_PER_CLASS }} alunos por aula), cancele com motivo ou
+          remova alunos.
         </p>
       </div>
       <Button
@@ -202,7 +218,7 @@ onMounted(async () => {
         <InputText
           id="bookings-search"
           v-model="searchTerm"
-          placeholder="Buscar por aluno, professor ou observação..."
+          placeholder="Buscar por aluno, professor, motivo ou observação..."
           style="min-width: 240px; flex: 1"
         />
 
@@ -214,7 +230,7 @@ onMounted(async () => {
           optionValue="_id"
           placeholder="Todas as quadras"
           showClear
-          style="min-width: 210px"
+          style="min-width: 180px"
         />
 
         <Select
@@ -263,7 +279,7 @@ onMounted(async () => {
             <i class="pi pi-calendar-times" />
             <div>Nenhuma aula encontrada para os filtros selecionados.</div>
             <Button
-              label="Agendar Nova Aula"
+              label="Criar Nova Aula"
               icon="pi pi-plus"
               size="small"
               @click="openCreate()"
@@ -319,10 +335,7 @@ onMounted(async () => {
                   {{ data.maxStudents || MAX_STUDENTS_PER_CLASS }}
                 </span>
               </div>
-              <div
-                v-if="data.students?.length > 0"
-                class="team-players-list"
-              >
+              <div v-if="data.students?.length > 0" class="team-players-list">
                 <span
                   v-for="student in data.students.slice(0, 4)"
                   :key="student._id"
@@ -338,10 +351,7 @@ onMounted(async () => {
                   +{{ data.students.length - 4 }}
                 </span>
               </div>
-              <span
-                v-else
-                style="font-size: 0.78rem; color: var(--ink-400)"
-              >
+              <span v-else style="font-size: 0.78rem; color: var(--ink-400)">
                 Sem alunos inscritos
               </span>
             </div>
@@ -354,13 +364,23 @@ onMounted(async () => {
               {{ data.coachName }}
             </div>
             <div
+              v-if="data.status === 'cancelled' && data.cancellationReason"
+              style="font-size: 0.78rem; color: #a92626; font-weight: 600"
+            >
+              Cancelada: {{ data.cancellationReason }}
+            </div>
+            <div
               v-if="data.notes"
               style="font-size: 0.78rem; color: var(--ink-500); max-width: 240px"
             >
               {{ data.notes }}
             </div>
             <span
-              v-if="!data.coachName && !data.notes"
+              v-if="
+                !data.coachName &&
+                !data.notes &&
+                !(data.status === 'cancelled' && data.cancellationReason)
+              "
               style="color: var(--ink-400)"
             >
               —
@@ -381,13 +401,15 @@ onMounted(async () => {
           <template #body="{ data }">
             <div style="display: flex; align-items: center; gap: 0.25rem">
               <Button
-                v-if="data.status === 'pending'"
+                v-if="data.status === 'pending' || data.status === 'cancelled'"
                 icon="pi pi-check"
                 severity="success"
                 text
                 rounded
                 size="small"
-                v-tooltip.top="'Confirmar'"
+                :v-tooltip.top="
+                  data.status === 'cancelled' ? 'Reativar aula' : 'Confirmar'
+                "
                 @click="quickStatusChange(data, 'confirmed')"
               />
               <Button
@@ -416,8 +438,8 @@ onMounted(async () => {
                 text
                 rounded
                 size="small"
-                v-tooltip.top="'Cancelar aula'"
-                @click="quickStatusChange(data, 'cancelled')"
+                v-tooltip.top="'Cancelar aula (chuva, falta de alunos...)'"
+                @click="openCancelModal(data)"
               />
               <Button
                 icon="pi pi-trash"
@@ -425,7 +447,7 @@ onMounted(async () => {
                 text
                 rounded
                 size="small"
-                v-tooltip.top="'Excluir'"
+                v-tooltip.top="'Apagar aula'"
                 @click="confirmDelete(data)"
               />
             </div>
@@ -433,5 +455,11 @@ onMounted(async () => {
         </Column>
       </DataTable>
     </div>
+
+    <CancelClassModal
+      v-model:visible="cancelModalVisible"
+      :booking="cancelingBooking"
+      @cancelled="fetchBookings"
+    />
   </section>
 </template>

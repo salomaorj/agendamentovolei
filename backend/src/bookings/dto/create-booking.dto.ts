@@ -74,6 +74,12 @@ export class CreateBookingDto {
   @IsEnum(BookingStatus)
   status?: BookingStatus;
 
+  @ApiPropertyOptional({ example: 'Chuva / condições climáticas' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  cancellationReason?: string;
+
   @ApiPropertyOptional({ example: 'Treino de saque viagem e defesa' })
   @IsOptional()
   @IsString()

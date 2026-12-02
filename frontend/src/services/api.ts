@@ -1,19 +1,54 @@
 import axios, { AxiosError } from 'axios';
 import type {
+  AuthResponse,
+  AuthUser,
   Booking,
   BookingStatus,
   Court,
   CreateBookingPayload,
   CreateStudentPayload,
   DailyScheduleResponse,
+  LoginPayload,
+  RegisterPayload,
   StatsResponse,
   Student,
 } from '../types';
+
+export const AUTH_TOKEN_KEY = 'escolinha_bernard_token';
+
+let onUnauthorizedHandler: (() => void) | null = null;
+
+export function setUnauthorizedHandler(handler: () => void) {
+  onUnauthorizedHandler = handler;
+}
 
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_URL || '/api',
   timeout: 10000,
 });
+
+api.interceptors.request.use((config) => {
+  const token = localStorage.getItem(AUTH_TOKEN_KEY);
+  if (token) {
+    config.headers.Authorization = `Bearer ${token}`;
+  }
+  return config;
+});
+
+api.interceptors.response.use(
+  (response) => response,
+  (error: AxiosError) => {
+    const requestUrl = error.config?.url ?? '';
+    const isAuthEndpoint =
+      requestUrl.includes('/auth/login') ||
+      requestUrl.includes('/auth/register');
+
+    if (error.response?.status === 401 && !isAuthEndpoint) {
+      onUnauthorizedHandler?.();
+    }
+    return Promise.reject(error);
+  },
+);
 
 export function extractErrorMessage(
   error: unknown,
@@ -34,6 +69,31 @@ export function extractErrorMessage(
   }
   return fallback;
 }
+
+export const authApi = {
+  async login(payload: LoginPayload): Promise<AuthResponse> {
+    const { data } = await api.post<AuthResponse>('/auth/login', payload);
+    return data;
+  },
+  async register(payload: RegisterPayload): Promise<AuthResponse> {
+    const { data } = await api.post<AuthResponse>('/auth/register', payload);
+    return data;
+  },
+  async me(): Promise<AuthUser> {
+    const { data } = await api.get<AuthUser>('/auth/me');
+    return data;
+  },
+  async changePassword(payload: {
+    currentPassword: string;
+    newPassword: string;
+  }): Promise<{ updated: boolean }> {
+    const { data } = await api.patch<{ updated: boolean }>(
+      '/auth/password',
+      payload,
+    );
+    return data;
+  },
+};
 
 export const courtsApi = {
   async list(): Promise<Court[]> {
@@ -83,6 +143,10 @@ export const bookingsApi = {
     const { data } = await api.get<Booking[]>('/bookings', { params });
     return data;
   },
+  async listMine(): Promise<Booking[]> {
+    const { data } = await api.get<Booking[]>('/bookings/mine');
+    return data;
+  },
   async getDailySchedule(date: string): Promise<DailyScheduleResponse> {
     const { data } = await api.get<DailyScheduleResponse>('/bookings/schedule', {
       params: { date },
@@ -106,10 +170,37 @@ export const bookingsApi = {
     const { data } = await api.patch<Booking>(`/bookings/${id}`, payload);
     return data;
   },
-  async updateStatus(id: string, status: BookingStatus): Promise<Booking> {
+  async updateStatus(
+    id: string,
+    status: BookingStatus,
+    cancellationReason?: string,
+  ): Promise<Booking> {
     const { data } = await api.patch<Booking>(`/bookings/${id}/status`, {
       status,
+      ...(cancellationReason !== undefined ? { cancellationReason } : {}),
     });
+    return data;
+  },
+  async cancel(id: string, reason?: string): Promise<Booking> {
+    const { data } = await api.post<Booking>(`/bookings/${id}/cancel`, {
+      reason: reason?.trim() ?? '',
+    });
+    return data;
+  },
+  async removeStudent(bookingId: string, studentId: string): Promise<Booking> {
+    const { data } = await api.delete<Booking>(
+      `/bookings/${bookingId}/students/${studentId}`,
+    );
+    return data;
+  },
+  async checkIn(bookingId: string): Promise<Booking> {
+    const { data } = await api.post<Booking>(`/bookings/${bookingId}/checkin`);
+    return data;
+  },
+  async checkOut(bookingId: string): Promise<Booking> {
+    const { data } = await api.delete<Booking>(
+      `/bookings/${bookingId}/checkin`,
+    );
     return data;
   },
   async remove(id: string): Promise<void> {

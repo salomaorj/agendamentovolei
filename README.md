@@ -6,16 +6,15 @@ Sistema completo para gestão de alunos e agendamento de aulas de hora em hora (
 
 ## Funcionalidades
 
-- **Grade Interativa das 2 Quadras (`/`)**: Visualização diária lado a lado da **Quadra 1 — Sol Nascente** e **Quadra 2 — Brisa do Mar** (06:00 às 22:00, de hora em hora), com barra de ocupação do dia, contador de vagas (`X / 16 alunos`) e clique em qualquer horário livre para agendar.
-- **Prevenção de Conflitos no Backend (MongoDB + NestJS)**:
-  - Garante aulas em horários cheios de 1 hora (`HH:00`, duração fixa de 1h) e limite de até **16 alunos por aula**.
-  - Bloqueia sobreposição de horários na mesma quadra.
-  - Impede que o mesmo aluno seja inscrito simultaneamente nas duas quadras no mesmo horário.
+- **Perfis de Acesso (Admin e Aluno com JWT)**:
+  - **Perfil Admin**: entra com e-mail e senha, cria/edita/apaga aulas, cancela aulas informando motivo (ex.: chuva, falta de alunos), adiciona ou remove alunos das aulas, gerencia o cadastro de alunos (`/alunos`) e configura a **Quadra 1** e a **Quadra 2** (`/quadras`).
+  - **Perfil Aluno**: cria conta com e-mail e senha (`/entrar`), visualiza os horários disponíveis na **Quadra 1** e **Quadra 2**, reserva 1 das **16 vagas** da aula (check-in encerrado automaticamente ao atingir 16 alunos) e acompanha suas reservas e avisos de cancelamento em `/minhas-aulas`.
+- **Grade Interativa das 2 Quadras (`/`)**: Visualização diária lado a lado da **Quadra 1** e **Quadra 2** (06:00 às 22:00, de hora em hora), com contador de vagas (`X / 16 alunos`), indicação de turma lotada e exibição de aulas canceladas com motivo.
+- **Prevenção de Conflitos e Controle Atômico no Backend (MongoDB + NestJS)**:
+  - Garante aulas em horários cheios de 1 hora (`HH:00`, duração fixa de 1h) e limite atômico de até **16 alunos por aula**.
+  - Bloqueia sobreposição de horários na mesma quadra e impede que o mesmo aluno se inscreva simultaneamente nas duas quadras no mesmo horário.
   - Valida horário de funcionamento de cada quadra e bloqueios de manutenção.
-- **Gestão de Aulas (`/agendamentos`)**: Tabela paginada e filtrável (PrimeVue `DataTable`) por data, quadra, status ou busca por aluno/professor, com alteração rápida de status (`Confirmada`, `Pendente`, `Concluída`, `Cancelada`).
-- **Gestão de Alunos (`/alunos`)**: Cadastro prévio de alunos (nome, telefone/WhatsApp, e-mail, nível e observações) para matrícula rápida nas aulas.
-- **Gestão das 2 Quadras (`/quadras`)**: Configuração de horários de abertura/fechamento, especificações da areia/iluminação/cobertura e modo de manutenção com motivo.
-- **Seed Automático**: Ao iniciar com o banco MongoDB vazio, as 2 quadras oficiais, alunos iniciais e aulas de exemplo são criados automaticamente.
+- **Seed Automático**: Ao iniciar, garante **Quadra 1** e **Quadra 2**, conta inicial de Admin (`ADMIN_EMAIL` / `ADMIN_PASSWORD`), alunos iniciais e aulas de exemplo.
 - **Documentação OpenAPI (Swagger)**: Disponível em `/api/docs`.
 
 ---

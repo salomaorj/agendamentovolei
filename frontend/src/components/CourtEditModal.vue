@@ -29,12 +29,11 @@ const errorMessage = ref('');
 const timeOptions = generateTimeOptions(5, 23, 60);
 
 const statusOptions: { label: string; value: CourtStatus }[] = [
-  { label: 'Disponível para agendamentos', value: 'available' },
+  { label: 'Disponível para aulas', value: 'available' },
   { label: 'Em manutenção (bloqueada)', value: 'maintenance' },
 ];
 
 const form = reactive<{
-  name: string;
   description: string;
   surface: string;
   openTime: string;
@@ -44,7 +43,6 @@ const form = reactive<{
   status: CourtStatus;
   maintenanceNote: string;
 }>({
-  name: '',
   description: '',
   surface: '',
   openTime: '06:00',
@@ -60,7 +58,6 @@ watch(
   (open) => {
     if (!open || !props.court) return;
     errorMessage.value = '';
-    form.name = props.court.name;
     form.description = props.court.description;
     form.surface = props.court.surface;
     form.openTime = props.court.openTime;
@@ -78,7 +75,6 @@ async function handleSubmit() {
   saving.value = true;
   try {
     await courtsApi.update(props.court._id, {
-      name: form.name.trim(),
       description: form.description.trim(),
       surface: form.surface.trim(),
       openTime: form.openTime,
@@ -92,7 +88,7 @@ async function handleSubmit() {
     toast.add({
       severity: 'success',
       summary: 'Quadra atualizada',
-      detail: `Configurações da ${form.name} salvas.`,
+      detail: `Configurações da ${props.court.name} salvas.`,
       life: 3000,
     });
     emit('saved');
@@ -118,11 +114,6 @@ async function handleSubmit() {
       <Message v-if="errorMessage" severity="error" :closable="false">
         {{ errorMessage }}
       </Message>
-
-      <div class="form-field">
-        <label for="court-name">Nome da Quadra</label>
-        <InputText id="court-name" v-model="form.name" fluid />
-      </div>
 
       <div class="form-field">
         <label for="court-desc">Descrição</label>

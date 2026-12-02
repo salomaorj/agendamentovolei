@@ -10,6 +10,9 @@ services:
       MONGODB_URI: ${MONGODB_URI:-}
       MONGODB_DB_NAME: ${MONGODB_DB_NAME:-agendamentovolei}
       CORS_ORIGIN: ${CORS_ORIGIN:-*}
+      JWT_SECRET: ${JWT_SECRET:-}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
     expose:
       - "3000"
     networks:
