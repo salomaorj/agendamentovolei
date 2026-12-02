@@ -27,9 +27,8 @@ const passwordModalVisible = ref(false);
 const adminNavItems = [
   { to: '/', label: 'Grade', icon: 'pi pi-calendar' },
   { to: '/agendamentos', label: 'Aulas', icon: 'pi pi-list' },
-  { to: '/alunos', label: 'Alunos & Prof.', icon: 'pi pi-users' },
-  { to: '/coordenadores', label: 'Coordenadores', icon: 'pi pi-shield' },
-  { to: '/quadras', label: 'Quadras', icon: 'pi pi-map-marker' },
+  { to: '/alunos', label: 'Alunos & Professores', icon: 'pi pi-users' },
+  { to: '/quadras', label: 'Quadras (2)', icon: 'pi pi-map-marker' },
 ];
 
 const coachNavItems = [

@@ -12,11 +12,13 @@ import { useAuth } from '../composables/useAuth';
 import {
   STUDENT_LEVELS,
   type CoachAccount,
+  type CoordinatorAccount,
   type Student,
 } from '../types';
 import { getClassLevelStyle } from '../utils/date';
 import StudentModal from '../components/StudentModal.vue';
 import CoachesModal from '../components/CoachesModal.vue';
+import CoordinatorsModal from '../components/CoordinatorsModal.vue';
 
 const toast = useToast();
 const confirm = useConfirm();
@@ -26,17 +28,21 @@ const activeTab = ref<'students' | 'coaches'>('students');
 
 const students = ref<Student[]>([]);
 const coaches = ref<CoachAccount[]>([]);
+const coordinators = ref<CoordinatorAccount[]>([]);
 const loadingStudents = ref(true);
 const loadingCoaches = ref(true);
+const loadingCoordinators = ref(false);
 
 const searchTerm = ref('');
 const filterLevel = ref<string | null>(null);
 const filterActive = ref<string | null>(null);
 const coachSearchTerm = ref('');
+const coordinatorSearchTerm = ref('');
 
 const studentModalVisible = ref(false);
 const editingStudent = ref<Student | null>(null);
 const coachModalVisible = ref(false);
+const coordinatorModalVisible = ref(false);
 
 const activeFilterOptions = [
   { label: 'Somente ativos', value: 'true' },
@@ -83,6 +89,15 @@ const filteredCoaches = computed(() => {
   );
 });
 
+const filteredCoordinators = computed(() => {
+  const q = coordinatorSearchTerm.value.trim().toLowerCase();
+  if (!q) return coordinators.value;
+  return coordinators.value.filter(
+    (c) =>
+      c.name.toLowerCase().includes(q) || c.email.toLowerCase().includes(q),
+  );
+});
+
 async function fetchStudents() {
   loadingStudents.value = true;
   try {
@@ -112,6 +127,23 @@ async function fetchCoaches() {
     });
   } finally {
     loadingCoaches.value = false;
+  }
+}
+
+async function fetchCoordinators() {
+  if (!isAdmin.value) return;
+  loadingCoordinators.value = true;
+  try {
+    coordinators.value = await authApi.listCoordinators();
+  } catch (err) {
+    toast.add({
+      severity: 'error',
+      summary: 'Erro ao carregar coordenadores',
+      detail: extractErrorMessage(err),
+      life: 4000,
+    });
+  } finally {
+    loadingCoordinators.value = false;
   }
 }
 
@@ -211,9 +243,48 @@ function confirmRemoveCoach(coach: CoachAccount) {
   });
 }
 
+function confirmRemoveCoordinator(coordinator: CoordinatorAccount) {
+  confirm.require({
+    message: `Deseja remover o acesso de coordenador de "${coordinator.name}" (${coordinator.email})?`,
+    header: 'Remover Coordenador',
+    icon: 'pi pi-trash',
+    rejectProps: {
+      label: 'Voltar',
+      severity: 'secondary',
+      outlined: true,
+    },
+    acceptProps: {
+      label: 'Remover',
+      severity: 'danger',
+    },
+    accept: async () => {
+      try {
+        await authApi.removeCoordinator(coordinator.id);
+        toast.add({
+          severity: 'info',
+          summary: 'Coordenador removido',
+          detail: `"${coordinator.name}" não tem mais acesso de coordenador.`,
+          life: 3000,
+        });
+        fetchCoordinators();
+      } catch (err) {
+        toast.add({
+          severity: 'error',
+          summary: 'Erro ao remover',
+          detail: extractErrorMessage(err),
+          life: 4000,
+        });
+      }
+    },
+  });
+}
+
 onMounted(() => {
   fetchStudents();
   fetchCoaches();
+  if (isAdmin.value) {
+    fetchCoordinators();
+  }
 });
 </script>
 
@@ -242,7 +313,7 @@ onMounted(() => {
         </p>
       </div>
 
-      <div v-if="isAdmin" style="display: flex; gap: 0.5rem">
+      <div v-if="isAdmin" style="display: flex; gap: 0.5rem; flex-wrap: wrap">
         <Button
           v-if="activeTab === 'students'"
           id="btn-new-student"
@@ -250,13 +321,22 @@ onMounted(() => {
           icon="pi pi-user-plus"
           @click="openCreateStudent"
         />
-        <Button
-          v-else
-          id="btn-new-coach"
-          label="Cadastrar Professor"
-          icon="pi pi-id-card"
-          @click="coachModalVisible = true"
-        />
+        <template v-else>
+          <Button
+            id="btn-new-coach"
+            label="Cadastrar Professor"
+            icon="pi pi-id-card"
+            @click="coachModalVisible = true"
+          />
+          <Button
+            id="btn-new-coordinator"
+            label="Cadastrar Coordenador"
+            icon="pi pi-shield"
+            severity="secondary"
+            outlined
+            @click="coordinatorModalVisible = true"
+          />
+        </template>
       </div>
     </div>
 
@@ -563,6 +643,147 @@ onMounted(() => {
           </div>
         </article>
       </div>
+
+      <!-- ADMIN-ONLY COORDINATORS SECTION INSIDE PROFESSORES TAB -->
+      <div
+        v-if="isAdmin"
+        style="
+          margin-top: 2.25rem;
+          padding-top: 1.75rem;
+          border-top: 1px solid var(--border);
+        "
+      >
+        <div class="page-header" style="margin-bottom: 1rem">
+          <div>
+            <h2
+              style="
+                font-size: 1.3rem;
+                font-weight: 800;
+                display: flex;
+                align-items: center;
+                gap: 0.5rem;
+              "
+            >
+              <i class="pi pi-shield" style="color: #4b3f72; font-size: 1.1rem" />
+              <span>Coordenadores</span>
+              <span class="page-tab-count tabular-nums">
+                {{ coordinators.length }}
+              </span>
+            </h2>
+            <p class="page-subtitle">
+              Visível somente para o Administrador. Possuem os mesmos poderes
+              dos professores, sem aparecer no restante do sistema.
+            </p>
+          </div>
+        </div>
+
+        <div class="surface-card" style="margin-bottom: 1.25rem">
+          <div class="filter-bar" style="border-bottom: none">
+            <InputText
+              id="coordinators-search"
+              v-model="coordinatorSearchTerm"
+              placeholder="Buscar coordenador por nome ou e-mail..."
+              style="min-width: 240px; flex: 1"
+            />
+          </div>
+        </div>
+
+        <div v-if="loadingCoordinators" class="teams-grid">
+          <Skeleton v-for="n in 2" :key="n" height="9rem" borderRadius="16px" />
+        </div>
+
+        <div
+          v-else-if="filteredCoordinators.length === 0"
+          class="surface-card"
+        >
+          <div class="empty-state">
+            <i class="pi pi-shield" />
+            <div>Nenhum coordenador cadastrado ainda.</div>
+            <Button
+              label="Cadastrar Primeiro Coordenador"
+              icon="pi pi-shield"
+              size="small"
+              @click="coordinatorModalVisible = true"
+            />
+          </div>
+        </div>
+
+        <div v-else class="teams-grid">
+          <article
+            v-for="coordinator in filteredCoordinators"
+            :key="coordinator.id"
+            class="team-card"
+          >
+            <div class="team-card-header">
+              <div class="team-identity">
+                <div
+                  class="team-avatar"
+                  style="background: linear-gradient(135deg, #4b3f72, #2b2447)"
+                >
+                  {{ getInitials(coordinator.name) }}
+                </div>
+                <div style="min-width: 0">
+                  <h3
+                    style="
+                      font-size: 1.02rem;
+                      font-weight: 800;
+                      overflow: hidden;
+                      text-overflow: ellipsis;
+                    "
+                  >
+                    {{ coordinator.name }}
+                  </h3>
+                  <div
+                    style="
+                      font-size: 0.8rem;
+                      color: var(--ink-500);
+                      word-break: break-all;
+                    "
+                  >
+                    {{ coordinator.email }}
+                  </div>
+                </div>
+              </div>
+
+              <Tag value="Coordenador" severity="contrast" />
+            </div>
+
+            <div
+              style="
+                font-size: 0.82rem;
+                color: var(--ink-500);
+                line-height: 1.45;
+              "
+            >
+              Pode inserir alunos em aulas, acompanhar a fila de espera e
+              consultar o histórico de saídas. Visível apenas para o
+              Administrador.
+            </div>
+
+            <div class="team-card-footer">
+              <span
+                style="
+                  font-size: 0.78rem;
+                  color: var(--ink-500);
+                  font-weight: 500;
+                "
+              >
+                Acesso ativo
+              </span>
+
+              <Button
+                icon="pi pi-trash"
+                severity="danger"
+                text
+                rounded
+                size="small"
+                v-tooltip.top="'Remover acesso de coordenador'"
+                @click="confirmRemoveCoordinator(coordinator)"
+              />
+            </div>
+          </article>
+        </div>
+      </div>
     </template>
 
     <StudentModal
@@ -576,6 +797,12 @@ onMounted(() => {
       v-if="isAdmin"
       v-model:visible="coachModalVisible"
       @saved="fetchCoaches"
+    />
+
+    <CoordinatorsModal
+      v-if="isAdmin"
+      v-model:visible="coordinatorModalVisible"
+      @saved="fetchCoordinators"
     />
   </section>
 </template>
