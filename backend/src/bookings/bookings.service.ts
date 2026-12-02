@@ -342,6 +342,96 @@ export class BookingsService {
     });
   }
 
+  async addStudentToBooking(
+    bookingId: string,
+    studentId: string,
+    visibility: BookingVisibility = 'coach',
+  ) {
+    if (!isValidObjectId(bookingId) || !isValidObjectId(studentId)) {
+      throw new BadRequestException('ID da aula ou do aluno inválido.');
+    }
+
+    const [booking, student] = await Promise.all([
+      this.bookingModel.findById(bookingId).exec(),
+      this.studentModel.findById(studentId).exec(),
+    ]);
+
+    if (!booking) {
+      throw new NotFoundException('Aula não encontrada.');
+    }
+    if (!student) {
+      throw new NotFoundException('Aluno não encontrado.');
+    }
+    if (!student.active) {
+      throw new BadRequestException(
+        `O aluno "${student.name}" está inativo e não pode ser inserido na aula.`,
+      );
+    }
+    if (booking.status === BookingStatus.CANCELLED) {
+      throw new BadRequestException(
+        'Não é possível inserir alunos em uma aula cancelada.',
+      );
+    }
+    if (booking.status === BookingStatus.COMPLETED) {
+      throw new BadRequestException(
+        'Não é possível inserir alunos em uma aula já concluída.',
+      );
+    }
+
+    const alreadyEnrolled = (booking.students ?? []).some(
+      (id) => id.toString() === student._id.toString(),
+    );
+    if (alreadyEnrolled) {
+      throw new ConflictException(
+        `"${student.name}" já está inscrito nesta aula.`,
+      );
+    }
+
+    const maxStudents = booking.maxStudents || MAX_STUDENTS_PER_CLASS;
+    if ((booking.students?.length ?? 0) >= maxStudents) {
+      throw new BadRequestException(
+        `Esta aula já atingiu o limite máximo de ${maxStudents} alunos.`,
+      );
+    }
+
+    await this.ensureNoStudentConflict({
+      studentIds: [student._id],
+      date: booking.date,
+      startTime: booking.startTime,
+      endTime: booking.endTime,
+      excludeBookingId: booking._id,
+    });
+
+    const updated = await this.bookingModel
+      .findOneAndUpdate(
+        {
+          _id: booking._id,
+          status: { $nin: [BookingStatus.CANCELLED, BookingStatus.COMPLETED] },
+          students: { $ne: student._id },
+          $expr: {
+            $lt: [
+              { $size: { $ifNull: ['$students', []] } },
+              { $ifNull: ['$maxStudents', MAX_STUDENTS_PER_CLASS] },
+            ],
+          },
+        },
+        {
+          $addToSet: { students: student._id },
+          $pull: { waitlist: { student: student._id } },
+        },
+        { new: true },
+      )
+      .exec();
+
+    if (!updated) {
+      throw new BadRequestException(
+        `Não foi possível inserir o aluno: a aula atingiu o limite máximo de ${maxStudents} alunos.`,
+      );
+    }
+
+    return this.findOne(bookingId, visibility);
+  }
+
   async removeStudentFromBooking(bookingId: string, studentId: string) {
     if (!isValidObjectId(bookingId) || !isValidObjectId(studentId)) {
       throw new BadRequestException('ID da aula ou do aluno inválido.');

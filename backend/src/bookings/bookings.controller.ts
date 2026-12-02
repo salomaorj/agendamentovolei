@@ -17,7 +17,14 @@ import {
   ApiQuery,
   ApiTags,
 } from '@nestjs/swagger';
-import { IsEnum, IsOptional, IsString, MaxLength } from 'class-validator';
+import {
+  IsEnum,
+  IsMongoId,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  MaxLength,
+} from 'class-validator';
 import {
   BookingsService,
   type BookingVisibility,
@@ -51,6 +58,12 @@ class CancelBookingDto {
   @IsString()
   @MaxLength(200)
   reason?: string;
+}
+
+class AddStudentToBookingDto {
+  @IsMongoId({ message: 'ID do aluno inválido.' })
+  @IsNotEmpty({ message: 'Informe o aluno a ser inserido.' })
+  studentId: string;
 }
 
 @ApiTags('Aulas')
@@ -247,6 +260,25 @@ export class BookingsController {
   })
   cancelClass(@Param('id') id: string, @Body() body: CancelBookingDto) {
     return this.bookingsService.cancelClass(id, body.reason);
+  }
+
+  @Post(':id/students')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.ADMIN, UserRole.COACH)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: '[Admin/Professor] Insere um aluno cadastrado na aula (até 16)',
+  })
+  addStudent(
+    @Param('id') id: string,
+    @Body() body: AddStudentToBookingDto,
+    @CurrentUser() user: AuthJwtPayload,
+  ) {
+    return this.bookingsService.addStudentToBooking(
+      id,
+      body.studentId,
+      this.resolveVisibility(user),
+    );
   }
 
   @Delete(':id/students/:studentId')

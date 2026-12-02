@@ -6,9 +6,7 @@ import Password from 'primevue/password';
 import Button from 'primevue/button';
 import Message from 'primevue/message';
 import { useToast } from 'primevue/usetoast';
-import { useConfirm } from 'primevue/useconfirm';
 import { authApi, extractErrorMessage } from '../services/api';
-import type { CoachAccount } from '../types';
 
 const props = defineProps<{
   visible: boolean;
@@ -16,13 +14,10 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'update:visible', value: boolean): void;
+  (e: 'saved'): void;
 }>();
 
 const toast = useToast();
-const confirm = useConfirm();
-
-const coaches = ref<CoachAccount[]>([]);
-const loading = ref(false);
 const saving = ref(false);
 const errorMessage = ref('');
 
@@ -32,17 +27,6 @@ const form = reactive({
   password: '',
 });
 
-async function fetchCoaches() {
-  loading.value = true;
-  try {
-    coaches.value = await authApi.listCoaches();
-  } catch (err) {
-    errorMessage.value = extractErrorMessage(err);
-  } finally {
-    loading.value = false;
-  }
-}
-
 watch(
   () => props.visible,
   (open) => {
@@ -51,11 +35,10 @@ watch(
     form.name = '';
     form.email = '';
     form.password = '';
-    fetchCoaches();
   },
 );
 
-async function handleCreateCoach() {
+async function handleSubmit() {
   errorMessage.value = '';
   if (!form.name.trim() || !form.email.trim() || form.password.length < 6) {
     errorMessage.value =
@@ -76,43 +59,13 @@ async function handleCreateCoach() {
       detail: `${form.name.trim()} já pode fazer login com perfil de Professor.`,
       life: 3200,
     });
-    form.name = '';
-    form.email = '';
-    form.password = '';
-    fetchCoaches();
+    emit('saved');
+    emit('update:visible', false);
   } catch (err) {
     errorMessage.value = extractErrorMessage(err);
   } finally {
     saving.value = false;
   }
-}
-
-function confirmRemoveCoach(coach: CoachAccount) {
-  confirm.require({
-    message: `Remover o acesso de professor de "${coach.name}" (${coach.email})?`,
-    header: 'Remover Professor',
-    icon: 'pi pi-trash',
-    rejectProps: { label: 'Voltar', severity: 'secondary', outlined: true },
-    acceptProps: { label: 'Remover', severity: 'danger' },
-    accept: async () => {
-      try {
-        await authApi.removeCoach(coach.id);
-        toast.add({
-          severity: 'info',
-          summary: 'Acesso removido',
-          life: 2800,
-        });
-        fetchCoaches();
-      } catch (err) {
-        toast.add({
-          severity: 'error',
-          summary: 'Erro ao remover',
-          detail: extractErrorMessage(err),
-          life: 4000,
-        });
-      }
-    },
-  });
 }
 </script>
 
@@ -120,115 +73,64 @@ function confirmRemoveCoach(coach: CoachAccount) {
   <Dialog
     :visible="visible"
     modal
-    header="Contas de Professores"
-    :style="{ width: '36rem', maxWidth: '94vw' }"
+    header="Cadastrar Professor"
+    :style="{ width: '30rem', maxWidth: '94vw' }"
     :draggable="false"
     @update:visible="emit('update:visible', $event)"
   >
-    <div class="form-grid">
-      <p style="margin: 0; font-size: 0.84rem; color: var(--ink-500)">
-        Professores têm acesso à grade, lista de alunos inscritos, fila de
-        espera e ao <strong>histórico de saídas/remoções</strong> das aulas.
-      </p>
-
+    <form id="coach-form" class="form-grid" @submit.prevent="handleSubmit">
       <Message v-if="errorMessage" severity="error" :closable="false">
         {{ errorMessage }}
       </Message>
 
-      <form class="quick-add-box" @submit.prevent="handleCreateCoach">
-        <div
-          style="
-            font-size: 0.82rem;
-            font-weight: 700;
-            color: var(--ink-900);
-            margin-bottom: 0.55rem;
-          "
-        >
-          Criar acesso de Professor
-        </div>
-        <div class="form-grid" style="gap: 0.65rem">
-          <div class="form-row">
-            <InputText
-              v-model="form.name"
-              placeholder="Nome (ex: Prof. Ricardo)"
-              size="small"
-              fluid
-            />
-            <InputText
-              v-model="form.email"
-              type="email"
-              placeholder="E-mail de acesso *"
-              size="small"
-              fluid
-            />
-          </div>
-          <div style="display: flex; gap: 0.5rem; align-items: center">
-            <Password
-              v-model="form.password"
-              :feedback="false"
-              toggleMask
-              placeholder="Senha (mín. 6 caracteres) *"
-              size="small"
-              fluid
-            />
-            <Button
-              type="submit"
-              label="Cadastrar"
-              icon="pi pi-plus"
-              size="small"
-              :loading="saving"
-              style="flex-shrink: 0"
-            />
-          </div>
-        </div>
-      </form>
-
-      <div class="staff-section-box">
-        <div class="staff-section-header">
-          <span>Professores com acesso ({{ coaches.length }})</span>
-        </div>
-
-        <div v-if="loading" style="font-size: 0.82rem; color: var(--ink-500)">
-          Carregando...
-        </div>
-        <div v-else-if="coaches.length === 0" style="font-size: 0.82rem; color: var(--ink-500)">
-          Nenhum professor cadastrado ainda.
-        </div>
-        <div v-else class="waitlist-list">
-          <div
-            v-for="coach in coaches"
-            :key="coach.id"
-            class="waitlist-row"
-          >
-            <div>
-              <div style="font-weight: 700; font-size: 0.86rem">
-                {{ coach.name }}
-              </div>
-              <div style="font-size: 0.76rem; color: var(--ink-500)">
-                {{ coach.email }}
-              </div>
-            </div>
-            <Button
-              icon="pi pi-trash"
-              severity="danger"
-              text
-              rounded
-              size="small"
-              aria-label="Remover professor"
-              @click="confirmRemoveCoach(coach)"
-            />
-          </div>
-        </div>
+      <div class="form-field">
+        <label for="coach-name">Nome Completo *</label>
+        <InputText
+          id="coach-name"
+          v-model="form.name"
+          placeholder="Ex: Prof. Ricardo Souza"
+          fluid
+        />
       </div>
-    </div>
+
+      <div class="form-field">
+        <label for="coach-email">E-mail de Acesso *</label>
+        <InputText
+          id="coach-email"
+          v-model="form.email"
+          type="email"
+          placeholder="professor@escolinhabernard.com.br"
+          fluid
+        />
+      </div>
+
+      <div class="form-field">
+        <label for="coach-password">Senha Inicial *</label>
+        <Password
+          id="coach-password"
+          v-model="form.password"
+          :feedback="false"
+          toggleMask
+          placeholder="Mínimo 6 caracteres"
+          fluid
+        />
+      </div>
+    </form>
 
     <template #footer>
       <Button
         type="button"
-        label="Fechar"
+        label="Cancelar"
         severity="secondary"
         outlined
         @click="emit('update:visible', false)"
+      />
+      <Button
+        type="submit"
+        form="coach-form"
+        label="Cadastrar Professor"
+        icon="pi pi-check"
+        :loading="saving"
       />
     </template>
   </Dialog>

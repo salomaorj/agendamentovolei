@@ -277,7 +277,7 @@ onMounted(() => {
       <div>
         <h1 class="page-title">
           {{
-            isAdmin
+            isStaff
               ? 'Grade das Quadras'
               : isStudent
                 ? 'Horários & Check-in'
@@ -289,6 +289,10 @@ onMounted(() => {
             Aulas de hora em hora na Quadra 1 e Quadra 2 (até
             {{ MAX_STUDENTS_PER_CLASS }} alunos por aula). Clique em um horário
             livre para criar ou em uma aula para gerenciar alunos e cancelamentos.
+          </template>
+          <template v-else-if="isCoach">
+            Clique em uma aula na Quadra 1 ou Quadra 2 para inserir alunos,
+            acompanhar a fila de espera e consultar o histórico de saídas.
           </template>
           <template v-else-if="isStudent">
             Clique em uma aula disponível na Quadra 1 ou Quadra 2 para reservar
@@ -689,6 +693,7 @@ onMounted(() => {
     <CoachClassModal
       v-model:visible="coachModalVisible"
       :booking="selectedCoachBooking"
+      @updated="fetchData"
     />
   </section>
 </template>

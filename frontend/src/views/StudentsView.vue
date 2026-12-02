@@ -7,25 +7,36 @@ import Tag from 'primevue/tag';
 import Skeleton from 'primevue/skeleton';
 import { useToast } from 'primevue/usetoast';
 import { useConfirm } from 'primevue/useconfirm';
-import { extractErrorMessage, studentsApi } from '../services/api';
-import { STUDENT_LEVELS, type Student } from '../types';
+import { authApi, extractErrorMessage, studentsApi } from '../services/api';
+import { useAuth } from '../composables/useAuth';
+import {
+  STUDENT_LEVELS,
+  type CoachAccount,
+  type Student,
+} from '../types';
 import { getClassLevelStyle } from '../utils/date';
 import StudentModal from '../components/StudentModal.vue';
 import CoachesModal from '../components/CoachesModal.vue';
 
 const toast = useToast();
 const confirm = useConfirm();
+const { isAdmin } = useAuth();
+
+const activeTab = ref<'students' | 'coaches'>('students');
 
 const students = ref<Student[]>([]);
-const loading = ref(true);
+const coaches = ref<CoachAccount[]>([]);
+const loadingStudents = ref(true);
+const loadingCoaches = ref(true);
 
 const searchTerm = ref('');
 const filterLevel = ref<string | null>(null);
 const filterActive = ref<string | null>(null);
+const coachSearchTerm = ref('');
 
 const studentModalVisible = ref(false);
 const editingStudent = ref<Student | null>(null);
-const coachesModalVisible = ref(false);
+const coachModalVisible = ref(false);
 
 const activeFilterOptions = [
   { label: 'Somente ativos', value: 'true' },
@@ -43,7 +54,7 @@ const avatarPalette = [
   '#0F766E',
 ];
 
-const activeCount = computed(
+const activeStudentsCount = computed(
   () => students.value.filter((s) => s.active).length,
 );
 
@@ -63,8 +74,17 @@ const filteredStudents = computed(() => {
   });
 });
 
+const filteredCoaches = computed(() => {
+  const q = coachSearchTerm.value.trim().toLowerCase();
+  if (!q) return coaches.value;
+  return coaches.value.filter(
+    (c) =>
+      c.name.toLowerCase().includes(q) || c.email.toLowerCase().includes(q),
+  );
+});
+
 async function fetchStudents() {
-  loading.value = true;
+  loadingStudents.value = true;
   try {
     students.value = await studentsApi.list();
   } catch (err) {
@@ -75,7 +95,23 @@ async function fetchStudents() {
       life: 4000,
     });
   } finally {
-    loading.value = false;
+    loadingStudents.value = false;
+  }
+}
+
+async function fetchCoaches() {
+  loadingCoaches.value = true;
+  try {
+    coaches.value = await authApi.listCoaches();
+  } catch (err) {
+    toast.add({
+      severity: 'error',
+      summary: 'Erro ao carregar professores',
+      detail: extractErrorMessage(err),
+      life: 4000,
+    });
+  } finally {
+    loadingCoaches.value = false;
   }
 }
 
@@ -105,7 +141,7 @@ function getAvatarColor(name: string): string {
 
 function confirmDeleteStudent(student: Student) {
   confirm.require({
-    message: `Deseja excluir o aluno "${student.name}"? Ele também será removido das aulas em que estiver inscrito.`,
+    message: `Deseja excluir o aluno "${student.name}"? Ele também será removido das aulas e filas de espera.`,
     header: 'Excluir Aluno',
     icon: 'pi pi-trash',
     rejectProps: {
@@ -139,8 +175,45 @@ function confirmDeleteStudent(student: Student) {
   });
 }
 
+function confirmRemoveCoach(coach: CoachAccount) {
+  confirm.require({
+    message: `Deseja remover o acesso de professor de "${coach.name}" (${coach.email})?`,
+    header: 'Remover Professor',
+    icon: 'pi pi-trash',
+    rejectProps: {
+      label: 'Voltar',
+      severity: 'secondary',
+      outlined: true,
+    },
+    acceptProps: {
+      label: 'Remover',
+      severity: 'danger',
+    },
+    accept: async () => {
+      try {
+        await authApi.removeCoach(coach.id);
+        toast.add({
+          severity: 'info',
+          summary: 'Professor removido',
+          detail: `"${coach.name}" não tem mais acesso de professor.`,
+          life: 3000,
+        });
+        fetchCoaches();
+      } catch (err) {
+        toast.add({
+          severity: 'error',
+          summary: 'Erro ao remover',
+          detail: extractErrorMessage(err),
+          life: 4000,
+        });
+      }
+    },
+  });
+}
+
 onMounted(() => {
   fetchStudents();
+  fetchCoaches();
 });
 </script>
 
@@ -148,111 +221,177 @@ onMounted(() => {
   <section>
     <div class="page-header">
       <div>
-        <h1 class="page-title">Alunos</h1>
+        <h1 class="page-title">
+          {{ activeTab === 'students' ? 'Alunos' : 'Professores' }}
+        </h1>
         <p class="page-subtitle">
-          Cadastre os alunos da escolinha para selecioná-los nas aulas de hora
-          em hora (até 16 alunos por aula). ·
-          <strong class="tabular-nums">{{ activeCount }}</strong> ativos de
-          <strong class="tabular-nums">{{ students.length }}</strong>
-          cadastrados
+          <template v-if="activeTab === 'students'">
+            Lista de alunos da escolinha para matrícula nas aulas (até 16 alunos
+            por aula). ·
+            <strong class="tabular-nums">{{ activeStudentsCount }}</strong>
+            ativos de
+            <strong class="tabular-nums">{{ students.length }}</strong>
+            cadastrados
+          </template>
+          <template v-else>
+            Lista exclusiva de professores (visível somente para Administradores
+            e Professores). ·
+            <strong class="tabular-nums">{{ coaches.length }}</strong>
+            {{ coaches.length === 1 ? 'professor' : 'professores' }}
+          </template>
         </p>
       </div>
-      <div style="display: flex; gap: 0.5rem; flex-wrap: wrap">
+
+      <div v-if="isAdmin" style="display: flex; gap: 0.5rem">
         <Button
-          id="btn-manage-coaches"
-          label="Professores"
-          icon="pi pi-id-card"
-          severity="secondary"
-          outlined
-          @click="coachesModalVisible = true"
-        />
-        <Button
+          v-if="activeTab === 'students'"
           id="btn-new-student"
           label="Cadastrar Aluno"
           icon="pi pi-user-plus"
           @click="openCreateStudent"
         />
-      </div>
-    </div>
-
-    <div class="surface-card" style="margin-bottom: 1.25rem">
-      <div class="filter-bar" style="border-bottom: none">
-        <InputText
-          id="students-search"
-          v-model="searchTerm"
-          placeholder="Buscar por nome, telefone, e-mail ou observação..."
-          style="min-width: 240px; flex: 1"
-        />
-        <Select
-          id="students-filter-level"
-          v-model="filterLevel"
-          :options="STUDENT_LEVELS"
-          placeholder="Todos os níveis"
-          showClear
-          style="min-width: 170px"
-        />
-        <Select
-          id="students-filter-active"
-          v-model="filterActive"
-          :options="activeFilterOptions"
-          optionLabel="label"
-          optionValue="value"
-          placeholder="Situação"
-          showClear
-          style="min-width: 155px"
-        />
-      </div>
-    </div>
-
-    <div v-if="loading" class="teams-grid">
-      <Skeleton v-for="n in 6" :key="n" height="11rem" borderRadius="16px" />
-    </div>
-
-    <div v-else-if="filteredStudents.length === 0" class="surface-card">
-      <div class="empty-state">
-        <i class="pi pi-users" />
-        <div>Nenhum aluno encontrado.</div>
         <Button
-          label="Cadastrar Primeiro Aluno"
-          icon="pi pi-user-plus"
-          size="small"
-          @click="openCreateStudent"
+          v-else
+          id="btn-new-coach"
+          label="Cadastrar Professor"
+          icon="pi pi-id-card"
+          @click="coachModalVisible = true"
         />
       </div>
     </div>
 
-    <div v-else class="teams-grid">
-      <article
-        v-for="student in filteredStudents"
-        :key="student._id"
-        class="team-card"
-        :class="{ 'is-inactive': !student.active }"
+    <!-- Separate Tabs in the Same Window (Visible ONLY to Admin & Professors) -->
+    <div class="page-tabs" role="tablist">
+      <button
+        type="button"
+        role="tab"
+        class="page-tab"
+        :class="{ active: activeTab === 'students' }"
+        :aria-selected="activeTab === 'students'"
+        @click="activeTab = 'students'"
       >
-        <div class="team-card-header">
-          <div class="team-identity">
-            <div
-              class="team-avatar"
-              :style="{ background: getAvatarColor(student.name) }"
-            >
-              {{ getInitials(student.name) }}
-            </div>
-            <div style="min-width: 0">
-              <h3
-                style="
-                  font-size: 1.02rem;
-                  font-weight: 800;
-                  overflow: hidden;
-                  text-overflow: ellipsis;
-                "
-              >
-                {{ student.name }}
-              </h3>
+        <i class="pi pi-users" />
+        <span>Alunos</span>
+        <span class="page-tab-count tabular-nums">{{ students.length }}</span>
+      </button>
+
+      <button
+        type="button"
+        role="tab"
+        class="page-tab"
+        :class="{ active: activeTab === 'coaches' }"
+        :aria-selected="activeTab === 'coaches'"
+        @click="activeTab = 'coaches'"
+      >
+        <i class="pi pi-id-card" />
+        <span>Professores</span>
+        <span class="page-tab-count tabular-nums">{{ coaches.length }}</span>
+      </button>
+    </div>
+
+    <!-- TAB 1: STUDENTS -->
+    <template v-if="activeTab === 'students'">
+      <div class="surface-card" style="margin-bottom: 1.25rem">
+        <div class="filter-bar" style="border-bottom: none">
+          <InputText
+            id="students-search"
+            v-model="searchTerm"
+            placeholder="Buscar por nome, telefone, e-mail ou observação..."
+            style="min-width: 240px; flex: 1"
+          />
+          <Select
+            id="students-filter-level"
+            v-model="filterLevel"
+            :options="STUDENT_LEVELS"
+            placeholder="Todos os níveis"
+            showClear
+            style="min-width: 170px"
+          />
+          <Select
+            id="students-filter-active"
+            v-model="filterActive"
+            :options="activeFilterOptions"
+            optionLabel="label"
+            optionValue="value"
+            placeholder="Situação"
+            showClear
+            style="min-width: 155px"
+          />
+        </div>
+      </div>
+
+      <div v-if="loadingStudents" class="teams-grid">
+        <Skeleton v-for="n in 6" :key="n" height="11rem" borderRadius="16px" />
+      </div>
+
+      <div v-else-if="filteredStudents.length === 0" class="surface-card">
+        <div class="empty-state">
+          <i class="pi pi-users" />
+          <div>Nenhum aluno encontrado.</div>
+          <Button
+            v-if="isAdmin"
+            label="Cadastrar Primeiro Aluno"
+            icon="pi pi-user-plus"
+            size="small"
+            @click="openCreateStudent"
+          />
+        </div>
+      </div>
+
+      <div v-else class="teams-grid">
+        <article
+          v-for="student in filteredStudents"
+          :key="student._id"
+          class="team-card"
+          :class="{ 'is-inactive': !student.active }"
+        >
+          <div class="team-card-header">
+            <div class="team-identity">
               <div
-                class="tabular-nums"
-                style="font-size: 0.8rem; color: var(--ink-500)"
+                class="team-avatar"
+                :style="{ background: getAvatarColor(student.name) }"
               >
-                {{ student.phone }}
+                {{ getInitials(student.name) }}
               </div>
+              <div style="min-width: 0">
+                <h3
+                  style="
+                    font-size: 1.02rem;
+                    font-weight: 800;
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                  "
+                >
+                  {{ student.name }}
+                </h3>
+                <div
+                  class="tabular-nums"
+                  style="font-size: 0.8rem; color: var(--ink-500)"
+                >
+                  {{ student.phone }}
+                </div>
+              </div>
+            </div>
+
+            <div
+              style="
+                display: flex;
+                flex-direction: column;
+                align-items: flex-end;
+                gap: 0.3rem;
+              "
+            >
+              <span
+                class="level-pill"
+                :style="getClassLevelStyle(student.level)"
+              >
+                {{ student.level }}
+              </span>
+              <Tag
+                v-if="!student.active"
+                value="Inativo"
+                severity="danger"
+              />
             </div>
           </div>
 
@@ -260,91 +399,183 @@ onMounted(() => {
             style="
               display: flex;
               flex-direction: column;
-              align-items: flex-end;
               gap: 0.3rem;
+              font-size: 0.84rem;
+              color: var(--ink-700);
             "
           >
-            <span
-              class="level-pill"
-              :style="getClassLevelStyle(student.level)"
+            <div
+              v-if="student.email"
+              style="display: flex; align-items: center; gap: 0.5rem"
             >
-              {{ student.level }}
+              <i class="pi pi-envelope" style="color: var(--ink-400)" />
+              <span style="word-break: break-all">{{ student.email }}</span>
+            </div>
+            <div
+              v-if="student.notes"
+              style="display: flex; align-items: flex-start; gap: 0.5rem"
+            >
+              <i
+                class="pi pi-comment"
+                style="color: var(--ink-400); margin-top: 0.15rem"
+              />
+              <span style="color: var(--ink-500)">{{ student.notes }}</span>
+            </div>
+          </div>
+
+          <div class="team-card-footer">
+            <span
+              style="
+                font-size: 0.78rem;
+                color: var(--ink-500);
+                font-weight: 500;
+              "
+            >
+              {{
+                student.active ? 'Disponível para aulas' : 'Matrícula pausada'
+              }}
             </span>
-            <Tag
-              v-if="!student.active"
-              value="Inativo"
-              severity="danger"
-            />
-          </div>
-        </div>
 
-        <div
-          style="
-            display: flex;
-            flex-direction: column;
-            gap: 0.3rem;
-            font-size: 0.84rem;
-            color: var(--ink-700);
-          "
+            <div v-if="isAdmin" style="display: flex; gap: 0.25rem">
+              <Button
+                icon="pi pi-pencil"
+                severity="secondary"
+                text
+                rounded
+                size="small"
+                v-tooltip.top="'Editar aluno'"
+                @click="openEditStudent(student)"
+              />
+              <Button
+                icon="pi pi-trash"
+                severity="danger"
+                text
+                rounded
+                size="small"
+                v-tooltip.top="'Excluir aluno'"
+                @click="confirmDeleteStudent(student)"
+              />
+            </div>
+          </div>
+        </article>
+      </div>
+    </template>
+
+    <!-- TAB 2: COACHES / PROFESSORS (SEPARATED LIST, STAFF ONLY) -->
+    <template v-else>
+      <div class="surface-card" style="margin-bottom: 1.25rem">
+        <div class="filter-bar" style="border-bottom: none">
+          <InputText
+            id="coaches-search"
+            v-model="coachSearchTerm"
+            placeholder="Buscar professor por nome ou e-mail..."
+            style="min-width: 240px; flex: 1"
+          />
+        </div>
+      </div>
+
+      <div v-if="loadingCoaches" class="teams-grid">
+        <Skeleton v-for="n in 3" :key="n" height="9rem" borderRadius="16px" />
+      </div>
+
+      <div v-else-if="filteredCoaches.length === 0" class="surface-card">
+        <div class="empty-state">
+          <i class="pi pi-id-card" />
+          <div>Nenhum professor cadastrado ainda.</div>
+          <Button
+            v-if="isAdmin"
+            label="Cadastrar Primeiro Professor"
+            icon="pi pi-id-card"
+            size="small"
+            @click="coachModalVisible = true"
+          />
+        </div>
+      </div>
+
+      <div v-else class="teams-grid">
+        <article
+          v-for="coach in filteredCoaches"
+          :key="coach.id"
+          class="team-card"
         >
-          <div
-            v-if="student.email"
-            style="display: flex; align-items: center; gap: 0.5rem"
-          >
-            <i class="pi pi-envelope" style="color: var(--ink-400)" />
-            <span style="word-break: break-all">{{ student.email }}</span>
-          </div>
-          <div
-            v-if="student.notes"
-            style="display: flex; align-items: flex-start; gap: 0.5rem"
-          >
-            <i
-              class="pi pi-comment"
-              style="color: var(--ink-400); margin-top: 0.15rem"
-            />
-            <span style="color: var(--ink-500)">{{ student.notes }}</span>
-          </div>
-        </div>
+          <div class="team-card-header">
+            <div class="team-identity">
+              <div
+                class="team-avatar"
+                style="background: linear-gradient(135deg, #197b7d, #115759)"
+              >
+                {{ getInitials(coach.name) }}
+              </div>
+              <div style="min-width: 0">
+                <h3
+                  style="
+                    font-size: 1.02rem;
+                    font-weight: 800;
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                  "
+                >
+                  {{ coach.name }}
+                </h3>
+                <div
+                  style="
+                    font-size: 0.8rem;
+                    color: var(--ink-500);
+                    word-break: break-all;
+                  "
+                >
+                  {{ coach.email }}
+                </div>
+              </div>
+            </div>
 
-        <div class="team-card-footer">
-          <span
-            style="font-size: 0.78rem; color: var(--ink-500); font-weight: 500"
-          >
-            {{
-              student.active ? 'Disponível para aulas' : 'Matrícula pausada'
-            }}
-          </span>
+            <Tag value="Professor" severity="success" />
+          </div>
 
-          <div style="display: flex; gap: 0.25rem">
+          <div
+            style="font-size: 0.82rem; color: var(--ink-500); line-height: 1.45"
+          >
+            Pode inserir alunos em aulas, acompanhar a fila de espera e
+            consultar o histórico de saídas.
+          </div>
+
+          <div class="team-card-footer">
+            <span
+              style="
+                font-size: 0.78rem;
+                color: var(--ink-500);
+                font-weight: 500;
+              "
+            >
+              Acesso ativo
+            </span>
+
             <Button
-              icon="pi pi-pencil"
-              severity="secondary"
-              text
-              rounded
-              size="small"
-              v-tooltip.top="'Editar aluno'"
-              @click="openEditStudent(student)"
-            />
-            <Button
+              v-if="isAdmin"
               icon="pi pi-trash"
               severity="danger"
               text
               rounded
               size="small"
-              v-tooltip.top="'Excluir aluno'"
-              @click="confirmDeleteStudent(student)"
+              v-tooltip.top="'Remover acesso de professor'"
+              @click="confirmRemoveCoach(coach)"
             />
           </div>
-        </div>
-      </article>
-    </div>
+        </article>
+      </div>
+    </template>
 
     <StudentModal
+      v-if="isAdmin"
       v-model:visible="studentModalVisible"
       :student="editingStudent"
       @saved="fetchStudents"
     />
 
-    <CoachesModal v-model:visible="coachesModalVisible" />
+    <CoachesModal
+      v-if="isAdmin"
+      v-model:visible="coachModalVisible"
+      @saved="fetchCoaches"
+    />
   </section>
 </template>

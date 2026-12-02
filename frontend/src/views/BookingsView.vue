@@ -469,12 +469,12 @@ onMounted(async () => {
           <template #body="{ data }">
             <div style="display: flex; align-items: center; gap: 0.25rem">
               <Button
-                icon="pi pi-history"
+                icon="pi pi-users"
                 severity="secondary"
                 text
                 rounded
                 size="small"
-                v-tooltip.top="'Ver fila e histórico de saídas'"
+                v-tooltip.top="'Inserir aluno, ver fila e histórico de saídas'"
                 @click="openInspectModal(data)"
               />
               <template v-if="isAdmin">
@@ -545,6 +545,7 @@ onMounted(async () => {
     <CoachClassModal
       v-model:visible="inspectModalVisible"
       :booking="inspectingBooking"
+      @updated="fetchBookings"
     />
   </section>
 </template>

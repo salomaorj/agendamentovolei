@@ -572,4 +572,35 @@ describe('BookingsService', () => {
       }),
     );
   });
+
+  it('deve permitir professor inserir aluno na aula e bloquear se já houver 16 alunos', async () => {
+    const sixteenStudents = Array.from(
+      { length: MAX_STUDENTS_PER_CLASS },
+      () => new Types.ObjectId(),
+    );
+
+    mockBookingModel.findById.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue({
+        _id: bookingId,
+        court: courtId,
+        date: '2026-12-05',
+        startTime: '08:00',
+        endTime: '09:00',
+        status: BookingStatus.CONFIRMED,
+        students: sixteenStudents,
+        maxStudents: MAX_STUDENTS_PER_CLASS,
+      }),
+    });
+    mockStudentModel.findById.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue(mockStudent),
+    });
+
+    await expect(
+      service.addStudentToBooking(
+        bookingId.toString(),
+        studentId.toString(),
+        'coach',
+      ),
+    ).rejects.toThrow(BadRequestException);
+  });
 });

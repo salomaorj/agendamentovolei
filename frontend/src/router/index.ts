@@ -38,7 +38,7 @@ const router = createRouter({
       path: '/alunos',
       name: 'students',
       component: StudentsView,
-      meta: { title: 'Alunos', requiresAuth: true, requiresAdmin: true },
+      meta: { title: 'Alunos & Professores', requiresAuth: true, requiresStaff: true },
     },
     {
       path: '/times',

@@ -64,9 +64,11 @@ export class AuthController {
 
   @Get('coaches')
   @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles(UserRole.ADMIN)
+  @Roles(UserRole.ADMIN, UserRole.COACH)
   @ApiBearerAuth()
-  @ApiOperation({ summary: '[Admin] Lista contas de professores cadastradas' })
+  @ApiOperation({
+    summary: '[Admin/Professor] Lista contas de professores cadastradas',
+  })
   listCoaches() {
     return this.authService.listCoaches();
   }

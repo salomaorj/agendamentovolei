@@ -21,13 +21,14 @@ const passwordModalVisible = ref(false);
 const adminNavItems = [
   { to: '/', label: 'Grade das Quadras', icon: 'pi pi-calendar' },
   { to: '/agendamentos', label: 'Aulas', icon: 'pi pi-list' },
-  { to: '/alunos', label: 'Alunos', icon: 'pi pi-users' },
+  { to: '/alunos', label: 'Alunos & Professores', icon: 'pi pi-users' },
   { to: '/quadras', label: 'Quadras (2)', icon: 'pi pi-map-marker' },
 ];
 
 const coachNavItems = [
   { to: '/', label: 'Grade das Quadras', icon: 'pi pi-calendar' },
   { to: '/agendamentos', label: 'Aulas & Histórico', icon: 'pi pi-history' },
+  { to: '/alunos', label: 'Alunos & Professores', icon: 'pi pi-users' },
 ];
 
 const studentNavItems = [

@@ -21,20 +21,22 @@ import { UserRole } from '../auth/schemas/user.schema.js';
 @ApiTags('Alunos')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard, RolesGuard)
-@Roles(UserRole.ADMIN)
 @Controller('students')
 export class StudentsController {
   constructor(private readonly studentsService: StudentsService) {}
 
   @Post()
+  @Roles(UserRole.ADMIN)
   @ApiOperation({ summary: '[Admin] Cadastra um novo aluno na escolinha' })
   create(@Body() createStudentDto: CreateStudentDto) {
     return this.studentsService.create(createStudentDto);
   }
 
   @Get()
+  @Roles(UserRole.ADMIN, UserRole.COACH)
   @ApiOperation({
-    summary: '[Admin] Lista todos os alunos cadastrados com filtros opcionais',
+    summary:
+      '[Admin/Professor] Lista todos os alunos cadastrados com filtros opcionais',
   })
   @ApiQuery({ name: 'search', required: false })
   @ApiQuery({ name: 'active', required: false, enum: ['true', 'false'] })
@@ -48,18 +50,21 @@ export class StudentsController {
   }
 
   @Get(':id')
-  @ApiOperation({ summary: '[Admin] Busca um aluno pelo ID' })
+  @Roles(UserRole.ADMIN, UserRole.COACH)
+  @ApiOperation({ summary: '[Admin/Professor] Busca um aluno pelo ID' })
   findOne(@Param('id') id: string) {
     return this.studentsService.findOne(id);
   }
 
   @Patch(':id')
+  @Roles(UserRole.ADMIN)
   @ApiOperation({ summary: '[Admin] Atualiza os dados de um aluno' })
   update(@Param('id') id: string, @Body() updateStudentDto: UpdateStudentDto) {
     return this.studentsService.update(id, updateStudentDto);
   }
 
   @Delete(':id')
+  @Roles(UserRole.ADMIN)
   @ApiOperation({
     summary: '[Admin] Remove um aluno cadastrado e o desvincula das aulas',
   })

@@ -1173,6 +1173,64 @@ h4 {
   border: 1px solid #f4d5d5;
 }
 
+/* Page Tabs (e.g. Alunos / Professores) */
+.page-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  background: var(--sand-100);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 0.25rem;
+  margin-bottom: 1.25rem;
+}
+
+.page-tab {
+  border: none;
+  background: transparent;
+  padding: 0.55rem 0.95rem;
+  border-radius: 9px;
+  font-family: var(--font-sans);
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--ink-700);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  transition: all 0.16s ease;
+}
+
+.page-tab:hover {
+  color: var(--ink-900);
+  background: rgba(255, 255, 255, 0.55);
+}
+
+.page-tab.active {
+  background: var(--surface);
+  color: var(--sun-600);
+  box-shadow: var(--shadow-sm);
+}
+
+.page-tab-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 20px;
+  padding: 0 0.4rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  background: rgba(20, 45, 76, 0.08);
+  color: var(--ink-700);
+}
+
+.page-tab.active .page-tab-count {
+  background: rgba(217, 98, 43, 0.14);
+  color: var(--sun-600);
+}
+
 /* Responsive */
 @media (max-width: 1260px) {
   .app-header-inner {

@@ -1,10 +1,13 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref, watch } from 'vue';
 import Dialog from 'primevue/dialog';
+import Select from 'primevue/select';
 import Button from 'primevue/button';
 import Tag from 'primevue/tag';
 import Message from 'primevue/message';
-import { MAX_STUDENTS_PER_CLASS, type Booking } from '../types';
+import { useToast } from 'primevue/usetoast';
+import { bookingsApi, extractErrorMessage, studentsApi } from '../services/api';
+import { MAX_STUDENTS_PER_CLASS, type Booking, type Student } from '../types';
 import {
   formatDateLongPtBR,
   formatDateTimePtBR,
@@ -19,14 +22,87 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'update:visible', value: boolean): void;
+  (e: 'updated', booking: Booking): void;
 }>();
 
-const enrolledList = computed(() => props.booking?.students ?? []);
-const waitlistEntries = computed(() => props.booking?.waitlist ?? []);
-const withdrawalHistory = computed(() => props.booking?.withdrawalHistory ?? []);
-const maxStudents = computed(
-  () => props.booking?.maxStudents || MAX_STUDENTS_PER_CLASS,
+const toast = useToast();
+
+const localBooking = ref<Booking | null>(null);
+const allStudents = ref<Student[]>([]);
+const loadingStudents = ref(false);
+const selectedStudentId = ref<string | null>(null);
+const addingStudent = ref(false);
+const errorMessage = ref('');
+
+watch(
+  () => [props.visible, props.booking] as const,
+  async ([open, booking]) => {
+    if (!open) return;
+    localBooking.value = booking;
+    selectedStudentId.value = null;
+    errorMessage.value = '';
+
+    loadingStudents.value = true;
+    try {
+      allStudents.value = await studentsApi.list({ active: 'true' });
+    } catch {
+      allStudents.value = [];
+    } finally {
+      loadingStudents.value = false;
+    }
+  },
+  { immediate: true },
 );
+
+const enrolledList = computed(() => localBooking.value?.students ?? []);
+const waitlistEntries = computed(() => localBooking.value?.waitlist ?? []);
+const withdrawalHistory = computed(
+  () => localBooking.value?.withdrawalHistory ?? [],
+);
+const maxStudents = computed(
+  () => localBooking.value?.maxStudents || MAX_STUDENTS_PER_CLASS,
+);
+
+const canAddStudent = computed(() => {
+  if (!localBooking.value) return false;
+  if (
+    localBooking.value.status === 'cancelled' ||
+    localBooking.value.status === 'completed'
+  ) {
+    return false;
+  }
+  return enrolledList.value.length < maxStudents.value;
+});
+
+const availableStudentsToAdd = computed(() => {
+  const enrolledIds = new Set(enrolledList.value.map((s) => s._id));
+  return allStudents.value.filter((s) => s.active && !enrolledIds.has(s._id));
+});
+
+async function handleAddStudent() {
+  if (!localBooking.value || !selectedStudentId.value) return;
+  errorMessage.value = '';
+  addingStudent.value = true;
+  try {
+    const updated = await bookingsApi.addStudent(
+      localBooking.value._id,
+      selectedStudentId.value,
+    );
+    localBooking.value = updated;
+    selectedStudentId.value = null;
+    toast.add({
+      severity: 'success',
+      summary: 'Aluno inserido na aula',
+      detail: `Turma agora com ${updated.students?.length ?? 0}/${maxStudents.value} alunos.`,
+      life: 3000,
+    });
+    emit('updated', updated);
+  } catch (err) {
+    errorMessage.value = extractErrorMessage(err);
+  } finally {
+    addingStudent.value = false;
+  }
+}
 </script>
 
 <template>
@@ -39,15 +115,15 @@ const maxStudents = computed(
   >
     <template #header>
       <div
-        v-if="booking"
+        v-if="localBooking"
         style="display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap"
       >
         <span
           class="court-badge-num"
-          :class="`court-${booking.court?.number ?? 1}`"
+          :class="`court-${localBooking.court?.number ?? 1}`"
           style="width: 28px; height: 28px; font-size: 0.8rem"
         >
-          Q{{ booking.court?.number }}
+          Q{{ localBooking.court?.number }}
         </span>
         <span
           style="
@@ -56,33 +132,37 @@ const maxStudents = computed(
             font-size: 1.1rem;
           "
         >
-          {{ booking.court?.name }} ·
+          {{ localBooking.court?.name }} ·
           <span class="tabular-nums">
-            {{ booking.startTime }} – {{ booking.endTime }}
+            {{ localBooking.startTime }} – {{ localBooking.endTime }}
           </span>
         </span>
         <span
           class="level-pill"
-          :style="getClassLevelStyle(booking.classLevel || 'Iniciante')"
+          :style="getClassLevelStyle(localBooking.classLevel || 'Iniciante')"
         >
-          {{ booking.classLevel || 'Iniciante' }}
+          {{ localBooking.classLevel || 'Iniciante' }}
         </span>
         <Tag
-          :value="getStatusMeta(booking.status).label"
-          :severity="getStatusMeta(booking.status).severity"
+          :value="getStatusMeta(localBooking.status).label"
+          :severity="getStatusMeta(localBooking.status).severity"
         />
       </div>
     </template>
 
-    <div v-if="booking" class="form-grid">
+    <div v-if="localBooking" class="form-grid">
+      <Message v-if="errorMessage" severity="error" :closable="false">
+        {{ errorMessage }}
+      </Message>
+
       <Message
-        v-if="booking.status === 'cancelled'"
+        v-if="localBooking.status === 'cancelled'"
         severity="warn"
         :closable="false"
       >
         <strong>Aula cancelada</strong>
-        <template v-if="booking.cancellationReason">
-          — {{ booking.cancellationReason }}
+        <template v-if="localBooking.cancellationReason">
+          — {{ localBooking.cancellationReason }}
         </template>
       </Message>
 
@@ -96,28 +176,83 @@ const maxStudents = computed(
         "
       >
         <div>
-          <i class="pi pi-calendar" style="color: var(--sun-500); margin-right: 0.45rem" />
-          {{ formatDateLongPtBR(booking.date) }}
+          <i
+            class="pi pi-calendar"
+            style="color: var(--sun-500); margin-right: 0.45rem"
+          />
+          {{ formatDateLongPtBR(localBooking.date) }}
         </div>
-        <div v-if="booking.coachName">
-          <i class="pi pi-user" style="color: var(--ocean-500); margin-right: 0.45rem" />
-          <strong>Professor:</strong> {{ booking.coachName }}
+        <div v-if="localBooking.coachName">
+          <i
+            class="pi pi-user"
+            style="color: var(--ocean-500); margin-right: 0.45rem"
+          />
+          <strong>Professor:</strong> {{ localBooking.coachName }}
         </div>
-        <div v-if="booking.notes" style="color: var(--ink-500)">
-          {{ booking.notes }}
+        <div v-if="localBooking.notes" style="color: var(--ink-500)">
+          {{ localBooking.notes }}
         </div>
       </div>
 
-      <!-- Enrolled Students -->
+      <!-- Enrolled Students + Professor Add Student Control -->
       <div class="staff-section-box">
         <div class="staff-section-header">
           <span>
-            <i class="pi pi-users" style="color: var(--ocean-600); margin-right: 0.35rem" />
+            <i
+              class="pi pi-users"
+              style="color: var(--ocean-600); margin-right: 0.35rem"
+            />
             Alunos Inscritos
           </span>
-          <span class="capacity-badge tabular-nums">
+          <span
+            class="capacity-badge tabular-nums"
+            :class="{ 'is-full': enrolledList.length >= maxStudents }"
+          >
             {{ enrolledList.length }} / {{ maxStudents }}
           </span>
+        </div>
+
+        <div
+          v-if="canAddStudent"
+          style="
+            display: flex;
+            gap: 0.5rem;
+            align-items: center;
+            margin-bottom: 0.65rem;
+          "
+        >
+          <Select
+            v-model="selectedStudentId"
+            :options="availableStudentsToAdd"
+            optionLabel="name"
+            optionValue="_id"
+            placeholder="Inserir aluno cadastrado nesta aula..."
+            filter
+            filterPlaceholder="Buscar aluno..."
+            :loading="loadingStudents"
+            emptyMessage="Todos os alunos ativos já estão nesta aula."
+            emptyFilterMessage="Nenhum aluno encontrado."
+            fluid
+          >
+            <template #option="{ option }">
+              <div style="display: flex; align-items: center; justify-content: space-between; width: 100%; gap: 0.5rem">
+                <span style="font-weight: 600">{{ option.name }}</span>
+                <span class="level-pill" :style="getClassLevelStyle(option.level)">
+                  {{ option.level }}
+                </span>
+              </div>
+            </template>
+          </Select>
+          <Button
+            type="button"
+            label="Inserir"
+            icon="pi pi-user-plus"
+            size="small"
+            :disabled="!selectedStudentId"
+            :loading="addingStudent"
+            style="flex-shrink: 0"
+            @click="handleAddStudent"
+          />
         </div>
 
         <div v-if="enrolledList.length > 0" class="student-roster">
@@ -139,7 +274,10 @@ const maxStudents = computed(
       <div class="waitlist-box">
         <div class="staff-section-header">
           <span>
-            <i class="pi pi-clock" style="color: #b55200; margin-right: 0.35rem" />
+            <i
+              class="pi pi-clock"
+              style="color: #b55200; margin-right: 0.35rem"
+            />
             Fila de Espera (ordem de chegada)
           </span>
           <span class="waitlist-count-pill tabular-nums">
@@ -157,7 +295,10 @@ const maxStudents = computed(
               <span class="waitlist-pos tabular-nums">{{ idx + 1 }}º</span>
               <span style="font-weight: 600">{{ entry.student?.name }}</span>
             </div>
-            <span class="tabular-nums" style="font-size: 0.75rem; color: var(--ink-500)">
+            <span
+              class="tabular-nums"
+              style="font-size: 0.75rem; color: var(--ink-500)"
+            >
               {{ formatDateTimePtBR(entry.joinedAt) }}
             </span>
           </div>
@@ -171,7 +312,10 @@ const maxStudents = computed(
       <div class="history-box">
         <div class="staff-section-header">
           <span>
-            <i class="pi pi-history" style="color: #9b1c1c; margin-right: 0.35rem" />
+            <i
+              class="pi pi-history"
+              style="color: #9b1c1c; margin-right: 0.35rem"
+            />
             Histórico de Saídas / Remoções
           </span>
           <span class="history-count-pill tabular-nums">
@@ -187,8 +331,17 @@ const maxStudents = computed(
             class="history-row"
           >
             <div style="min-width: 0">
-              <div style="display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap">
-                <strong style="font-size: 0.83rem">{{ record.studentName }}</strong>
+              <div
+                style="
+                  display: flex;
+                  align-items: center;
+                  gap: 0.4rem;
+                  flex-wrap: wrap;
+                "
+              >
+                <strong style="font-size: 0.83rem">{{
+                  record.studentName
+                }}</strong>
                 <Tag
                   :value="
                     record.removedBy === 'self'
@@ -207,7 +360,10 @@ const maxStudents = computed(
                 <strong>{{ record.promotedStudentName }}</strong>
               </div>
             </div>
-            <span class="tabular-nums" style="font-size: 0.74rem; color: var(--ink-500); flex-shrink: 0">
+            <span
+              class="tabular-nums"
+              style="font-size: 0.74rem; color: var(--ink-500); flex-shrink: 0"
+            >
               {{ formatDateTimePtBR(record.removedAt) }}
             </span>
           </div>
