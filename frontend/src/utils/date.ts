@@ -114,6 +114,51 @@ export function getStatusMeta(status: BookingStatus): {
   }
 }
 
+export function getClassLevelStyle(level?: string): {
+  backgroundColor: string;
+  color: string;
+  borderColor: string;
+} {
+  switch (level) {
+    case 'Iniciante':
+      return {
+        backgroundColor: '#e4f5ee',
+        color: '#17664c',
+        borderColor: '#9fd8c2',
+      };
+    case 'Iniciante Plus':
+      return {
+        backgroundColor: '#dff3f4',
+        color: '#0f656b',
+        borderColor: '#94d3d7',
+      };
+    case 'Intermediário':
+      return {
+        backgroundColor: '#e5eeff',
+        color: '#1d4ed8',
+        borderColor: '#a7c4fc',
+      };
+    case 'Intermediário Plus':
+      return {
+        backgroundColor: '#fff0dd',
+        color: '#b55200',
+        borderColor: '#f5c68a',
+      };
+    case 'Avançado':
+      return {
+        backgroundColor: '#efe7ff',
+        color: '#6425cc',
+        borderColor: '#c9b0f9',
+      };
+    default:
+      return {
+        backgroundColor: '#ece3d5',
+        color: '#334e68',
+        borderColor: '#d5c7b4',
+      };
+  }
+}
+
 export function hexToRgba(hex: string, alpha: number): string {
   const clean = hex.replace('#', '');
   if (clean.length !== 6) return `rgba(217, 98, 43, ${alpha})`;

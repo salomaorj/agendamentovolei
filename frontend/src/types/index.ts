@@ -47,11 +47,14 @@ export interface Court {
   updatedAt?: string;
 }
 
-export type StudentLevel =
+export type ClassLevel =
   | 'Iniciante'
+  | 'Iniciante Plus'
   | 'Intermediário'
-  | 'Avançado'
-  | 'Competição';
+  | 'Intermediário Plus'
+  | 'Avançado';
+
+export type StudentLevel = ClassLevel;
 
 export interface Student {
   _id: string;
@@ -81,6 +84,7 @@ export interface Booking {
   court: Court;
   students: Student[];
   maxStudents: number;
+  classLevel: ClassLevel;
   date: string; // YYYY-MM-DD
   startTime: string; // HH:00
   endTime: string; // HH:00
@@ -95,6 +99,7 @@ export interface Booking {
 export interface CreateBookingPayload {
   courtId: string;
   studentIds: string[];
+  classLevel: ClassLevel;
   date: string;
   startTime: string;
   endTime?: string;
@@ -147,12 +152,15 @@ export interface StatsResponse {
   upcomingBookings: Booking[];
 }
 
-export const STUDENT_LEVELS: StudentLevel[] = [
+export const CLASS_LEVELS: ClassLevel[] = [
   'Iniciante',
+  'Iniciante Plus',
   'Intermediário',
+  'Intermediário Plus',
   'Avançado',
-  'Competição',
 ];
+
+export const STUDENT_LEVELS: StudentLevel[] = CLASS_LEVELS;
 
 export const CANCELLATION_REASON_PRESETS: string[] = [
   'Chuva / condições climáticas',

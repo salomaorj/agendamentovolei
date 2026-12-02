@@ -8,7 +8,11 @@ import { useToast } from 'primevue/usetoast';
 import { bookingsApi, extractErrorMessage } from '../services/api';
 import { useAuth } from '../composables/useAuth';
 import { MAX_STUDENTS_PER_CLASS, type Booking } from '../types';
-import { formatDateLongPtBR, getStatusMeta } from '../utils/date';
+import {
+  formatDateLongPtBR,
+  getClassLevelStyle,
+  getStatusMeta,
+} from '../utils/date';
 
 const props = defineProps<{
   visible: boolean;
@@ -140,6 +144,12 @@ async function handleCheckOut() {
           <span class="tabular-nums">
             {{ localBooking.startTime }} – {{ localBooking.endTime }}
           </span>
+        </span>
+        <span
+          class="level-pill"
+          :style="getClassLevelStyle(localBooking.classLevel || 'Iniciante')"
+        >
+          {{ localBooking.classLevel || 'Iniciante' }}
         </span>
         <Tag
           :value="getStatusMeta(localBooking.status).label"

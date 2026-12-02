@@ -8,7 +8,11 @@ import { useToast } from 'primevue/usetoast';
 import { useConfirm } from 'primevue/useconfirm';
 import { bookingsApi, extractErrorMessage } from '../services/api';
 import { MAX_STUDENTS_PER_CLASS, type Booking } from '../types';
-import { formatDateLongPtBR, getStatusMeta } from '../utils/date';
+import {
+  formatDateLongPtBR,
+  getClassLevelStyle,
+  getStatusMeta,
+} from '../utils/date';
 
 const toast = useToast();
 const confirm = useConfirm();
@@ -121,12 +125,20 @@ onMounted(() => {
               Q{{ item.court?.number }}
             </span>
             <div>
-              <h3 style="font-size: 1rem; font-weight: 800">
-                {{ item.court?.name }} ·
-                <span class="tabular-nums">
-                  {{ item.startTime }} – {{ item.endTime }}
+              <div style="display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap">
+                <h3 style="font-size: 1rem; font-weight: 800">
+                  {{ item.court?.name }} ·
+                  <span class="tabular-nums">
+                    {{ item.startTime }} – {{ item.endTime }}
+                  </span>
+                </h3>
+                <span
+                  class="level-pill"
+                  :style="getClassLevelStyle(item.classLevel || 'Iniciante')"
+                >
+                  {{ item.classLevel || 'Iniciante' }}
                 </span>
-              </h3>
+              </div>
               <div style="font-size: 0.78rem; color: var(--ink-500)">
                 {{ formatDateLongPtBR(item.date) }}
               </div>

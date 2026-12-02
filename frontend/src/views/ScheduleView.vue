@@ -17,6 +17,7 @@ import {
   addDaysISO,
   formatDateISO,
   formatDateLongPtBR,
+  getClassLevelStyle,
   getStatusMeta,
   hexToRgba,
   minutesToTime,
@@ -568,9 +569,17 @@ onMounted(() => {
                     </span>
                   </template>
                 </div>
-                <span class="booking-time-pill">
-                  {{ booking.startTime }} – {{ booking.endTime }}
-                </span>
+                <div class="booking-time-group">
+                  <span
+                    class="level-pill"
+                    :style="getClassLevelStyle(booking.classLevel || 'Iniciante')"
+                  >
+                    {{ booking.classLevel || 'Iniciante' }}
+                  </span>
+                  <span class="booking-time-pill">
+                    {{ booking.startTime }} – {{ booking.endTime }}
+                  </span>
+                </div>
               </div>
 
               <div class="booking-block-meta">

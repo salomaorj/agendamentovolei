@@ -19,8 +19,10 @@ import {
 } from '../services/api';
 import {
   CANCELLATION_REASON_PRESETS,
+  CLASS_LEVELS,
   MAX_STUDENTS_PER_CLASS,
   type BookingStatus,
+  type ClassLevel,
   type Court,
   type Student,
 } from '../types';
@@ -28,6 +30,7 @@ import {
   addOneHour,
   formatDateISO,
   generateHourlySlots,
+  getClassLevelStyle,
   getStatusMeta,
   parseDateISO,
 } from '../utils/date';
@@ -61,6 +64,7 @@ const statusOptions: { label: string; value: BookingStatus }[] = [
 const form = reactive<{
   courtId: string;
   studentIds: string[];
+  classLevel: ClassLevel;
   dateObj: Date;
   startTime: string;
   coachName: string;
@@ -70,6 +74,7 @@ const form = reactive<{
 }>({
   courtId: '',
   studentIds: [],
+  classLevel: 'Iniciante',
   dateObj: new Date(),
   startTime: '08:00',
   coachName: '',
@@ -157,6 +162,7 @@ watch(
       const b = state.editingBooking;
       form.courtId = b.court?._id ?? '';
       form.studentIds = (b.students ?? []).map((s) => s._id);
+      form.classLevel = b.classLevel || 'Iniciante';
       form.dateObj = parseDateISO(b.date);
       form.startTime = b.startTime;
       form.coachName = b.coachName ?? '';
@@ -169,6 +175,7 @@ watch(
 
       form.courtId = state.preset.courtId || firstAvailableCourt?._id || '';
       form.studentIds = [];
+      form.classLevel = 'Iniciante';
       form.dateObj = state.preset.date
         ? parseDateISO(state.preset.date)
         : new Date();
@@ -204,7 +211,7 @@ async function handleQuickAddStudent() {
     const created = await studentsApi.create({
       name: quickStudent.name.trim(),
       phone: quickStudent.phone.trim(),
-      level: 'Iniciante',
+      level: form.classLevel,
       active: true,
     });
     students.value = [...students.value, created].sort((a, b) =>
@@ -245,6 +252,7 @@ async function handleSubmit() {
   const payload = {
     courtId: form.courtId,
     studentIds: form.studentIds,
+    classLevel: form.classLevel,
     date: formatDateISO(form.dateObj),
     startTime: form.startTime,
     endTime: computedEndTime.value,
@@ -420,6 +428,34 @@ function handleDelete() {
         </div>
 
         <div class="form-field">
+          <label for="booking-level">Nível da Turma *</label>
+          <Select
+            id="booking-level"
+            v-model="form.classLevel"
+            :options="CLASS_LEVELS"
+            placeholder="Selecione o nível"
+            fluid
+          >
+            <template #value="{ value }">
+              <span
+                v-if="value"
+                class="level-pill"
+                :style="getClassLevelStyle(value)"
+              >
+                {{ value }}
+              </span>
+            </template>
+            <template #option="{ option }">
+              <span class="level-pill" :style="getClassLevelStyle(option)">
+                {{ option }}
+              </span>
+            </template>
+          </Select>
+        </div>
+      </div>
+
+      <div class="form-row">
+        <div class="form-field">
           <label for="booking-status">Status</label>
           <Select
             id="booking-status"
@@ -427,6 +463,16 @@ function handleDelete() {
             :options="statusOptions"
             optionLabel="label"
             optionValue="value"
+            fluid
+          />
+        </div>
+
+        <div class="form-field">
+          <label for="booking-coach">Professor (opcional)</label>
+          <InputText
+            id="booking-coach"
+            v-model="form.coachName"
+            placeholder="Ex: Prof. Ricardo Souza"
             fluid
           />
         </div>
@@ -614,16 +660,6 @@ function handleDelete() {
             </button>
           </span>
         </div>
-      </div>
-
-      <div class="form-field">
-        <label for="booking-coach">Professor (opcional)</label>
-        <InputText
-          id="booking-coach"
-          v-model="form.coachName"
-          placeholder="Ex: Prof. Ricardo Souza"
-          fluid
-        />
       </div>
 
       <div class="form-field">

@@ -10,6 +10,7 @@ import {
   Booking,
   BookingDocument,
   BookingStatus,
+  ClassLevel,
   MAX_STUDENTS_PER_CLASS,
 } from './schemas/booking.schema.js';
 import {
@@ -71,6 +72,7 @@ export class BookingsService {
       court: court._id,
       students: studentObjectIds,
       maxStudents: MAX_STUDENTS_PER_CLASS,
+      classLevel: dto.classLevel ?? ClassLevel.INICIANTE,
       date: dto.date,
       startTime: dto.startTime,
       endTime,
@@ -104,6 +106,9 @@ export class BookingsService {
     }
     if (queryDto.studentId) {
       filter.students = new Types.ObjectId(queryDto.studentId);
+    }
+    if (queryDto.classLevel) {
+      filter.classLevel = queryDto.classLevel;
     }
     if (queryDto.status) {
       filter.status = queryDto.status;
@@ -186,6 +191,7 @@ export class BookingsService {
     existing.court = court._id;
     existing.students = studentObjectIds;
     existing.maxStudents = MAX_STUDENTS_PER_CLASS;
+    if (dto.classLevel !== undefined) existing.classLevel = dto.classLevel;
     existing.date = date;
     existing.startTime = startTime;
     existing.endTime = endTime;

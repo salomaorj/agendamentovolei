@@ -9,6 +9,7 @@ import { useToast } from 'primevue/usetoast';
 import { useConfirm } from 'primevue/useconfirm';
 import { extractErrorMessage, studentsApi } from '../services/api';
 import { STUDENT_LEVELS, type Student } from '../types';
+import { getClassLevelStyle } from '../utils/date';
 import StudentModal from '../components/StudentModal.vue';
 
 const toast = useToast();
@@ -98,21 +99,6 @@ function getAvatarColor(name: string): string {
     hash = (hash * 31 + name.charCodeAt(i)) % avatarPalette.length;
   }
   return avatarPalette[Math.abs(hash) % avatarPalette.length];
-}
-
-function getLevelSeverity(
-  level: Student['level'],
-): 'secondary' | 'info' | 'warn' | 'contrast' {
-  switch (level) {
-    case 'Iniciante':
-      return 'secondary';
-    case 'Intermediário':
-      return 'info';
-    case 'Avançado':
-      return 'warn';
-    case 'Competição':
-      return 'contrast';
-  }
 }
 
 function confirmDeleteStudent(student: Student) {
@@ -266,10 +252,12 @@ onMounted(() => {
               gap: 0.3rem;
             "
           >
-            <Tag
-              :value="student.level"
-              :severity="getLevelSeverity(student.level)"
-            />
+            <span
+              class="level-pill"
+              :style="getClassLevelStyle(student.level)"
+            >
+              {{ student.level }}
+            </span>
             <Tag
               v-if="!student.active"
               value="Inativo"

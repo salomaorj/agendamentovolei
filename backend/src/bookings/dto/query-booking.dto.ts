@@ -1,6 +1,6 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { IsEnum, IsMongoId, IsOptional, Matches } from 'class-validator';
-import { BookingStatus } from '../schemas/booking.schema.js';
+import { BookingStatus, ClassLevel } from '../schemas/booking.schema.js';
 
 const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -29,6 +29,11 @@ export class QueryBookingDto {
   @IsOptional()
   @IsMongoId({ message: 'studentId inválido.' })
   studentId?: string;
+
+  @ApiPropertyOptional({ enum: ClassLevel })
+  @IsOptional()
+  @IsEnum(ClassLevel)
+  classLevel?: ClassLevel;
 
   @ApiPropertyOptional({ enum: BookingStatus })
   @IsOptional()

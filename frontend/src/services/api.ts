@@ -138,6 +138,7 @@ export const bookingsApi = {
     endDate?: string;
     courtId?: string;
     studentId?: string;
+    classLevel?: string;
     status?: BookingStatus;
   }): Promise<Booking[]> {
     const { data } = await api.get<Booking[]>('/bookings', { params });

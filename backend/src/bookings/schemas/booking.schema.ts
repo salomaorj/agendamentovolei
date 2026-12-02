@@ -7,6 +7,14 @@ export type BookingDocument = HydratedDocument<Booking>;
 
 export const MAX_STUDENTS_PER_CLASS = 16;
 
+export enum ClassLevel {
+  INICIANTE = 'Iniciante',
+  INICIANTE_PLUS = 'Iniciante Plus',
+  INTERMEDIARIO = 'Intermediário',
+  INTERMEDIARIO_PLUS = 'Intermediário Plus',
+  AVANCADO = 'Avançado',
+}
+
 export enum BookingStatus {
   CONFIRMED = 'confirmed',
   PENDING = 'pending',
@@ -27,6 +35,14 @@ export class Booking {
 
   @Prop({ default: MAX_STUDENTS_PER_CLASS, min: 1, max: MAX_STUDENTS_PER_CLASS })
   maxStudents: number;
+
+  @Prop({
+    type: String,
+    enum: Object.values(ClassLevel),
+    default: ClassLevel.INICIANTE,
+    index: true,
+  })
+  classLevel: ClassLevel;
 
   @Prop({ required: true, index: true })
   date: string; // YYYY-MM-DD

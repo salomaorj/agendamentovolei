@@ -15,15 +15,18 @@ import {
   extractErrorMessage,
 } from '../services/api';
 import {
+  CLASS_LEVELS,
   MAX_STUDENTS_PER_CLASS,
   type Booking,
   type BookingStatus,
+  type ClassLevel,
   type Court,
 } from '../types';
 import {
   formatDateISO,
   formatDateShortPtBR,
   formatDurationLabel,
+  getClassLevelStyle,
   getStatusMeta,
 } from '../utils/date';
 import { useBookingModal } from '../composables/useBookingModal';
@@ -39,6 +42,7 @@ const loading = ref(true);
 
 const searchTerm = ref('');
 const filterCourtId = ref<string | null>(null);
+const filterLevel = ref<ClassLevel | null>(null);
 const filterStatus = ref<BookingStatus | null>(null);
 const filterDate = ref<Date | null>(null);
 
@@ -59,6 +63,7 @@ const filteredBookings = computed(() => {
     const coach = b.coachName?.toLowerCase() ?? '';
     const notes = b.notes?.toLowerCase() ?? '';
     const reason = b.cancellationReason?.toLowerCase() ?? '';
+    const level = b.classLevel?.toLowerCase() ?? '';
     const studentMatch = (b.students ?? []).some((s) =>
       s.name.toLowerCase().includes(q),
     );
@@ -66,7 +71,8 @@ const filteredBookings = computed(() => {
       studentMatch ||
       coach.includes(q) ||
       notes.includes(q) ||
-      reason.includes(q)
+      reason.includes(q) ||
+      level.includes(q)
     );
   });
 });
@@ -77,6 +83,7 @@ async function fetchBookings() {
     const params: {
       date?: string;
       courtId?: string;
+      classLevel?: ClassLevel;
       status?: BookingStatus;
     } = {};
 
@@ -85,6 +92,9 @@ async function fetchBookings() {
     }
     if (filterCourtId.value) {
       params.courtId = filterCourtId.value;
+    }
+    if (filterLevel.value) {
+      params.classLevel = filterLevel.value;
     }
     if (filterStatus.value) {
       params.status = filterStatus.value;
@@ -114,6 +124,7 @@ async function fetchCourts() {
 function clearFilters() {
   searchTerm.value = '';
   filterCourtId.value = null;
+  filterLevel.value = null;
   filterStatus.value = null;
   filterDate.value = null;
 }
@@ -178,7 +189,7 @@ function confirmDelete(booking: Booking) {
   });
 }
 
-watch([filterCourtId, filterStatus, filterDate], () => {
+watch([filterCourtId, filterLevel, filterStatus, filterDate], () => {
   fetchBookings();
 });
 
@@ -234,6 +245,15 @@ onMounted(async () => {
         />
 
         <Select
+          id="bookings-filter-level"
+          v-model="filterLevel"
+          :options="CLASS_LEVELS"
+          placeholder="Todos os níveis"
+          showClear
+          style="min-width: 175px"
+        />
+
+        <Select
           id="bookings-filter-status"
           v-model="filterStatus"
           :options="statusOptions"
@@ -241,7 +261,7 @@ onMounted(async () => {
           optionValue="value"
           placeholder="Todos os status"
           showClear
-          style="min-width: 170px"
+          style="min-width: 165px"
         />
 
         <DatePicker
@@ -256,7 +276,13 @@ onMounted(async () => {
         />
 
         <Button
-          v-if="searchTerm || filterCourtId || filterStatus || filterDate"
+          v-if="
+            searchTerm ||
+            filterCourtId ||
+            filterLevel ||
+            filterStatus ||
+            filterDate
+          "
           label="Limpar"
           icon="pi pi-filter-slash"
           severity="secondary"
@@ -287,18 +313,34 @@ onMounted(async () => {
           </div>
         </template>
 
-        <Column header="Data &amp; Horário" sortable sortField="date">
+        <Column header="Data, Horário &amp; Nível" sortable sortField="date">
           <template #body="{ data }">
             <div class="tabular-nums" style="font-weight: 700">
               {{ formatDateShortPtBR(data.date) }}
             </div>
             <div
-              class="tabular-nums"
-              style="font-size: 0.8rem; color: var(--ink-500)"
+              style="
+                display: flex;
+                align-items: center;
+                gap: 0.4rem;
+                flex-wrap: wrap;
+                margin-top: 0.2rem;
+              "
             >
-              {{ data.startTime }} – {{ data.endTime }} ({{
-                formatDurationLabel(data.startTime, data.endTime)
-              }})
+              <span
+                class="tabular-nums"
+                style="font-size: 0.8rem; color: var(--ink-500)"
+              >
+                {{ data.startTime }} – {{ data.endTime }} ({{
+                  formatDurationLabel(data.startTime, data.endTime)
+                }})
+              </span>
+              <span
+                class="level-pill"
+                :style="getClassLevelStyle(data.classLevel || 'Iniciante')"
+              >
+                {{ data.classLevel || 'Iniciante' }}
+              </span>
             </div>
           </template>
         </Column>

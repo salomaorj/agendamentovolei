@@ -16,6 +16,7 @@ import {
   Booking,
   BookingDocument,
   BookingStatus,
+  ClassLevel,
   MAX_STUDENTS_PER_CLASS,
 } from '../bookings/schemas/booking.schema.js';
 import {
@@ -149,25 +150,39 @@ export class SeedService implements OnApplicationBootstrap {
   }
 
   private async migrateLegacyBookings(): Promise<void> {
-    await this.bookingModel
-      .updateMany(
-        { students: { $exists: false } },
-        {
-          $set: {
-            students: [],
-            maxStudents: MAX_STUDENTS_PER_CLASS,
-            cancellationReason: '',
+    await Promise.all([
+      this.studentModel
+        .updateMany(
+          { level: { $nin: Object.values(StudentLevel) } },
+          { $set: { level: StudentLevel.AVANCADO } },
+        )
+        .exec(),
+      this.bookingModel
+        .updateMany(
+          { students: { $exists: false } },
+          {
+            $set: {
+              students: [],
+              maxStudents: MAX_STUDENTS_PER_CLASS,
+              cancellationReason: '',
+              classLevel: ClassLevel.INICIANTE,
+            },
           },
-        },
-      )
-      .exec();
-
-    await this.bookingModel
-      .updateMany(
-        { cancellationReason: { $exists: false } },
-        { $set: { cancellationReason: '' } },
-      )
-      .exec();
+        )
+        .exec(),
+      this.bookingModel
+        .updateMany(
+          { cancellationReason: { $exists: false } },
+          { $set: { cancellationReason: '' } },
+        )
+        .exec(),
+      this.bookingModel
+        .updateMany(
+          { classLevel: { $exists: false } },
+          { $set: { classLevel: ClassLevel.INICIANTE } },
+        )
+        .exec(),
+    ]);
   }
 
   private async seedInitialStudentsAndClasses(): Promise<void> {
@@ -196,7 +211,7 @@ export class SeedService implements OnApplicationBootstrap {
           name: 'Camila Ferreira',
           phone: '(21) 98456-7890',
           email: 'camila.ferreira@email.com',
-          level: StudentLevel.COMPETICAO,
+          level: StudentLevel.AVANCADO,
           notes: 'Etapas estaduais de vôlei de praia.',
           active: true,
         },
@@ -204,7 +219,7 @@ export class SeedService implements OnApplicationBootstrap {
           name: 'Juliana Rocha',
           phone: '(21) 98567-8901',
           email: 'juliana.rocha@email.com',
-          level: StudentLevel.COMPETICAO,
+          level: StudentLevel.INTERMEDIARIO_PLUS,
           notes: '',
           active: true,
         },
@@ -220,7 +235,7 @@ export class SeedService implements OnApplicationBootstrap {
           name: 'Ana Clara Silva',
           phone: '(21) 97765-4321',
           email: 'ana.clara@email.com',
-          level: StudentLevel.INTERMEDIARIO,
+          level: StudentLevel.INTERMEDIARIO_PLUS,
           notes: 'Prefere horários no fim da tarde.',
           active: true,
         },
@@ -228,7 +243,7 @@ export class SeedService implements OnApplicationBootstrap {
           name: 'Thiago Lima',
           phone: '(21) 97876-5432',
           email: '',
-          level: StudentLevel.INTERMEDIARIO,
+          level: StudentLevel.INICIANTE_PLUS,
           notes: '',
           active: true,
         },
@@ -252,7 +267,7 @@ export class SeedService implements OnApplicationBootstrap {
           name: 'Bruno Costa',
           phone: '(21) 96432-9876',
           email: '',
-          level: StudentLevel.INICIANTE,
+          level: StudentLevel.INICIANTE_PLUS,
           notes: '',
           active: true,
         },
@@ -303,6 +318,7 @@ export class SeedService implements OnApplicationBootstrap {
         court: courts[0]._id,
         students: students.slice(7, 12).map((s) => s._id),
         maxStudents: MAX_STUDENTS_PER_CLASS,
+        classLevel: ClassLevel.INICIANTE,
         date: today,
         startTime: '07:00',
         endTime: '08:00',
@@ -315,6 +331,7 @@ export class SeedService implements OnApplicationBootstrap {
         court: courts[1]._id,
         students: students.slice(0, 6).map((s) => s._id),
         maxStudents: MAX_STUDENTS_PER_CLASS,
+        classLevel: ClassLevel.AVANCADO,
         date: today,
         startTime: '08:00',
         endTime: '09:00',
@@ -327,6 +344,7 @@ export class SeedService implements OnApplicationBootstrap {
         court: courts[0]._id,
         students: students.slice(2, 8).map((s) => s._id),
         maxStudents: MAX_STUDENTS_PER_CLASS,
+        classLevel: ClassLevel.INTERMEDIARIO,
         date: today,
         startTime: '10:00',
         endTime: '11:00',
@@ -339,6 +357,7 @@ export class SeedService implements OnApplicationBootstrap {
         court: courts[0]._id,
         students: students.slice(0, 8).map((s) => s._id),
         maxStudents: MAX_STUDENTS_PER_CLASS,
+        classLevel: ClassLevel.INTERMEDIARIO_PLUS,
         date: today,
         startTime: '17:00',
         endTime: '18:00',
@@ -351,6 +370,7 @@ export class SeedService implements OnApplicationBootstrap {
         court: courts[1]._id,
         students: students.slice(4, 10).map((s) => s._id),
         maxStudents: MAX_STUDENTS_PER_CLASS,
+        classLevel: ClassLevel.INICIANTE_PLUS,
         date: today,
         startTime: '18:00',
         endTime: '19:00',
@@ -363,6 +383,7 @@ export class SeedService implements OnApplicationBootstrap {
         court: courts[0]._id,
         students: students.slice(0, 4).map((s) => s._id),
         maxStudents: MAX_STUDENTS_PER_CLASS,
+        classLevel: ClassLevel.AVANCADO,
         date: tomorrow,
         startTime: '08:00',
         endTime: '09:00',

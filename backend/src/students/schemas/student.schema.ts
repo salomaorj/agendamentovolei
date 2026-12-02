@@ -5,9 +5,10 @@ export type StudentDocument = HydratedDocument<Student>;
 
 export enum StudentLevel {
   INICIANTE = 'Iniciante',
+  INICIANTE_PLUS = 'Iniciante Plus',
   INTERMEDIARIO = 'Intermediário',
+  INTERMEDIARIO_PLUS = 'Intermediário Plus',
   AVANCADO = 'Avançado',
-  COMPETICAO = 'Competição',
 }
 
 @Schema({ timestamps: true, collection: 'students' })

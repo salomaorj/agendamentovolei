@@ -12,6 +12,7 @@ import {
 } from 'class-validator';
 import {
   BookingStatus,
+  ClassLevel,
   MAX_STUDENTS_PER_CLASS,
 } from '../schemas/booking.schema.js';
 
@@ -35,6 +36,18 @@ export class CreateBookingDto {
   })
   @IsMongoId({ each: true, message: 'ID de aluno inválido.' })
   studentIds?: string[];
+
+  @ApiPropertyOptional({
+    enum: ClassLevel,
+    default: ClassLevel.INICIANTE,
+    description: 'Nível da turma para este horário',
+  })
+  @IsOptional()
+  @IsEnum(ClassLevel, {
+    message:
+      'Nível inválido. Use: Iniciante, Iniciante Plus, Intermediário, Intermediário Plus ou Avançado.',
+  })
+  classLevel?: ClassLevel;
 
   @ApiProperty({ example: '2026-12-02' })
   @Matches(DATE_REGEX, { message: 'A data deve estar no formato YYYY-MM-DD.' })
