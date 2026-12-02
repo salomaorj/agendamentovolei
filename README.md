@@ -1,0 +1,110 @@
+# Arena Sol & Areia — Sistema de Agendamento de Vôlei de Praia
+
+Sistema completo para gestão de times e agendamento de horários em uma escola de vôlei de praia com **2 quadras oficiais disponíveis**, desenvolvido com **Vue 3 + PrimeVue 4**, **NestJS** e **MongoDB**, pronto para deploy no **Coolify**.
+
+---
+
+## Funcionalidades
+
+- **Grade Interativa das 2 Quadras (`/`)**: Visualização diária lado a lado da **Quadra 1 — Sol Nascente** e **Quadra 2 — Brisa do Mar** (06:00 às 22:00), com barra de ocupação do dia, clique em qualquer horário livre para agendar e edição rápida clicando nas reservas.
+- **Prevenção de Conflitos no Backend (MongoDB + NestJS)**:
+  - Bloqueia sobreposição de horários na mesma quadra.
+  - Impede que o mesmo time seja agendado simultaneamente nas duas quadras.
+  - Valida horário de funcionamento de cada quadra e bloqueios de manutenção.
+- **Gestão de Agendamentos (`/agendamentos`)**: Tabela paginada e filtrável (PrimeVue `DataTable`) por data, quadra, status ou busca livre, com alteração rápida de status (`Confirmado`, `Pendente`, `Concluído`, `Cancelado`).
+- **Gestão de Times (`/times`)**: Cadastro de duplas, quartetos e turmas da escola com categoria, nível, capitão, telefone/WhatsApp, lista de atletas, cor na grade e atalho direto para agendar quadra.
+- **Gestão das 2 Quadras (`/quadras`)**: Configuração de horários de abertura/fechamento, especificações da areia/iluminação/cobertura e modo de manutenção com motivo.
+- **Seed Automático**: Ao iniciar com o banco MongoDB vazio, as 2 quadras oficiais e dados iniciais de exemplo (times e agendamentos) são criados automaticamente.
+- **Documentação OpenAPI (Swagger)**: Disponível em `/api/docs`.
+
+---
+
+## Arquitetura
+
+```text
+agendamentovolei/
+├── backend/                 # API NestJS + TypeScript + Mongoose (MongoDB) + Swagger
+├── frontend/                # SPA Vue 3 + TypeScript + PrimeVue 4 + Nginx reverse proxy
+├── docker-compose.yml       # Stack pronta para deploy no Coolify
+├── docker-compose.local.yml # Override para expor portas localmente via Docker Compose
+└── .env.example             # Variáveis de ambiente recomendadas para o Coolify
+```
+
+Em produção (Coolify), o container `frontend` (Nginx) serve o app Vue e faz proxy reverso interno de `/api/*` para `http://backend:3000/api/*`. Assim, **apenas 1 domínio HTTPS** precisa ser configurado no Coolify, mantendo o backend e o MongoDB isolados na rede interna e eliminando problemas de CORS.
+
+---
+
+## Deploy no Coolify
+
+1. No painel do **Coolify**, clique em **+ New Resource** → **Public / Private Repository (GitHub)** e selecione este repositório (`morpheux/agendamentovolei`).
+2. Em **Build Pack**, selecione **Docker Compose** (o Coolify detectará automaticamente o arquivo `docker-compose.yml` na raiz).
+3. Na aba **Environment Variables**, adicione as variáveis (ou copie do arquivo `.env.example`):
+   ```env
+   MONGO_INITDB_ROOT_USERNAME=voleiadmin
+   MONGO_INITDB_ROOT_PASSWORD=sua-senha-forte-aqui
+   MONGO_DB_NAME=agendamentovolei
+   CORS_ORIGIN=https://seu-dominio.com.br
+   ```
+4. Na configuração do serviço **`frontend`**, informe o seu domínio (ex.: `https://volei.suaempresa.com.br:80`) para que o Traefik do Coolify gere o certificado SSL automaticamente.
+   - Os serviços `backend` e `mongodb` **não** precisam de domínio público — comunicam-se apenas pela rede interna do Compose.
+5. Clique em **Deploy**. Todos os serviços possuem `healthcheck` configurado (`mongodb` → `backend` → `frontend`) e volume persistente `mongodb_data`.
+6. Após o deploy:
+   - Sistema Web: `https://seu-dominio.com.br`
+   - Healthcheck da API: `https://seu-dominio.com.br/api/health`
+   - Swagger UI: `https://seu-dominio.com.br/api/docs`
+
+---
+
+## Executando Localmente
+
+### Opção 1: Docker Compose completo (igual ao Coolify)
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.local.yml up --build
+```
+
+Acesse:
+- Frontend (com proxy para API): `http://localhost:8080`
+- Backend API / Swagger: `http://localhost:3000/api/docs`
+
+### Opção 2: Modo Desenvolvimento (Hot Reload)
+
+1. Inicie o MongoDB (Docker ou local):
+   ```bash
+   docker run -d --name volei-mongodb -p 27017:27017 mongo:7
+   ```
+2. Inicie o Backend NestJS:
+   ```bash
+   cd backend
+   cp .env.example .env
+   npm install
+   npm run start:dev
+   ```
+3. Inicie o Frontend Vue + PrimeVue:
+   ```bash
+   cd frontend
+   npm install
+   npm run dev
+   ```
+4. Acesse `http://localhost:5173`.
+
+---
+
+## Principais Endpoints da API
+
+| Método | Rota | Descrição |
+| --- | --- | --- |
+| `GET` | `/api/health` | Status da API |
+| `GET` | `/api/courts` | Lista as 2 quadras disponíveis |
+| `PATCH` | `/api/courts/:id` | Atualiza horários, specs ou status de manutenção da quadra |
+| `GET` | `/api/teams` | Lista times (filtros: `search`, `active`, `level`, `category`) |
+| `POST` | `/api/teams` | Cadastra um novo time |
+| `PATCH` | `/api/teams/:id` | Atualiza dados do time |
+| `DELETE` | `/api/teams/:id` | Remove um time |
+| `GET` | `/api/bookings` | Lista agendamentos (filtros: `date`, `startDate`, `endDate`, `courtId`, `teamId`, `status`) |
+| `GET` | `/api/bookings/schedule?date=YYYY-MM-DD` | Grade diária das 2 quadras + taxa de ocupação |
+| `GET` | `/api/bookings/stats?date=YYYY-MM-DD` | Estatísticas do dia e próximos agendamentos |
+| `POST` | `/api/bookings` | Cria agendamento com validação de conflitos |
+| `PATCH` | `/api/bookings/:id` | Edita agendamento com validação de conflitos |
+| `PATCH` | `/api/bookings/:id/status` | Atualiza apenas o status da reserva |
+| `DELETE` | `/api/bookings/:id` | Exclui permanentemente um agendamento |

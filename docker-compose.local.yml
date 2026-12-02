@@ -1,0 +1,12 @@
+services:
+  mongodb:
+    ports:
+      - "27017:27017"
+
+  backend:
+    ports:
+      - "3000:3000"
+
+  frontend:
+    ports:
+      - "8080:80"
