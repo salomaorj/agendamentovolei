@@ -20,7 +20,7 @@ const router = createRouter({
       path: '/',
       name: 'schedule',
       component: ScheduleView,
-      meta: { title: 'Grade das Quadras', requiresAuth: true },
+      meta: { title: 'Grade das Quadras' },
     },
     {
       path: '/minhas-aulas',

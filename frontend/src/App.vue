@@ -29,9 +29,14 @@ const studentNavItems = [
   { to: '/minhas-aulas', label: 'Minhas Aulas', icon: 'pi pi-check-circle' },
 ];
 
-const navItems = computed(() =>
-  isAdmin.value ? adminNavItems : studentNavItems,
-);
+const publicNavItems = [
+  { to: '/', label: 'Grade de Horários', icon: 'pi pi-calendar' },
+];
+
+const navItems = computed(() => {
+  if (!isAuthenticated.value) return publicNavItems;
+  return isAdmin.value ? adminNavItems : studentNavItems;
+});
 
 const isAuthRoute = computed(() => route.name === 'auth');
 
@@ -43,7 +48,7 @@ watch(isAuthenticated, (loggedIn) => {
 
 async function handleLogout() {
   logout();
-  await router.replace({ name: 'auth' });
+  await router.replace({ name: 'schedule' });
 }
 </script>
 
@@ -57,7 +62,7 @@ async function handleLogout() {
       v-model:visible="passwordModalVisible"
     />
 
-    <header v-if="isAuthenticated && !isAuthRoute" class="app-header">
+    <header v-if="!isAuthRoute" class="app-header">
       <div class="app-header-inner">
         <RouterLink to="/" class="brand-link">
           <div class="brand-mark" aria-hidden="true">
@@ -100,42 +105,53 @@ async function handleLogout() {
         </nav>
 
         <div class="header-actions">
-          <Button
-            v-if="isAdmin"
-            id="btn-header-new-booking"
-            label="Nova Aula"
-            icon="pi pi-plus"
-            size="small"
-            @click="openCreate()"
-          />
+          <template v-if="isAuthenticated">
+            <Button
+              v-if="isAdmin"
+              id="btn-header-new-booking"
+              label="Nova Aula"
+              icon="pi pi-plus"
+              size="small"
+              @click="openCreate()"
+            />
 
-          <div class="user-chip">
-            <Tag
-              :value="isAdmin ? 'Admin' : 'Aluno'"
-              :severity="isAdmin ? 'warn' : 'info'"
-            />
-            <span class="user-chip-name">{{ authState.user?.name }}</span>
+            <div class="user-chip">
+              <Tag
+                :value="isAdmin ? 'Admin' : 'Aluno'"
+                :severity="isAdmin ? 'warn' : 'info'"
+              />
+              <span class="user-chip-name">{{ authState.user?.name }}</span>
+              <Button
+                icon="pi pi-key"
+                severity="secondary"
+                text
+                rounded
+                size="small"
+                aria-label="Alterar senha"
+                v-tooltip.bottom="'Alterar senha'"
+                @click="passwordModalVisible = true"
+              />
+              <Button
+                icon="pi pi-sign-out"
+                severity="secondary"
+                text
+                rounded
+                size="small"
+                aria-label="Sair"
+                v-tooltip.bottom="'Sair'"
+                @click="handleLogout"
+              />
+            </div>
+          </template>
+
+          <RouterLink v-else to="/entrar" style="text-decoration: none">
             <Button
-              icon="pi pi-key"
-              severity="secondary"
-              text
-              rounded
+              id="btn-header-login"
+              label="Entrar / Criar Conta"
+              icon="pi pi-sign-in"
               size="small"
-              aria-label="Alterar senha"
-              v-tooltip.bottom="'Alterar senha'"
-              @click="passwordModalVisible = true"
             />
-            <Button
-              icon="pi pi-sign-out"
-              severity="secondary"
-              text
-              rounded
-              size="small"
-              aria-label="Sair"
-              v-tooltip.bottom="'Sair'"
-              @click="handleLogout"
-            />
-          </div>
+          </RouterLink>
         </div>
       </div>
     </header>

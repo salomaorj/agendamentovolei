@@ -4,6 +4,7 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
 import { AuthModule } from './auth/auth.module.js';
+import { MailModule } from './mail/mail.module.js';
 import { CourtsModule } from './courts/courts.module.js';
 import { StudentsModule } from './students/students.module.js';
 import { BookingsModule } from './bookings/bookings.module.js';
@@ -23,6 +24,7 @@ import { SeedModule } from './seed/seed.module.js';
           configService.get<string>('MONGODB_DB_NAME') || 'agendamentovolei',
       }),
     }),
+    MailModule,
     AuthModule,
     CourtsModule,
     StudentsModule,

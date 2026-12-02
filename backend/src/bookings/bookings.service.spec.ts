@@ -7,10 +7,12 @@ import { BookingsService } from './bookings.service.js';
 import {
   Booking,
   BookingStatus,
+  ClassLevel,
   MAX_STUDENTS_PER_CLASS,
 } from './schemas/booking.schema.js';
 import { Court, CourtStatus } from '../courts/schemas/court.schema.js';
 import { Student } from '../students/schemas/student.schema.js';
+import { MailService } from '../mail/mail.service.js';
 
 describe('BookingsService', () => {
   let service: BookingsService;
@@ -31,6 +33,7 @@ describe('BookingsService', () => {
   const mockStudent = {
     _id: studentId,
     name: 'Lucas Andrade',
+    email: 'lucas@email.com',
     active: true,
   };
 
@@ -54,6 +57,11 @@ describe('BookingsService', () => {
     updateOne: vi.fn(),
   };
 
+  const mockMailService = {
+    notifyClassCancelled: vi.fn().mockResolvedValue(undefined),
+    notifyStudentsRemoved: vi.fn().mockResolvedValue(undefined),
+  };
+
   beforeEach(async () => {
     vi.clearAllMocks();
 
@@ -63,6 +71,7 @@ describe('BookingsService', () => {
         { provide: getModelToken(Booking.name), useValue: mockBookingModel },
         { provide: getModelToken(Court.name), useValue: mockCourtModel },
         { provide: getModelToken(Student.name), useValue: mockStudentModel },
+        { provide: MailService, useValue: mockMailService },
       ],
     }).compile();
 
@@ -267,5 +276,139 @@ describe('BookingsService', () => {
     await expect(
       service.checkIn(bookingId.toString(), studentId.toString()),
     ).rejects.toThrow(BadRequestException);
+  });
+
+  it('deve ocultar nomes dos alunos e retornar apenas enrolledCount na grade pública', async () => {
+    mockCourtModel.find.mockReturnValue({
+      sort: vi.fn().mockReturnValue({
+        exec: vi.fn().mockResolvedValue([mockCourt]),
+      }),
+    });
+
+    const mockBookingDoc = {
+      _id: bookingId,
+      court: mockCourt,
+      students: [studentId, new Types.ObjectId()],
+      maxStudents: MAX_STUDENTS_PER_CLASS,
+      classLevel: ClassLevel.INICIANTE_PLUS,
+      date: '2026-12-05',
+      startTime: '08:00',
+      endTime: '09:00',
+      status: BookingStatus.CONFIRMED,
+      toObject() {
+        return {
+          _id: this._id,
+          court: this.court,
+          students: this.students,
+          maxStudents: this.maxStudents,
+          classLevel: this.classLevel,
+          date: this.date,
+          startTime: this.startTime,
+          endTime: this.endTime,
+          status: this.status,
+        };
+      },
+    };
+
+    mockBookingModel.find.mockReturnValue({
+      populate: vi.fn().mockReturnValue({
+        sort: vi.fn().mockReturnValue({
+          exec: vi.fn().mockResolvedValue([mockBookingDoc]),
+        }),
+      }),
+    });
+
+    const result = await service.getDailySchedule('2026-12-05', 'public');
+    expect(result.courts[0].bookings[0].students).toEqual([]);
+    expect(result.courts[0].bookings[0].enrolledCount).toBe(2);
+  });
+
+  it('deve enviar e-mail aos alunos inscritos quando a aula for cancelada', async () => {
+    const existingDoc = {
+      _id: bookingId,
+      court: courtId,
+      students: [studentId],
+      maxStudents: MAX_STUDENTS_PER_CLASS,
+      classLevel: ClassLevel.INTERMEDIARIO,
+      date: '2026-12-05',
+      startTime: '08:00',
+      endTime: '09:00',
+      status: BookingStatus.CONFIRMED,
+      cancellationReason: '',
+      save: vi.fn().mockResolvedValue(undefined),
+    };
+
+    mockBookingModel.findById
+      .mockReturnValueOnce({
+        exec: vi.fn().mockResolvedValue(existingDoc),
+      })
+      .mockReturnValueOnce({
+        populate: vi.fn().mockReturnValue({
+          populate: vi.fn().mockReturnValue({
+            exec: vi.fn().mockResolvedValue(existingDoc),
+          }),
+        }),
+      });
+    mockCourtModel.findById.mockReturnValue({
+      exec: vi.fn().mockResolvedValue(mockCourt),
+    });
+    mockStudentModel.find.mockReturnValue({
+      exec: vi.fn().mockResolvedValue([mockStudent]),
+    });
+
+    await service.cancelClass(bookingId.toString(), 'Chuva forte');
+
+    expect(mockMailService.notifyClassCancelled).toHaveBeenCalledWith(
+      expect.objectContaining({
+        courtName: 'Quadra 1',
+        reason: 'Chuva forte',
+        students: [{ name: 'Lucas Andrade', email: 'lucas@email.com' }],
+      }),
+    );
+  });
+
+  it('deve enviar e-mail ao aluno quando seu nome for retirado da aula pelo admin', async () => {
+    const existingDoc = {
+      _id: bookingId,
+      court: mockCourt,
+      students: [studentId],
+      classLevel: ClassLevel.AVANCADO,
+      date: '2026-12-05',
+      startTime: '09:00',
+      endTime: '10:00',
+      status: BookingStatus.CONFIRMED,
+    };
+
+    mockBookingModel.findById
+      .mockReturnValueOnce({
+        populate: vi.fn().mockReturnValue({
+          exec: vi.fn().mockResolvedValue(existingDoc),
+        }),
+      })
+      .mockReturnValueOnce({
+        populate: vi.fn().mockReturnValue({
+          populate: vi.fn().mockReturnValue({
+            exec: vi.fn().mockResolvedValue({ ...existingDoc, students: [] }),
+          }),
+        }),
+      });
+    mockBookingModel.updateOne.mockReturnValue({
+      exec: vi.fn().mockResolvedValue({ modifiedCount: 1 }),
+    });
+    mockStudentModel.findById.mockReturnValue({
+      exec: vi.fn().mockResolvedValue(mockStudent),
+    });
+
+    await service.removeStudentFromBooking(
+      bookingId.toString(),
+      studentId.toString(),
+    );
+
+    expect(mockMailService.notifyStudentsRemoved).toHaveBeenCalledWith(
+      expect.objectContaining({
+        courtName: 'Quadra 1',
+        students: [{ name: 'Lucas Andrade', email: 'lucas@email.com' }],
+      }),
+    );
   });
 });

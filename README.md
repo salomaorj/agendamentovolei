@@ -6,10 +6,11 @@ Sistema completo para gestão de alunos e agendamento de aulas de hora em hora (
 
 ## Funcionalidades
 
+- **Visualização Pública sem Cadastro (`/`)**: Qualquer visitante pode consultar os horários das aulas na **Quadra 1** e **Quadra 2**, nível da turma e quantidade de vagas ocupadas (`X / 16 alunos`), **sem expor os nomes dos alunos** (protegido no próprio backend).
 - **Perfis de Acesso (Admin e Aluno com JWT)**:
-  - **Perfil Admin**: entra com e-mail e senha, cria/edita/apaga aulas, cancela aulas informando motivo (ex.: chuva, falta de alunos), adiciona ou remove alunos das aulas, gerencia o cadastro de alunos (`/alunos`) e configura a **Quadra 1** e a **Quadra 2** (`/quadras`).
-  - **Perfil Aluno**: cria conta com e-mail e senha (`/entrar`), visualiza os horários disponíveis na **Quadra 1** e **Quadra 2**, reserva 1 das **16 vagas** da aula (check-in encerrado automaticamente ao atingir 16 alunos) e acompanha suas reservas e avisos de cancelamento em `/minhas-aulas`.
-- **Grade Interativa das 2 Quadras (`/`)**: Visualização diária lado a lado da **Quadra 1** e **Quadra 2** (06:00 às 22:00, de hora em hora), com contador de vagas (`X / 16 alunos`), indicação de turma lotada e exibição de aulas canceladas com motivo.
+  - **Perfil Admin**: entra com e-mail e senha, cria/edita/apaga aulas, define o nível da turma (**Iniciante**, **Iniciante Plus**, **Intermediário**, **Intermediário Plus**, **Avançado**), cancela aulas informando motivo (ex.: chuva, falta de alunos), adiciona ou remove alunos das aulas, gerencia o cadastro de alunos (`/alunos`) e configura a **Quadra 1** e a **Quadra 2** (`/quadras`).
+  - **Perfil Aluno**: cria conta com e-mail e senha (`/entrar`), reserva 1 das **16 vagas** da aula (check-in encerrado automaticamente ao atingir 16 alunos) e acompanha suas reservas e avisos de cancelamento em `/minhas-aulas`.
+- **Notificações por E-mail (SMTP)**: Envia e-mail automático ao aluno sempre que uma aula em que ele está inscrito for **cancelada/removida** (incluindo o motivo) ou quando o **nome do aluno for retirado da aula** pela administração (configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` e `APP_URL` no Coolify).
 - **Prevenção de Conflitos e Controle Atômico no Backend (MongoDB + NestJS)**:
   - Garante aulas em horários cheios de 1 hora (`HH:00`, duração fixa de 1h) e limite atômico de até **16 alunos por aula**.
   - Bloqueia sobreposição de horários na mesma quadra e impede que o mesmo aluno se inscreva simultaneamente nas duas quadras no mesmo horário.

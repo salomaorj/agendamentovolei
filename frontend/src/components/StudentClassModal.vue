@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
+import { useRouter } from 'vue-router';
 import Dialog from 'primevue/dialog';
 import Button from 'primevue/button';
 import Tag from 'primevue/tag';
@@ -24,8 +25,9 @@ const emit = defineEmits<{
   (e: 'updated', booking: Booking): void;
 }>();
 
+const router = useRouter();
 const toast = useToast();
-const { studentId } = useAuth();
+const { isAuthenticated, studentId } = useAuth();
 
 const localBooking = ref<Booking | null>(null);
 const submitting = ref(false);
@@ -43,7 +45,10 @@ watch(
 );
 
 const enrolledCount = computed(
-  () => localBooking.value?.students?.length ?? 0,
+  () =>
+    localBooking.value?.enrolledCount ??
+    localBooking.value?.students?.length ??
+    0,
 );
 const maxStudents = computed(
   () => localBooking.value?.maxStudents || MAX_STUDENTS_PER_CLASS,
@@ -69,6 +74,11 @@ const isCompleted = computed(
   () => localBooking.value?.status === 'completed',
 );
 const isFull = computed(() => enrolledCount.value >= maxStudents.value);
+
+function goToLogin() {
+  emit('update:visible', false);
+  router.push({ name: 'auth' });
+}
 
 async function handleCheckIn() {
   if (!localBooking.value) return;
@@ -172,7 +182,11 @@ async function handleCheckOut() {
         </div>
       </Message>
 
-      <Message v-else-if="isEnrolled" severity="success" :closable="false">
+      <Message
+        v-else-if="isAuthenticated && isEnrolled"
+        severity="success"
+        :closable="false"
+      >
         Você já está com vaga garantida nesta aula!
       </Message>
 
@@ -234,7 +248,9 @@ async function handleCheckOut() {
             margin-bottom: 0.5rem;
           "
         >
-          <span style="font-weight: 700; font-size: 0.85rem; color: var(--ink-900)">
+          <span
+            style="font-weight: 700; font-size: 0.85rem; color: var(--ink-900)"
+          >
             Vagas da Aula
           </span>
           <span
@@ -259,29 +275,40 @@ async function handleCheckOut() {
           />
         </div>
 
-        <div
-          v-if="localBooking.students && localBooking.students.length > 0"
-          class="student-roster"
-          style="margin-top: 0.75rem"
-        >
-          <span
-            v-for="(student, idx) in localBooking.students"
-            :key="student._id"
-            class="student-roster-chip"
-            :class="{ 'is-me': student._id === studentId }"
+        <!-- Only authenticated users see student names; public visitors see count only -->
+        <template v-if="isAuthenticated">
+          <div
+            v-if="localBooking.students && localBooking.students.length > 0"
+            class="student-roster"
+            style="margin-top: 0.75rem"
           >
-            <span class="student-roster-index tabular-nums">{{ idx + 1 }}.</span>
-            <span>
-              {{ student.name }}
-              <strong v-if="student._id === studentId">(Você)</strong>
+            <span
+              v-for="(student, idx) in localBooking.students"
+              :key="student._id"
+              class="student-roster-chip"
+              :class="{ 'is-me': student._id === studentId }"
+            >
+              <span class="student-roster-index tabular-nums">
+                {{ idx + 1 }}.
+              </span>
+              <span>
+                {{ student.name }}
+                <strong v-if="student._id === studentId">(Você)</strong>
+              </span>
             </span>
-          </span>
-        </div>
+          </div>
+          <div
+            v-else
+            style="font-size: 0.8rem; color: var(--ink-500); margin-top: 0.6rem"
+          >
+            Nenhum aluno fez check-in ainda. Seja o primeiro a reservar!
+          </div>
+        </template>
         <div
           v-else
           style="font-size: 0.8rem; color: var(--ink-500); margin-top: 0.6rem"
         >
-          Nenhum aluno fez check-in ainda. Seja o primeiro a reservar!
+          Entre ou crie sua conta de aluno para reservar sua vaga nesta aula.
         </div>
       </div>
     </div>
@@ -305,27 +332,42 @@ async function handleCheckOut() {
         />
 
         <div v-if="localBooking && !isCancelled && !isCompleted">
-          <Button
-            v-if="isEnrolled"
-            type="button"
-            label="Cancelar minha vaga"
-            icon="pi pi-times"
-            severity="danger"
-            outlined
-            :loading="submitting"
-            @click="handleCheckOut"
-          />
-          <Button
-            v-else
-            type="button"
-            :label="
-              isFull ? 'Check-in Encerrado (16/16)' : 'Reservar minha vaga'
-            "
-            :icon="isFull ? 'pi pi-lock' : 'pi pi-check-circle'"
-            :disabled="isFull"
-            :loading="submitting"
-            @click="handleCheckIn"
-          />
+          <template v-if="!isAuthenticated">
+            <Button
+              type="button"
+              :label="
+                isFull
+                  ? 'Check-in Encerrado (16/16)'
+                  : 'Entrar para reservar vaga'
+              "
+              :icon="isFull ? 'pi pi-lock' : 'pi pi-sign-in'"
+              :disabled="isFull"
+              @click="goToLogin"
+            />
+          </template>
+          <template v-else>
+            <Button
+              v-if="isEnrolled"
+              type="button"
+              label="Cancelar minha vaga"
+              icon="pi pi-times"
+              severity="danger"
+              outlined
+              :loading="submitting"
+              @click="handleCheckOut"
+            />
+            <Button
+              v-else
+              type="button"
+              :label="
+                isFull ? 'Check-in Encerrado (16/16)' : 'Reservar minha vaga'
+              "
+              :icon="isFull ? 'pi pi-lock' : 'pi pi-check-circle'"
+              :disabled="isFull"
+              :loading="submitting"
+              @click="handleCheckIn"
+            />
+          </template>
         </div>
       </div>
     </template>

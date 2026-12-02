@@ -83,6 +83,7 @@ export interface Booking {
   _id: string;
   court: Court;
   students: Student[];
+  enrolledCount?: number;
   maxStudents: number;
   classLevel: ClassLevel;
   date: string; // YYYY-MM-DD

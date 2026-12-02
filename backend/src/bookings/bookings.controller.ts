@@ -18,12 +18,16 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { IsEnum, IsOptional, IsString, MaxLength } from 'class-validator';
-import { BookingsService } from './bookings.service.js';
+import {
+  BookingsService,
+  type BookingVisibility,
+} from './bookings.service.js';
 import { CreateBookingDto } from './dto/create-booking.dto.js';
 import { UpdateBookingDto } from './dto/update-booking.dto.js';
 import { QueryBookingDto } from './dto/query-booking.dto.js';
 import { BookingStatus } from './schemas/booking.schema.js';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
+import { OptionalJwtAuthGuard } from '../auth/guards/optional-jwt-auth.guard.js';
 import { RolesGuard } from '../auth/guards/roles.guard.js';
 import { Roles } from '../auth/decorators/roles.decorator.js';
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
@@ -50,14 +54,14 @@ class CancelBookingDto {
 }
 
 @ApiTags('Aulas')
-@ApiBearerAuth()
-@UseGuards(JwtAuthGuard, RolesGuard)
 @Controller('bookings')
 export class BookingsController {
   constructor(private readonly bookingsService: BookingsService) {}
 
   @Post()
+  @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(UserRole.ADMIN)
+  @ApiBearerAuth()
   @ApiOperation({
     summary:
       '[Admin] Cria uma nova aula de 1 hora em Quadra 1 ou Quadra 2 (até 16 alunos)',
@@ -67,6 +71,8 @@ export class BookingsController {
   }
 
   @Get()
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @ApiBearerAuth()
   @ApiOperation({
     summary: 'Lista aulas com filtros por data, quadra, aluno e status',
   })
@@ -74,12 +80,13 @@ export class BookingsController {
     @Query() query: QueryBookingDto,
     @CurrentUser() user: AuthJwtPayload,
   ) {
-    const isAdmin = user.role === UserRole.ADMIN;
-    return this.bookingsService.findAll(query, isAdmin);
+    return this.bookingsService.findAll(query, this.resolveVisibility(user));
   }
 
   @Get('mine')
+  @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(UserRole.STUDENT)
+  @ApiBearerAuth()
   @ApiOperation({
     summary: '[Aluno] Lista as aulas em que o aluno autenticado está inscrito',
   })
@@ -87,44 +94,54 @@ export class BookingsController {
     if (!user.studentId) {
       throw new BadRequestException('Perfil de aluno não vinculado à conta.');
     }
-    return this.bookingsService.findAll({ studentId: user.studentId }, false);
+    return this.bookingsService.findAll(
+      { studentId: user.studentId },
+      'student',
+    );
   }
 
   @Get('schedule')
+  @UseGuards(OptionalJwtAuthGuard)
   @ApiOperation({
-    summary: 'Retorna a grade diária das 2 quadras com aulas e vagas ocupadas',
+    summary:
+      'Retorna a grade diária das 2 quadras (visitantes veem apenas horários, nível e quantidade de alunos sem nomes)',
   })
   @ApiQuery({ name: 'date', required: true, example: '2026-12-02' })
   getDailySchedule(
     @Query('date') date: string,
-    @CurrentUser() user: AuthJwtPayload,
+    @CurrentUser() user?: AuthJwtPayload,
   ) {
-    const isAdmin = user.role === UserRole.ADMIN;
-    return this.bookingsService.getDailySchedule(date, isAdmin);
+    return this.bookingsService.getDailySchedule(
+      date,
+      this.resolveVisibility(user),
+    );
   }
 
   @Get('stats')
+  @UseGuards(OptionalJwtAuthGuard)
   @ApiOperation({
-    summary: 'Retorna estatísticas do dia, ocupação das quadras e alunos ativos',
+    summary: 'Retorna estatísticas do dia e ocupação das quadras',
   })
   @ApiQuery({ name: 'date', required: false, example: '2026-12-02' })
   getStats(
     @Query('date') date: string | undefined,
-    @CurrentUser() user: AuthJwtPayload,
+    @CurrentUser() user?: AuthJwtPayload,
   ) {
-    const isAdmin = user.role === UserRole.ADMIN;
-    return this.bookingsService.getStats(date, isAdmin);
+    return this.bookingsService.getStats(date, this.resolveVisibility(user));
   }
 
   @Get(':id')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @ApiBearerAuth()
   @ApiOperation({ summary: 'Busca uma aula pelo ID' })
   findOne(@Param('id') id: string, @CurrentUser() user: AuthJwtPayload) {
-    const isAdmin = user.role === UserRole.ADMIN;
-    return this.bookingsService.findOne(id, isAdmin);
+    return this.bookingsService.findOne(id, this.resolveVisibility(user));
   }
 
   @Post(':id/checkin')
+  @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(UserRole.STUDENT)
+  @ApiBearerAuth()
   @ApiOperation({
     summary:
       '[Aluno] Faz check-in (reserva 1 das 16 vagas) na aula selecionada',
@@ -137,7 +154,9 @@ export class BookingsController {
   }
 
   @Delete(':id/checkin')
+  @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(UserRole.STUDENT)
+  @ApiBearerAuth()
   @ApiOperation({
     summary: '[Aluno] Cancela o próprio check-in e libera a vaga na aula',
   })
@@ -149,20 +168,24 @@ export class BookingsController {
   }
 
   @Patch(':id')
+  @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(UserRole.ADMIN)
+  @ApiBearerAuth()
   @ApiOperation({
     summary:
-      '[Admin] Atualiza uma aula existente com validação de horário e conflitos',
+      '[Admin] Atualiza uma aula existente (envia e-mail ao aluno se cancelada ou removido)',
   })
   update(@Param('id') id: string, @Body() updateBookingDto: UpdateBookingDto) {
     return this.bookingsService.update(id, updateBookingDto);
   }
 
   @Patch(':id/status')
+  @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(UserRole.ADMIN)
+  @ApiBearerAuth()
   @ApiOperation({
     summary:
-      '[Admin] Altera o status de uma aula (incluindo motivo de cancelamento)',
+      '[Admin] Altera o status de uma aula (envia e-mail aos alunos ao cancelar)',
   })
   updateStatus(@Param('id') id: string, @Body() body: UpdateBookingStatusDto) {
     return this.bookingsService.updateStatus(
@@ -173,19 +196,23 @@ export class BookingsController {
   }
 
   @Post(':id/cancel')
+  @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(UserRole.ADMIN)
+  @ApiBearerAuth()
   @ApiOperation({
     summary:
-      '[Admin] Cancela uma aula informando o motivo (ex: chuva, falta de alunos)',
+      '[Admin] Cancela uma aula com motivo e notifica os alunos inscritos por e-mail',
   })
   cancelClass(@Param('id') id: string, @Body() body: CancelBookingDto) {
     return this.bookingsService.cancelClass(id, body.reason);
   }
 
   @Delete(':id/students/:studentId')
+  @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(UserRole.ADMIN)
+  @ApiBearerAuth()
   @ApiOperation({
-    summary: '[Admin] Remove um aluno específico da aula',
+    summary: '[Admin] Remove um aluno específico da aula e o notifica por e-mail',
   })
   removeStudent(
     @Param('id') id: string,
@@ -195,9 +222,19 @@ export class BookingsController {
   }
 
   @Delete(':id')
+  @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(UserRole.ADMIN)
-  @ApiOperation({ summary: '[Admin] Remove permanentemente uma aula' })
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary:
+      '[Admin] Apaga permanentemente uma aula e notifica alunos inscritos por e-mail',
+  })
   remove(@Param('id') id: string) {
     return this.bookingsService.remove(id);
+  }
+
+  private resolveVisibility(user?: AuthJwtPayload): BookingVisibility {
+    if (!user) return 'public';
+    return user.role === UserRole.ADMIN ? 'admin' : 'student';
   }
 }

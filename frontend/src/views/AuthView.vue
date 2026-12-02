@@ -314,6 +314,20 @@ async function handleRegister() {
           style="margin-top: 0.35rem"
         />
       </form>
+
+      <div style="text-align: center; margin-top: 1.15rem">
+        <router-link
+          to="/"
+          style="
+            font-size: 0.82rem;
+            font-weight: 600;
+            color: var(--ocean-600);
+            text-decoration: none;
+          "
+        >
+          ← Voltar para a grade de horários
+        </router-link>
+      </div>
     </div>
   </div>
 </template>

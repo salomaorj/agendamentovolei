@@ -15,8 +15,6 @@ import { Roles } from '../auth/decorators/roles.decorator.js';
 import { UserRole } from '../auth/schemas/user.schema.js';
 
 @ApiTags('Quadras')
-@ApiBearerAuth()
-@UseGuards(JwtAuthGuard, RolesGuard)
 @Controller('courts')
 export class CourtsController {
   constructor(private readonly courtsService: CourtsService) {}
@@ -34,7 +32,9 @@ export class CourtsController {
   }
 
   @Patch(':id')
+  @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(UserRole.ADMIN)
+  @ApiBearerAuth()
   @ApiOperation({
     summary:
       '[Admin] Atualiza informações, horários ou status de manutenção da quadra',

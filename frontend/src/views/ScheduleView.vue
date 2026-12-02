@@ -30,7 +30,7 @@ import StudentClassModal from '../components/StudentClassModal.vue';
 
 const toast = useToast();
 const { state: modalState, openCreate, openEdit } = useBookingModal();
-const { isAdmin, isStudent, studentId } = useAuth();
+const { isAuthenticated, isAdmin, isStudent, studentId } = useAuth();
 
 const START_HOUR = 6;
 const END_HOUR = 22;
@@ -136,6 +136,10 @@ function handleBookingClick(booking: Booking) {
   studentModalVisible.value = true;
 }
 
+function getEnrolledCount(booking: Booking): number {
+  return booking.enrolledCount ?? booking.students?.length ?? 0;
+}
+
 function isStudentEnrolled(booking: Booking): boolean {
   if (!studentId.value) return false;
   return (booking.students ?? []).some((s) => s._id === studentId.value);
@@ -143,7 +147,7 @@ function isStudentEnrolled(booking: Booking): boolean {
 
 function isClassFull(booking: Booking): boolean {
   const max = booking.maxStudents || MAX_STUDENTS_PER_CLASS;
-  return (booking.students?.length ?? 0) >= max;
+  return getEnrolledCount(booking) >= max;
 }
 
 function getBookingStyle(booking: Booking, courtNumber: number) {
@@ -187,6 +191,16 @@ function getStudentsPreview(booking: Booking): string {
       ? `Motivo: ${booking.cancellationReason}`
       : 'Aula cancelada pela administração';
   }
+
+  // Public visitors see ONLY spot counts, never student names
+  if (!isAuthenticated.value) {
+    const count = getEnrolledCount(booking);
+    const max = booking.maxStudents || MAX_STUDENTS_PER_CLASS;
+    const free = Math.max(0, max - count);
+    if (free === 0) return 'Check-in encerrado (turma lotada)';
+    return `${free} ${free === 1 ? 'vaga disponível' : 'vagas disponíveis'} · Entre para reservar`;
+  }
+
   const list = booking.students ?? [];
   if (list.length === 0) {
     return isStudent.value
@@ -211,7 +225,7 @@ function getStatusDotColor(status: Booking['status']): string {
   }
 }
 
-watch(selectedDateISO, () => {
+watch([selectedDateISO, isAuthenticated], () => {
   fetchData();
 });
 
@@ -232,7 +246,13 @@ onMounted(() => {
     <div class="page-header">
       <div>
         <h1 class="page-title">
-          {{ isAdmin ? 'Grade das Quadras' : 'Horários & Check-in' }}
+          {{
+            isAdmin
+              ? 'Grade das Quadras'
+              : isStudent
+                ? 'Horários & Check-in'
+                : 'Grade de Horários'
+          }}
         </h1>
         <p class="page-subtitle">
           <template v-if="isAdmin">
@@ -240,10 +260,14 @@ onMounted(() => {
             {{ MAX_STUDENTS_PER_CLASS }} alunos por aula). Clique em um horário
             livre para criar ou em uma aula para gerenciar alunos e cancelamentos.
           </template>
-          <template v-else>
+          <template v-else-if="isStudent">
             Clique em uma aula disponível na Quadra 1 ou Quadra 2 para reservar
             uma das {{ MAX_STUDENTS_PER_CLASS }} vagas (check-in encerra ao
             atingir 16 alunos).
+          </template>
+          <template v-else>
+            Confira os horários das aulas, níveis e vagas disponíveis na Quadra 1
+            e Quadra 2. Entre ou crie sua conta de aluno para fazer check-in.
           </template>
         </p>
       </div>
@@ -552,7 +576,7 @@ onMounted(() => {
                         class="pi pi-users"
                         style="font-size: 0.78rem; margin-right: 0.2rem"
                       />
-                      {{ booking.students?.length ?? 0 }} /
+                      {{ getEnrolledCount(booking) }} /
                       {{ booking.maxStudents || MAX_STUDENTS_PER_CLASS }} alunos
                     </span>
                     <span
@@ -565,7 +589,7 @@ onMounted(() => {
                       v-else-if="isClassFull(booking)"
                       class="class-full-pill"
                     >
-                      {{ isStudent ? 'Check-in fechado' : 'Lotada' }}
+                      {{ isAdmin ? 'Lotada' : 'Check-in fechado' }}
                     </span>
                   </template>
                 </div>
