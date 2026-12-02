@@ -1,4 +1,4 @@
-# Arena Sol & Areia — Sistema de Agendamento de Vôlei de Praia
+# Escolinha Bernard de Vôlei - Arena Shopping Tijuca — Sistema de Agendamento de Vôlei de Praia
 
 Sistema completo para gestão de times e agendamento de horários em uma escola de vôlei de praia com **2 quadras oficiais disponíveis**, desenvolvido com **Vue 3 + PrimeVue 4**, **NestJS** e **MongoDB**, pronto para deploy no **Coolify**.
 

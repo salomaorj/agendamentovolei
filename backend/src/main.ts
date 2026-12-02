@@ -29,7 +29,7 @@ async function bootstrap() {
   );
 
   const swaggerConfig = new DocumentBuilder()
-    .setTitle('Arena Sol & Areia — Agendamento de Vôlei de Praia')
+    .setTitle('Escolinha Bernard de Vôlei - Arena Shopping Tijuca — Agendamento de Vôlei de Praia')
     .setDescription(
       'API NestJS + MongoDB para gestão de times, 2 quadras de vôlei de praia e agendamentos sem conflito de horário.',
     )

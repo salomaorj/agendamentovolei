@@ -37,8 +37,8 @@ const router = createRouter({
 router.afterEach((to) => {
   const title = to.meta?.title as string | undefined;
   document.title = title
-    ? `${title} — Arena Sol & Areia`
-    : 'Arena Sol & Areia — Agendamento de Vôlei de Praia';
+    ? `${title} — Escolinha Bernard de Vôlei - Arena Shopping Tijuca`
+    : 'Escolinha Bernard de Vôlei - Arena Shopping Tijuca — Agendamento de Vôlei de Praia';
 });
 
 export default router;

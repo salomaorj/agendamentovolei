@@ -108,12 +108,14 @@ h4 {
   gap: 0.75rem;
   text-decoration: none;
   color: var(--ink-900);
-  flex-shrink: 0;
+  min-width: 0;
+  flex: 0 1 auto;
 }
 
 .brand-mark {
   width: 40px;
   height: 40px;
+  flex-shrink: 0;
   border-radius: 12px;
   background: linear-gradient(135deg, #e06d3b 0%, #c84f1d 100%);
   display: grid;
@@ -125,13 +127,15 @@ h4 {
 .brand-text {
   display: flex;
   flex-direction: column;
-  line-height: 1.15;
+  gap: 0.1rem;
+  min-width: 0;
+  line-height: 1.2;
 }
 
 .brand-name {
   font-family: var(--font-display);
   font-weight: 800;
-  font-size: 1.05rem;
+  font-size: 0.96rem;
   color: var(--ink-900);
 }
 
@@ -770,10 +774,14 @@ h4 {
 }
 
 /* Responsive */
-@media (max-width: 960px) {
+@media (max-width: 1180px) {
   .app-header-inner {
     flex-wrap: wrap;
     padding: 0.75rem 1rem;
+  }
+
+  .app-header-inner > .p-button {
+    flex-shrink: 0;
   }
 
   .app-nav {
@@ -781,7 +789,9 @@ h4 {
     width: 100%;
     overflow-x: auto;
   }
+}
 
+@media (max-width: 960px) {
   .occupancy-strip {
     grid-template-columns: 1fr;
   }
@@ -792,6 +802,10 @@ h4 {
 }
 
 @media (max-width: 640px) {
+  .brand-name {
+    font-size: 0.88rem;
+  }
+
   .app-main {
     padding: 1rem 0.85rem 2.5rem;
   }

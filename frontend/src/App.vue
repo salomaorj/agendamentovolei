@@ -43,7 +43,7 @@ const navItems = [
             </svg>
           </div>
           <div class="brand-text">
-            <span class="brand-name">Arena Sol &amp; Areia</span>
+            <span class="brand-name">Escolinha Bernard de Vôlei - Arena Shopping Tijuca</span>
             <span class="brand-sub">Escola de Vôlei de Praia · 2 Quadras</span>
           </div>
         </RouterLink>

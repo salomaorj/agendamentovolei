@@ -5,7 +5,8 @@ export class AppService {
   getHealth() {
     return {
       status: 'ok',
-      service: 'Arena Sol & Areia — API de Agendamento de Vôlei de Praia',
+      service:
+        'Escolinha Bernard de Vôlei - Arena Shopping Tijuca — API de Agendamento de Vôlei de Praia',
       courtsAvailable: 2,
       timestamp: new Date().toISOString(),
     };
