@@ -45,8 +45,10 @@ Em produção (Coolify), o container `frontend` (Nginx) serve o app Vue e faz pr
    MONGODB_URI=mongodb://root:SUA_SENHA@HOST_DO_MONGO_NO_COOLIFY:27017/?directConnection=true
    MONGODB_DB_NAME=agendamentovolei
    CORS_ORIGIN=https://seu-dominio.com.br
+   VITE_PRIMEUI_LICENSE=sua-chave-primeui-aqui
    ```
-   > Mesmo que a connection string do Coolify não traga o nome do banco na URL (`/?directConnection=true`), o backend usa automaticamente `MONGODB_DB_NAME` (`agendamentovolei`).
+   > - Mesmo que a connection string do Coolify não traga o nome do banco na URL (`/?directConnection=true`), o backend usa automaticamente `MONGODB_DB_NAME` (`agendamentovolei`).
+   > - Para **`VITE_PRIMEUI_LICENSE`** (chave gratuita Community em https://primeui.dev/licenses), marque **Available at Buildtime** no Coolify, pois o Vite injeta variáveis `VITE_*` durante o build do frontend.
 5. Na configuração do serviço **`frontend`**, informe o seu domínio (ex.: `https://volei.suaempresa.com.br:80`) para que o Traefik do Coolify gere o SSL automaticamente.
    - O serviço `backend` **não** precisa de domínio público — o Nginx do `frontend` faz proxy reverso interno de `/api/*` para `http://backend:3000/api/*`.
 6. Clique em **Deploy**. Após o deploy:
