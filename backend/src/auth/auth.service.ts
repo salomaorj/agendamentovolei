@@ -18,6 +18,7 @@ import { LoginDto } from './dto/login.dto.js';
 import { RegisterDto } from './dto/register.dto.js';
 import { ChangePasswordDto } from './dto/change-password.dto.js';
 import { CreateCoachDto } from './dto/create-coach.dto.js';
+import { CreateCoordinatorDto } from './dto/create-coordinator.dto.js';
 import { hashPassword, verifyPassword } from './password.util.js';
 import type { AuthJwtPayload } from './auth.types.js';
 
@@ -202,6 +203,63 @@ export class AuthService {
       throw new NotFoundException('Conta de professor não encontrada.');
     }
     await this.userModel.deleteOne({ _id: coach._id }).exec();
+    return { deleted: true, id };
+  }
+
+  async listCoordinators() {
+    const coordinators = await this.userModel
+      .find({ role: UserRole.COORDINATOR })
+      .sort({ name: 1 })
+      .exec();
+
+    return coordinators.map((coordinator) => ({
+      id: coordinator._id.toString(),
+      name: coordinator.name,
+      email: coordinator.email,
+      role: coordinator.role,
+      active: coordinator.active,
+    }));
+  }
+
+  async createCoordinator(dto: CreateCoordinatorDto) {
+    const email = dto.email.trim().toLowerCase();
+    const existing = await this.userModel.findOne({ email }).exec();
+    if (existing) {
+      throw new ConflictException(
+        'Já existe uma conta cadastrada com este e-mail.',
+      );
+    }
+
+    const passwordHash = await hashPassword(dto.password);
+    const created = await new this.userModel({
+      name: dto.name.trim(),
+      email,
+      passwordHash,
+      role: UserRole.COORDINATOR,
+      student: null,
+      active: true,
+    }).save();
+
+    return {
+      id: created._id.toString(),
+      name: created.name,
+      email: created.email,
+      role: created.role,
+      active: created.active,
+    };
+  }
+
+  async removeCoordinator(id: string) {
+    if (!isValidObjectId(id)) {
+      throw new BadRequestException('ID do coordenador inválido.');
+    }
+    const coordinator = await this.userModel
+      .findOne({ _id: id, role: UserRole.COORDINATOR })
+      .exec();
+    if (!coordinator) {
+      throw new NotFoundException('Conta de coordenador não encontrada.');
+    }
+    await this.userModel.deleteOne({ _id: coordinator._id }).exec();
     return { deleted: true, id };
   }
 

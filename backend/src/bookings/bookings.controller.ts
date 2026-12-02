@@ -264,10 +264,11 @@ export class BookingsController {
 
   @Post(':id/students')
   @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles(UserRole.ADMIN, UserRole.COACH)
+  @Roles(UserRole.ADMIN, UserRole.COACH, UserRole.COORDINATOR)
   @ApiBearerAuth()
   @ApiOperation({
-    summary: '[Admin/Professor] Insere um aluno cadastrado na aula (até 16)',
+    summary:
+      '[Admin/Professor/Coordenador] Insere um aluno cadastrado na aula (até 16)',
   })
   addStudent(
     @Param('id') id: string,
@@ -311,7 +312,12 @@ export class BookingsController {
   private resolveVisibility(user?: AuthJwtPayload): BookingVisibility {
     if (!user) return 'public';
     if (user.role === UserRole.ADMIN) return 'admin';
-    if (user.role === UserRole.COACH) return 'coach';
+    if (
+      user.role === UserRole.COACH ||
+      user.role === UserRole.COORDINATOR
+    ) {
+      return 'coach';
+    }
     return 'student';
   }
 }

@@ -109,6 +109,24 @@ export const authApi = {
   async removeCoach(id: string): Promise<void> {
     await api.delete(`/auth/coaches/${id}`);
   },
+  async listCoordinators(): Promise<CoachAccount[]> {
+    const { data } = await api.get<CoachAccount[]>('/auth/coordinators');
+    return data;
+  },
+  async createCoordinator(payload: {
+    name: string;
+    email: string;
+    password: string;
+  }): Promise<CoachAccount> {
+    const { data } = await api.post<CoachAccount>(
+      '/auth/coordinators',
+      payload,
+    );
+    return data;
+  },
+  async removeCoordinator(id: string): Promise<void> {
+    await api.delete(`/auth/coordinators/${id}`);
+  },
 };
 
 export const courtsApi = {

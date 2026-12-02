@@ -32,8 +32,12 @@ export function useAuth() {
   const isAuthenticated = computed(() => Boolean(state.user && state.token));
   const isAdmin = computed(() => state.user?.role === 'admin');
   const isCoach = computed(() => state.user?.role === 'coach');
+  const isCoordinator = computed(() => state.user?.role === 'coordinator');
   const isStaff = computed(
-    () => state.user?.role === 'admin' || state.user?.role === 'coach',
+    () =>
+      state.user?.role === 'admin' ||
+      state.user?.role === 'coach' ||
+      state.user?.role === 'coordinator',
   );
   const isStudent = computed(() => state.user?.role === 'student');
   const studentId = computed(() => state.user?.studentId ?? null);
@@ -91,6 +95,7 @@ export function useAuth() {
     isAuthenticated,
     isAdmin,
     isCoach,
+    isCoordinator,
     isStaff,
     isStudent,
     studentId,

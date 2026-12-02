@@ -31,8 +31,15 @@ import CoachClassModal from '../components/CoachClassModal.vue';
 
 const toast = useToast();
 const { state: modalState, openCreate, openEdit } = useBookingModal();
-const { isAuthenticated, isAdmin, isCoach, isStaff, isStudent, studentId } =
-  useAuth();
+const {
+  isAuthenticated,
+  isAdmin,
+  isCoach,
+  isCoordinator,
+  isStaff,
+  isStudent,
+  studentId,
+} = useAuth();
 
 const START_HOUR = 6;
 const END_HOUR = 22;
@@ -137,7 +144,7 @@ function handleBookingClick(booking: Booking) {
     openEdit(booking);
     return;
   }
-  if (isCoach.value) {
+  if (isCoach.value || isCoordinator.value) {
     selectedCoachBooking.value = booking;
     coachModalVisible.value = true;
     return;
@@ -273,38 +280,7 @@ onMounted(() => {
 
 <template>
   <section>
-    <div class="page-header">
-      <div>
-        <h1 class="page-title">
-          {{
-            isStaff
-              ? 'Grade das Quadras'
-              : isStudent
-                ? 'Horários & Check-in'
-                : 'Grade de Horários'
-          }}
-        </h1>
-        <p class="page-subtitle">
-          <template v-if="isAdmin">
-            Aulas de hora em hora na Quadra 1 e Quadra 2 (até
-            {{ MAX_STUDENTS_PER_CLASS }} alunos por aula). Clique em um horário
-            livre para criar ou em uma aula para gerenciar alunos e cancelamentos.
-          </template>
-          <template v-else-if="isCoach">
-            Clique em uma aula na Quadra 1 ou Quadra 2 para inserir alunos,
-            acompanhar a fila de espera e consultar o histórico de saídas.
-          </template>
-          <template v-else-if="isStudent">
-            Clique em uma aula disponível na Quadra 1 ou Quadra 2 para reservar
-            uma das {{ MAX_STUDENTS_PER_CLASS }} vagas (check-in encerra ao
-            atingir 16 alunos).
-          </template>
-          <template v-else>
-            Confira os horários das aulas, níveis e vagas disponíveis na Quadra 1
-            e Quadra 2. Entre ou crie sua conta de aluno para fazer check-in.
-          </template>
-        </p>
-      </div>
+    <div class="page-header" style="justify-content: flex-end">
       <div style="display: flex; gap: 0.5rem">
         <Button
           id="btn-refresh-schedule"

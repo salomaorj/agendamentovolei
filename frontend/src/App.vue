@@ -13,20 +13,27 @@ import { useAuth } from './composables/useAuth';
 const route = useRoute();
 const router = useRouter();
 const { openCreate } = useBookingModal();
-const { state: authState, isAuthenticated, isAdmin, isCoach, logout } =
-  useAuth();
+const {
+  state: authState,
+  isAuthenticated,
+  isAdmin,
+  isCoach,
+  isCoordinator,
+  logout,
+} = useAuth();
 
 const passwordModalVisible = ref(false);
 
 const adminNavItems = [
-  { to: '/', label: 'Grade das Quadras', icon: 'pi pi-calendar' },
+  { to: '/', label: 'Grade', icon: 'pi pi-calendar' },
   { to: '/agendamentos', label: 'Aulas', icon: 'pi pi-list' },
-  { to: '/alunos', label: 'Alunos & Professores', icon: 'pi pi-users' },
-  { to: '/quadras', label: 'Quadras (2)', icon: 'pi pi-map-marker' },
+  { to: '/alunos', label: 'Alunos & Prof.', icon: 'pi pi-users' },
+  { to: '/coordenadores', label: 'Coordenadores', icon: 'pi pi-shield' },
+  { to: '/quadras', label: 'Quadras', icon: 'pi pi-map-marker' },
 ];
 
 const coachNavItems = [
-  { to: '/', label: 'Grade das Quadras', icon: 'pi pi-calendar' },
+  { to: '/', label: 'Grade', icon: 'pi pi-calendar' },
   { to: '/agendamentos', label: 'Aulas & Histórico', icon: 'pi pi-history' },
   { to: '/alunos', label: 'Alunos & Professores', icon: 'pi pi-users' },
 ];
@@ -43,19 +50,21 @@ const publicNavItems = [
 const navItems = computed(() => {
   if (!isAuthenticated.value) return publicNavItems;
   if (isAdmin.value) return adminNavItems;
-  if (isCoach.value) return coachNavItems;
+  if (isCoach.value || isCoordinator.value) return coachNavItems;
   return studentNavItems;
 });
 
 const roleLabel = computed(() => {
   if (isAdmin.value) return 'Admin';
   if (isCoach.value) return 'Professor';
+  if (isCoordinator.value) return 'Coordenador';
   return 'Aluno';
 });
 
-const roleSeverity = computed<'warn' | 'success' | 'info'>(() => {
+const roleSeverity = computed<'warn' | 'success' | 'info' | 'contrast'>(() => {
   if (isAdmin.value) return 'warn';
   if (isCoach.value) return 'success';
+  if (isCoordinator.value) return 'contrast';
   return 'info';
 });
 

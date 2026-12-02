@@ -2,7 +2,7 @@ export type CourtStatus = 'available' | 'maintenance';
 
 export const MAX_STUDENTS_PER_CLASS = 16;
 
-export type UserRole = 'admin' | 'coach' | 'student';
+export type UserRole = 'admin' | 'coach' | 'coordinator' | 'student';
 
 export interface CoachAccount {
   id: string;
@@ -11,6 +11,8 @@ export interface CoachAccount {
   role: UserRole;
   active: boolean;
 }
+
+export type CoordinatorAccount = CoachAccount;
 
 export interface AuthUser {
   id: string;
