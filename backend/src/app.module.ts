@@ -18,6 +18,8 @@ import { SeedModule } from './seed/seed.module.js';
         uri:
           configService.get<string>('MONGODB_URI') ??
           'mongodb://localhost:27017/agendamentovolei',
+        dbName:
+          configService.get<string>('MONGODB_DB_NAME') || 'agendamentovolei',
       }),
     }),
     CourtsModule,

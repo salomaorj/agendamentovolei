@@ -34,21 +34,21 @@ Em produção (Coolify), o container `frontend` (Nginx) serve o app Vue e faz pr
 
 ---
 
-## Deploy no Coolify
+## Deploy no Coolify (com MongoDB externo já criado no Coolify)
 
 1. No painel do **Coolify**, clique em **+ New Resource** → **Public / Private Repository (GitHub)** e selecione este repositório (`morpheux/agendamentovolei`).
-2. Em **Build Pack**, selecione **Docker Compose** (o Coolify detectará automaticamente o arquivo `docker-compose.yml` na raiz).
-3. Na aba **Environment Variables**, adicione as variáveis (ou copie do arquivo `.env.example`):
+2. Em **Build Pack**, selecione **Docker Compose** (o Coolify detectará automaticamente o [`docker-compose.yml`](docker-compose.yml) na raiz com os serviços `backend` e `frontend`).
+3. Em **General → Network**, ative a opção **Connect To Predefined Network** (`coolify`) para que o serviço `backend` consiga resolver o hostname interno do seu MongoDB no Coolify.
+4. Na aba **Environment Variables**, adicione (sem commitar credenciais no repositório):
    ```env
-   MONGO_INITDB_ROOT_USERNAME=voleiadmin
-   MONGO_INITDB_ROOT_PASSWORD=sua-senha-forte-aqui
-   MONGO_DB_NAME=agendamentovolei
+   MONGODB_URI=mongodb://root:SUA_SENHA@HOST_DO_MONGO_NO_COOLIFY:27017/?directConnection=true
+   MONGODB_DB_NAME=agendamentovolei
    CORS_ORIGIN=https://seu-dominio.com.br
    ```
-4. Na configuração do serviço **`frontend`**, informe o seu domínio (ex.: `https://volei.suaempresa.com.br:80`) para que o Traefik do Coolify gere o certificado SSL automaticamente.
-   - Os serviços `backend` e `mongodb` **não** precisam de domínio público — comunicam-se apenas pela rede interna do Compose.
-5. Clique em **Deploy**. Todos os serviços possuem `healthcheck` configurado (`mongodb` → `backend` → `frontend`) e volume persistente `mongodb_data`.
-6. Após o deploy:
+   > Mesmo que a connection string do Coolify não traga o nome do banco na URL (`/?directConnection=true`), o backend usa automaticamente `MONGODB_DB_NAME` (`agendamentovolei`).
+5. Na configuração do serviço **`frontend`**, informe o seu domínio (ex.: `https://volei.suaempresa.com.br:80`) para que o Traefik do Coolify gere o SSL automaticamente.
+   - O serviço `backend` **não** precisa de domínio público — o Nginx do `frontend` faz proxy reverso interno de `/api/*` para `http://backend:3000/api/*`.
+6. Clique em **Deploy**. Após o deploy:
    - Sistema Web: `https://seu-dominio.com.br`
    - Healthcheck da API: `https://seu-dominio.com.br/api/health`
    - Swagger UI: `https://seu-dominio.com.br/api/docs`
