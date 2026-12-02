@@ -328,8 +328,14 @@ onMounted(async () => {
 
         <Column header="Data, Horário &amp; Nível" sortable sortField="date">
           <template #body="{ data }">
-            <div class="tabular-nums" style="font-weight: 700">
-              {{ formatDateShortPtBR(data.date) }}
+            <div style="display: flex; align-items: center; gap: 0.4rem">
+              <span class="tabular-nums" style="font-weight: 700">
+                {{ formatDateShortPtBR(data.date) }}
+              </span>
+              <span v-if="data.recurrenceGroupId" class="recurrence-pill">
+                <i class="pi pi-replay" style="font-size: 0.65rem" />
+                Recorrente
+              </span>
             </div>
             <div
               style="

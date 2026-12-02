@@ -1231,6 +1231,61 @@ h4 {
   color: var(--sun-600);
 }
 
+/* Weekly Recurrence Picker & Pill */
+.recurrence-box {
+  padding: 0.85rem 0.95rem;
+  border-radius: var(--radius-md);
+  background: var(--sand-50);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.weekday-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.weekday-btn {
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--ink-700);
+  font-family: var(--font-sans);
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 0.35rem 0.68rem;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.weekday-btn:hover {
+  border-color: var(--sun-500);
+  color: var(--sun-600);
+}
+
+.weekday-btn.active {
+  background: var(--sun-500);
+  border-color: var(--sun-500);
+  color: #ffffff;
+  box-shadow: 0 2px 8px rgba(217, 98, 43, 0.25);
+}
+
+.recurrence-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--ocean-600);
+  background: var(--ocean-100);
+  padding: 0.08rem 0.45rem;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
 /* Responsive */
 @media (max-width: 1260px) {
   .app-header-inner {

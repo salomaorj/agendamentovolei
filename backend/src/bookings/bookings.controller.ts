@@ -19,10 +19,12 @@ import {
 } from '@nestjs/swagger';
 import {
   IsEnum,
+  IsIn,
   IsMongoId,
   IsNotEmpty,
   IsOptional,
   IsString,
+  Matches,
   MaxLength,
 } from 'class-validator';
 import {
@@ -66,6 +68,20 @@ class AddStudentToBookingDto {
   studentId: string;
 }
 
+class UpdateRecurrenceEndDto {
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, {
+    message: 'A data de término deve estar no formato YYYY-MM-DD.',
+  })
+  @IsNotEmpty({ message: 'Informe a data de término da recorrência.' })
+  repeatEndDate: string;
+}
+
+class DeleteScopeQueryDto {
+  @IsOptional()
+  @IsIn(['single', 'future'])
+  scope?: 'single' | 'future';
+}
+
 @ApiTags('Aulas')
 @Controller('bookings')
 export class BookingsController {
@@ -77,7 +93,7 @@ export class BookingsController {
   @ApiBearerAuth()
   @ApiOperation({
     summary:
-      '[Admin] Cria uma nova aula de 1 hora em Quadra 1 ou Quadra 2 (até 16 alunos)',
+      '[Admin] Cria uma nova aula de 1 hora (ou série recorrente semanal) em Quadra 1 ou Quadra 2 (até 16 alunos)',
   })
   create(@Body() createBookingDto: CreateBookingDto) {
     return this.bookingsService.create(createBookingDto);
@@ -94,6 +110,18 @@ export class BookingsController {
     @CurrentUser() user: AuthJwtPayload,
   ) {
     return this.bookingsService.findAll(query, this.resolveVisibility(user));
+  }
+
+  @Get('history')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.ADMIN, UserRole.COACH, UserRole.COORDINATOR)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary:
+      '[Admin/Professor/Coordenador] Histórico completo de aulas e alunos que jogaram',
+  })
+  getClassHistory(@Query() query: QueryBookingDto) {
+    return this.bookingsService.getClassHistory(query);
   }
 
   @Get('mine')
@@ -234,6 +262,21 @@ export class BookingsController {
     return this.bookingsService.update(id, updateBookingDto);
   }
 
+  @Patch(':id/recurrence-end')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.ADMIN)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary:
+      '[Admin] Define ou altera a data de término de uma série de aulas recorrentes',
+  })
+  updateRecurrenceEnd(
+    @Param('id') id: string,
+    @Body() body: UpdateRecurrenceEndDto,
+  ) {
+    return this.bookingsService.updateRecurrenceEndDate(id, body.repeatEndDate);
+  }
+
   @Patch(':id/status')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(UserRole.ADMIN)
@@ -303,10 +346,10 @@ export class BookingsController {
   @ApiBearerAuth()
   @ApiOperation({
     summary:
-      '[Admin] Apaga permanentemente uma aula e notifica alunos inscritos por e-mail',
+      '[Admin] Apaga uma aula (ou esta e futuras aulas da mesma série recorrente com ?scope=future)',
   })
-  remove(@Param('id') id: string) {
-    return this.bookingsService.remove(id);
+  remove(@Param('id') id: string, @Query() query: DeleteScopeQueryDto) {
+    return this.bookingsService.remove(id, query.scope ?? 'single');
   }
 
   private resolveVisibility(user?: AuthJwtPayload): BookingVisibility {

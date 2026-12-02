@@ -21,14 +21,17 @@ import {
   CANCELLATION_REASON_PRESETS,
   CLASS_LEVELS,
   MAX_STUDENTS_PER_CLASS,
+  WEEKDAY_OPTIONS,
   type BookingStatus,
   type ClassLevel,
   type Court,
   type Student,
 } from '../types';
 import {
+  addDaysISO,
   addOneHour,
   formatDateISO,
+  formatDateShortPtBR,
   formatDateTimePtBR,
   generateHourlySlots,
   getClassLevelStyle,
@@ -45,6 +48,7 @@ const courts = ref<Court[]>([]);
 const students = ref<Student[]>([]);
 const loadingOptions = ref(false);
 const saving = ref(false);
+const updatingRecurrenceEnd = ref(false);
 const errorMessage = ref('');
 
 // Quick-register student inline inside the class modal
@@ -72,6 +76,8 @@ const form = reactive<{
   status: BookingStatus;
   cancellationReason: string;
   notes: string;
+  repeatDaysOfWeek: number[];
+  repeatEndDateObj: Date | null;
 }>({
   courtId: '',
   studentIds: [],
@@ -82,9 +88,16 @@ const form = reactive<{
   status: 'confirmed',
   cancellationReason: '',
   notes: '',
+  repeatDaysOfWeek: [],
+  repeatEndDateObj: null,
 });
 
+const editRecurrenceEndObj = ref<Date | null>(null);
+
 const isEditing = computed(() => Boolean(state.editingBooking));
+const isEditingRecurring = computed(() =>
+  Boolean(state.editingBooking?.recurrenceGroupId),
+);
 
 const selectedCourt = computed(() =>
   courts.value.find((c) => c._id === form.courtId),
@@ -131,6 +144,54 @@ const waitlistEntries = computed(() => state.editingBooking?.waitlist ?? []);
 const withdrawalHistory = computed(
   () => state.editingBooking?.withdrawalHistory ?? [],
 );
+
+function formatWeekdaysLabel(days: number[]): string {
+  const sorted = [...days].sort((a, b) => a - b);
+  return sorted
+    .map((d) => WEEKDAY_OPTIONS.find((opt) => opt.value === d)?.short ?? '')
+    .filter(Boolean)
+    .join(', ');
+}
+
+const editingRecurrenceDaysLabel = computed(() =>
+  formatWeekdaysLabel(state.editingBooking?.recurrenceDaysOfWeek ?? []),
+);
+
+const recurrencePreview = computed(() => {
+  if (form.repeatDaysOfWeek.length === 0) return '';
+  const startISO = formatDateISO(form.dateObj);
+  const endISO = form.repeatEndDateObj
+    ? formatDateISO(form.repeatEndDateObj)
+    : addDaysISO(startISO, 364);
+  if (endISO < startISO) {
+    return 'A data de término deve ser igual ou posterior à data inicial.';
+  }
+
+  const daySet = new Set(form.repeatDaysOfWeek);
+  const [sy, sm, sd] = startISO.split('-').map(Number);
+  const [ey, em, ed] = endISO.split('-').map(Number);
+  const cursor = new Date(Date.UTC(sy, sm - 1, sd));
+  const endMs = Date.UTC(ey, em - 1, ed);
+  let count = 0;
+  while (cursor.getTime() <= endMs && count < 1000) {
+    if (daySet.has(cursor.getUTCDay())) count += 1;
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
+  }
+
+  const daysText = formatWeekdaysLabel(form.repeatDaysOfWeek);
+  const rangeText = `${formatDateShortPtBR(startISO)} até ${formatDateShortPtBR(endISO)}`;
+  return `Repete em ${daysText} (${rangeText}) — ${count} ${count === 1 ? 'aula será criada' : 'aulas serão criadas'} automaticamente.`;
+});
+
+function toggleRepeatDay(day: number) {
+  if (form.repeatDaysOfWeek.includes(day)) {
+    form.repeatDaysOfWeek = form.repeatDaysOfWeek.filter((d) => d !== day);
+  } else {
+    form.repeatDaysOfWeek = [...form.repeatDaysOfWeek, day].sort(
+      (a, b) => a - b,
+    );
+  }
+}
 
 async function handleRemoveFromWaitlist(studentId: string) {
   if (!state.editingBooking) return;
@@ -195,6 +256,11 @@ watch(
       form.status = b.status;
       form.cancellationReason = b.cancellationReason ?? '';
       form.notes = b.notes ?? '';
+      form.repeatDaysOfWeek = [];
+      form.repeatEndDateObj = null;
+      editRecurrenceEndObj.value = b.recurrenceEndDate
+        ? parseDateISO(b.recurrenceEndDate)
+        : null;
     } else {
       const firstAvailableCourt =
         courts.value.find((c) => c.status === 'available') ?? courts.value[0];
@@ -210,6 +276,9 @@ watch(
       form.status = 'confirmed';
       form.cancellationReason = '';
       form.notes = '';
+      form.repeatDaysOfWeek = [];
+      form.repeatEndDateObj = null;
+      editRecurrenceEndObj.value = null;
     }
   },
 );
@@ -262,6 +331,37 @@ async function handleQuickAddStudent() {
   }
 }
 
+async function handleUpdateRecurrenceEnd() {
+  if (!state.editingBooking || !editRecurrenceEndObj.value) return;
+  errorMessage.value = '';
+  updatingRecurrenceEnd.value = true;
+  try {
+    const repeatEndDate = formatDateISO(editRecurrenceEndObj.value);
+    const res = await bookingsApi.updateRecurrenceEnd(
+      state.editingBooking._id,
+      repeatEndDate,
+    );
+    state.editingBooking = {
+      ...state.editingBooking,
+      recurrenceEndDate: res.recurrenceEndDate,
+    };
+    const parts: string[] = [];
+    if (res.removedCount > 0) parts.push(`${res.removedCount} removida(s)`);
+    if (res.addedCount > 0) parts.push(`${res.addedCount} criada(s)`);
+    toast.add({
+      severity: 'success',
+      summary: 'Término da recorrência atualizado',
+      detail: `Série definida até ${formatDateShortPtBR(res.recurrenceEndDate)}${parts.length ? ` (${parts.join(', ')})` : ''}.`,
+      life: 4000,
+    });
+    notifyChanged();
+  } catch (err) {
+    errorMessage.value = extractErrorMessage(err);
+  } finally {
+    updatingRecurrenceEnd.value = false;
+  }
+}
+
 async function handleSubmit() {
   errorMessage.value = '';
 
@@ -274,12 +374,28 @@ async function handleSubmit() {
     return;
   }
 
+  const startDateISO = formatDateISO(form.dateObj);
+  const repeatEndDateISO = form.repeatEndDateObj
+    ? formatDateISO(form.repeatEndDateObj)
+    : undefined;
+
+  if (
+    !isEditing.value &&
+    form.repeatDaysOfWeek.length > 0 &&
+    repeatEndDateISO &&
+    repeatEndDateISO < startDateISO
+  ) {
+    errorMessage.value =
+      'A data de término da repetição deve ser igual ou posterior à data inicial.';
+    return;
+  }
+
   saving.value = true;
   const payload = {
     courtId: form.courtId,
     studentIds: form.studentIds,
     classLevel: form.classLevel,
-    date: formatDateISO(form.dateObj),
+    date: startDateISO,
     startTime: form.startTime,
     endTime: computedEndTime.value,
     coachName: form.coachName.trim(),
@@ -287,6 +403,12 @@ async function handleSubmit() {
     cancellationReason:
       form.status === 'cancelled' ? form.cancellationReason.trim() : '',
     notes: form.notes.trim(),
+    ...(!isEditing.value && form.repeatDaysOfWeek.length > 0
+      ? {
+          repeatDaysOfWeek: form.repeatDaysOfWeek,
+          ...(repeatEndDateISO ? { repeatEndDate: repeatEndDateISO } : {}),
+        }
+      : {}),
   };
 
   try {
@@ -303,13 +425,26 @@ async function handleSubmit() {
         life: 3200,
       });
     } else {
-      await bookingsApi.create(payload);
-      toast.add({
-        severity: 'success',
-        summary: 'Aula criada',
-        detail: `Aula de ${payload.startTime}–${payload.endTime} criada com ${payload.studentIds.length}/${MAX_STUDENTS_PER_CLASS} alunos.`,
-        life: 3200,
-      });
+      const created = await bookingsApi.create(payload);
+      if (created.createdCount && created.createdCount > 1) {
+        const skippedNote =
+          created.skippedCount && created.skippedCount > 0
+            ? ` (${created.skippedCount} data(s) pulada(s) por já estarem ocupadas)`
+            : '';
+        toast.add({
+          severity: 'success',
+          summary: `${created.createdCount} aulas recorrentes criadas`,
+          detail: `Horário ${payload.startTime}–${payload.endTime} cadastrado automaticamente até ${formatDateShortPtBR(created.recurrenceEndDate || startDateISO)}${skippedNote}.`,
+          life: 4800,
+        });
+      } else {
+        toast.add({
+          severity: 'success',
+          summary: 'Aula criada',
+          detail: `Aula de ${payload.startTime}–${payload.endTime} criada com ${payload.studentIds.length}/${MAX_STUDENTS_PER_CLASS} alunos.`,
+          life: 3200,
+        });
+      }
     }
     notifyChanged();
     close();
@@ -320,13 +455,17 @@ async function handleSubmit() {
   }
 }
 
-function handleDelete() {
+function handleDelete(scope: 'single' | 'future' = 'single') {
   if (!state.editingBooking) return;
   const target = state.editingBooking;
 
+  const isFutureScope = scope === 'future' && Boolean(target.recurrenceGroupId);
+
   confirm.require({
-    message: `Deseja apagar permanentemente a aula das ${target.startTime}–${target.endTime} na ${target.court?.name ?? 'quadra'}?`,
-    header: 'Apagar Aula',
+    message: isFutureScope
+      ? `Deseja apagar a aula de ${formatDateShortPtBR(target.date)} e TODAS as aulas futuras desta série recorrente? Aulas anteriores serão mantidas no histórico.`
+      : `Deseja apagar permanentemente a aula das ${target.startTime}–${target.endTime} na ${target.court?.name ?? 'quadra'}?`,
+    header: isFutureScope ? 'Encerrar Série Recorrente' : 'Apagar Aula',
     icon: 'pi pi-trash',
     rejectProps: {
       label: 'Voltar',
@@ -334,17 +473,19 @@ function handleDelete() {
       outlined: true,
     },
     acceptProps: {
-      label: 'Apagar',
+      label: isFutureScope ? 'Apagar Esta e Futuras' : 'Apagar',
       severity: 'danger',
     },
     accept: async () => {
       try {
-        await bookingsApi.remove(target._id);
+        const res = await bookingsApi.remove(target._id, scope);
         toast.add({
           severity: 'info',
-          summary: 'Aula apagada',
-          detail: 'O horário foi liberado na grade da quadra.',
-          life: 3000,
+          summary: isFutureScope ? 'Série encerrada' : 'Aula apagada',
+          detail: isFutureScope
+            ? `${res.deletedCount ?? 1} aula(s) removida(s) a partir de ${formatDateShortPtBR(target.date)}.`
+            : 'O horário foi liberado na grade da quadra.',
+          life: 3500,
         });
         notifyChanged();
         close();
@@ -477,6 +618,161 @@ function handleDelete() {
               </span>
             </template>
           </Select>
+        </div>
+      </div>
+
+      <!-- Weekly Recurrence Controls (Create Mode) -->
+      <div v-if="!isEditing" class="recurrence-box">
+        <div
+          style="
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.5rem;
+            flex-wrap: wrap;
+          "
+        >
+          <span
+            style="
+              font-size: 0.82rem;
+              font-weight: 700;
+              color: var(--ink-900);
+              display: inline-flex;
+              align-items: center;
+              gap: 0.35rem;
+            "
+          >
+            <i class="pi pi-replay" style="color: var(--sun-500)" />
+            Repetir esta aula nos dias da semana (opcional)
+          </span>
+          <Button
+            v-if="form.repeatDaysOfWeek.length > 0"
+            type="button"
+            label="Limpar repetição"
+            severity="secondary"
+            text
+            size="small"
+            @click="
+              form.repeatDaysOfWeek = [];
+              form.repeatEndDateObj = null;
+            "
+          />
+        </div>
+
+        <div class="weekday-picker" role="group" aria-label="Dias da semana">
+          <button
+            v-for="day in WEEKDAY_OPTIONS"
+            :key="day.value"
+            type="button"
+            class="weekday-btn"
+            :class="{ active: form.repeatDaysOfWeek.includes(day.value) }"
+            :aria-pressed="form.repeatDaysOfWeek.includes(day.value)"
+            @click="toggleRepeatDay(day.value)"
+          >
+            {{ day.short }}
+          </button>
+        </div>
+
+        <template v-if="form.repeatDaysOfWeek.length > 0">
+          <div class="form-field" style="margin-top: 0.15rem">
+            <label for="booking-repeat-end">
+              Data de término da aula recorrente (opcional)
+            </label>
+            <DatePicker
+              id="booking-repeat-end"
+              v-model="form.repeatEndDateObj"
+              :minDate="form.dateObj"
+              dateFormat="dd/mm/yy"
+              placeholder="Sem data de término (repete por 12 meses)"
+              showIcon
+              iconDisplay="input"
+              showButtonBar
+              fluid
+            />
+          </div>
+          <div
+            style="
+              font-size: 0.78rem;
+              color: var(--ocean-600);
+              font-weight: 600;
+            "
+          >
+            <i class="pi pi-info-circle" style="margin-right: 0.3rem" />
+            {{ recurrencePreview }}
+          </div>
+        </template>
+      </div>
+
+      <!-- Recurring Series Info & End-Date Editor (Edit Mode) -->
+      <div v-else-if="isEditingRecurring" class="recurrence-box">
+        <div
+          style="
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.5rem;
+            flex-wrap: wrap;
+          "
+        >
+          <span
+            style="
+              font-size: 0.82rem;
+              font-weight: 700;
+              color: var(--ink-900);
+              display: inline-flex;
+              align-items: center;
+              gap: 0.35rem;
+            "
+          >
+            <i class="pi pi-replay" style="color: var(--ocean-500)" />
+            Aula Recorrente
+            <span v-if="editingRecurrenceDaysLabel" class="recurrence-pill">
+              {{ editingRecurrenceDaysLabel }}
+            </span>
+          </span>
+          <span
+            v-if="state.editingBooking?.recurrenceEndDate"
+            class="tabular-nums"
+            style="font-size: 0.76rem; color: var(--ink-500); font-weight: 600"
+          >
+            Término atual:
+            {{ formatDateShortPtBR(state.editingBooking.recurrenceEndDate) }}
+          </span>
+        </div>
+
+        <div
+          style="
+            display: flex;
+            gap: 0.5rem;
+            align-items: flex-end;
+            flex-wrap: wrap;
+          "
+        >
+          <div class="form-field" style="flex: 1; min-width: 190px">
+            <label for="booking-edit-repeat-end">
+              Alterar data de término da série
+            </label>
+            <DatePicker
+              id="booking-edit-repeat-end"
+              v-model="editRecurrenceEndObj"
+              dateFormat="dd/mm/yy"
+              placeholder="Selecione a data final"
+              showIcon
+              iconDisplay="input"
+              fluid
+            />
+          </div>
+          <Button
+            type="button"
+            label="Salvar término"
+            icon="pi pi-calendar-times"
+            severity="secondary"
+            outlined
+            size="small"
+            :disabled="!editRecurrenceEndObj"
+            :loading="updatingRecurrenceEnd"
+            @click="handleUpdateRecurrenceEnd"
+          />
         </div>
       </div>
 
@@ -805,7 +1101,7 @@ function handleDelete() {
           flex-wrap: wrap;
         "
       >
-        <div style="display: flex; gap: 0.25rem">
+        <div style="display: flex; gap: 0.25rem; flex-wrap: wrap">
           <Button
             v-if="isEditing"
             type="button"
@@ -813,7 +1109,16 @@ function handleDelete() {
             icon="pi pi-trash"
             severity="danger"
             text
-            @click="handleDelete"
+            @click="handleDelete('single')"
+          />
+          <Button
+            v-if="isEditingRecurring"
+            type="button"
+            label="Apagar Série Futura"
+            icon="pi pi-calendar-minus"
+            severity="danger"
+            text
+            @click="handleDelete('future')"
           />
           <Button
             v-if="isEditing && form.status !== 'cancelled'"
@@ -842,7 +1147,9 @@ function handleDelete() {
                 ? form.status === 'cancelled'
                   ? 'Confirmar Cancelamento'
                   : 'Salvar Alterações'
-                : 'Criar Aula'
+                : form.repeatDaysOfWeek.length > 0
+                  ? 'Criar Aulas Recorrentes'
+                  : 'Criar Aula'
             "
             :severity="form.status === 'cancelled' ? 'warn' : undefined"
             icon="pi pi-check"

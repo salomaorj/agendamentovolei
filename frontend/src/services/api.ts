@@ -4,12 +4,15 @@ import type {
   AuthUser,
   Booking,
   BookingStatus,
+  ClassHistoryResponse,
   CoachAccount,
   Court,
   CreateBookingPayload,
+  CreateBookingResponse,
   CreateStudentPayload,
   DailyScheduleResponse,
   LoginPayload,
+  RecurrenceEndUpdateResponse,
   RegisterPayload,
   StatsResponse,
   Student,
@@ -182,6 +185,22 @@ export const bookingsApi = {
     const { data } = await api.get<Booking[]>('/bookings/mine');
     return data;
   },
+  async getHistory(params?: {
+    date?: string;
+    startDate?: string;
+    endDate?: string;
+    courtId?: string;
+    studentId?: string;
+    classLevel?: string;
+    status?: BookingStatus;
+    includeFuture?: 'true' | 'false';
+    search?: string;
+  }): Promise<ClassHistoryResponse> {
+    const { data } = await api.get<ClassHistoryResponse>('/bookings/history', {
+      params,
+    });
+    return data;
+  },
   async getDailySchedule(date: string): Promise<DailyScheduleResponse> {
     const { data } = await api.get<DailyScheduleResponse>('/bookings/schedule', {
       params: { date },
@@ -194,8 +213,8 @@ export const bookingsApi = {
     });
     return data;
   },
-  async create(payload: CreateBookingPayload): Promise<Booking> {
-    const { data } = await api.post<Booking>('/bookings', payload);
+  async create(payload: CreateBookingPayload): Promise<CreateBookingResponse> {
+    const { data } = await api.post<CreateBookingResponse>('/bookings', payload);
     return data;
   },
   async update(
@@ -203,6 +222,16 @@ export const bookingsApi = {
     payload: Partial<CreateBookingPayload>,
   ): Promise<Booking> {
     const { data } = await api.patch<Booking>(`/bookings/${id}`, payload);
+    return data;
+  },
+  async updateRecurrenceEnd(
+    id: string,
+    repeatEndDate: string,
+  ): Promise<RecurrenceEndUpdateResponse> {
+    const { data } = await api.patch<RecurrenceEndUpdateResponse>(
+      `/bookings/${id}/recurrence-end`,
+      { repeatEndDate },
+    );
     return data;
   },
   async updateStatus(
@@ -264,7 +293,17 @@ export const bookingsApi = {
     );
     return data;
   },
-  async remove(id: string): Promise<void> {
-    await api.delete(`/bookings/${id}`);
+  async remove(
+    id: string,
+    scope: 'single' | 'future' = 'single',
+  ): Promise<{ deleted: boolean; id: string; deletedCount?: number }> {
+    const { data } = await api.delete<{
+      deleted: boolean;
+      id: string;
+      deletedCount?: number;
+    }>(`/bookings/${id}`, {
+      params: scope === 'future' ? { scope: 'future' } : undefined,
+    });
+    return data;
   },
 };

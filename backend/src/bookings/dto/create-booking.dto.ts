@@ -3,12 +3,15 @@ import {
   ArrayMaxSize,
   IsArray,
   IsEnum,
+  IsInt,
   IsMongoId,
   IsNotEmpty,
   IsOptional,
   IsString,
   Matches,
+  Max,
   MaxLength,
+  Min,
 } from 'class-validator';
 import {
   BookingStatus,
@@ -98,4 +101,29 @@ export class CreateBookingDto {
   @IsString()
   @MaxLength(300)
   notes?: string;
+
+  @ApiPropertyOptional({
+    example: [2, 4, 5],
+    description:
+      'Dias da semana em que a aula se repete (0=Dom, 1=Seg, 2=Ter, 3=Qua, 4=Qui, 5=Sex, 6=Sáb)',
+    type: [Number],
+  })
+  @IsOptional()
+  @IsArray({ message: 'Os dias de repetição devem ser uma lista.' })
+  @ArrayMaxSize(7)
+  @IsInt({ each: true, message: 'Cada dia da semana deve ser um número de 0 a 6.' })
+  @Min(0, { each: true })
+  @Max(6, { each: true })
+  repeatDaysOfWeek?: number[];
+
+  @ApiPropertyOptional({
+    example: '2027-12-01',
+    description:
+      'Data de término opcional da recorrência (YYYY-MM-DD). Se omitida, repete pelos próximos 12 meses.',
+  })
+  @IsOptional()
+  @Matches(DATE_REGEX, {
+    message: 'A data de término deve estar no formato YYYY-MM-DD.',
+  })
+  repeatEndDate?: string;
 }

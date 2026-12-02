@@ -71,6 +71,9 @@ describe('BookingsService', () => {
     findOneAndUpdate: vi.fn(),
     findByIdAndUpdate: vi.fn(),
     updateOne: vi.fn(),
+    updateMany: vi.fn(),
+    insertMany: vi.fn(),
+    deleteMany: vi.fn(),
   };
 
   const mockMailService = {
@@ -602,5 +605,152 @@ describe('BookingsService', () => {
         'coach',
       ),
     ).rejects.toThrow(BadRequestException);
+  });
+
+  it('deve criar aulas recorrentes nos dias da semana escolhidos até a data de término pulando conflitos', async () => {
+    mockCourtModel.findById.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue(mockCourt),
+    });
+
+    // 2026-12-01 (Ter) até 2026-12-11 (Sex) com Ter(2), Qui(4), Sex(5) => 6 datas:
+    // 12-01, 12-03, 12-04, 12-08, 12-10, 12-11. Simulamos 12-03 já ocupada.
+    mockBookingModel.find.mockReturnValueOnce({
+      select: vi.fn().mockReturnValue({
+        exec: vi.fn().mockResolvedValue([{ date: '2026-12-03' }]),
+      }),
+    });
+
+    const firstId = new Types.ObjectId();
+    mockBookingModel.insertMany.mockImplementationOnce(
+      async (docs: Array<Record<string, unknown>>) =>
+        docs.map((doc, idx) => ({
+          ...doc,
+          _id: idx === 0 ? firstId : new Types.ObjectId(),
+        })),
+    );
+
+    mockBookingModel.findById.mockReturnValueOnce(
+      mockFindByIdWith3Populates({
+        toObject: () => ({
+          _id: firstId,
+          court: mockCourt,
+          students: [],
+          waitlist: [],
+          withdrawalHistory: [],
+          date: '2026-12-01',
+          startTime: '18:00',
+          endTime: '19:00',
+          classLevel: ClassLevel.INTERMEDIARIO,
+          status: BookingStatus.CONFIRMED,
+        }),
+      }),
+    );
+
+    const result = (await service.create({
+      courtId: courtId.toString(),
+      date: '2026-12-01',
+      startTime: '18:00',
+      classLevel: ClassLevel.INTERMEDIARIO,
+      repeatDaysOfWeek: [2, 4, 5],
+      repeatEndDate: '2026-12-11',
+    })) as Record<string, unknown>;
+
+    expect(mockBookingModel.insertMany).toHaveBeenCalledTimes(1);
+    const insertedDocs = mockBookingModel.insertMany.mock.calls[0][0] as Array<{
+      date: string;
+      recurrenceGroupId: string;
+      recurrenceEndDate: string;
+    }>;
+    expect(insertedDocs.map((d) => d.date)).toEqual([
+      '2026-12-01',
+      '2026-12-04',
+      '2026-12-08',
+      '2026-12-10',
+      '2026-12-11',
+    ]);
+    expect(insertedDocs[0].recurrenceGroupId).toBeTruthy();
+    expect(insertedDocs[0].recurrenceEndDate).toBe('2026-12-11');
+    expect(result.createdCount).toBe(5);
+    expect(result.skippedCount).toBe(1);
+    expect(result.skippedDates).toEqual(['2026-12-03']);
+  });
+
+  it('deve consolidar histórico de aulas e frequência dos alunos que jogaram', async () => {
+    const classDocs = [
+      {
+        toObject: () => ({
+          _id: new Types.ObjectId(),
+          court: mockCourt,
+          date: '2026-12-01',
+          startTime: '18:00',
+          endTime: '19:00',
+          classLevel: ClassLevel.INICIANTE,
+          status: BookingStatus.COMPLETED,
+          students: [mockStudent, mockWaitlistFirst],
+          waitlist: [],
+          withdrawalHistory: [],
+        }),
+      },
+      {
+        toObject: () => ({
+          _id: new Types.ObjectId(),
+          court: mockCourt,
+          date: '2026-11-28',
+          startTime: '18:00',
+          endTime: '19:00',
+          classLevel: ClassLevel.INICIANTE,
+          status: BookingStatus.CONFIRMED,
+          students: [mockStudent],
+          waitlist: [],
+          withdrawalHistory: [],
+        }),
+      },
+      {
+        toObject: () => ({
+          _id: new Types.ObjectId(),
+          court: mockCourt,
+          date: '2026-11-26',
+          startTime: '18:00',
+          endTime: '19:00',
+          classLevel: ClassLevel.INICIANTE,
+          status: BookingStatus.CANCELLED,
+          cancellationReason: 'Chuva',
+          students: [mockWaitlistSecond],
+          waitlist: [],
+          withdrawalHistory: [],
+        }),
+      },
+    ];
+
+    mockBookingModel.find.mockReturnValueOnce({
+      populate: vi.fn().mockReturnValue({
+        populate: vi.fn().mockReturnValue({
+          populate: vi.fn().mockReturnValue({
+            sort: vi.fn().mockReturnValue({
+              exec: vi.fn().mockResolvedValue(classDocs),
+            }),
+          }),
+        }),
+      }),
+    });
+
+    const history = await service.getClassHistory({});
+
+    expect(history.summary.totalClasses).toBe(3);
+    expect(history.summary.playedClassesCount).toBe(2);
+    expect(history.summary.cancelledClassesCount).toBe(1);
+    expect(history.summary.totalParticipations).toBe(3);
+    expect(history.summary.uniqueStudentsCount).toBe(2);
+    expect(history.studentAttendance[0]).toMatchObject({
+      studentId: studentId.toString(),
+      name: 'Lucas Andrade',
+      classesCount: 2,
+      lastClassDate: '2026-12-01',
+    });
+    expect(history.studentAttendance[1]).toMatchObject({
+      studentId: waitlistFirstId.toString(),
+      name: 'Camila Ferreira',
+      classesCount: 1,
+    });
   });
 });

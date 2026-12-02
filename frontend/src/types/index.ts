@@ -119,6 +119,9 @@ export interface Booking {
   status: BookingStatus;
   cancellationReason: string;
   notes: string;
+  recurrenceGroupId?: string;
+  recurrenceDaysOfWeek?: number[];
+  recurrenceEndDate?: string;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -134,6 +137,57 @@ export interface CreateBookingPayload {
   status?: BookingStatus;
   cancellationReason?: string;
   notes?: string;
+  repeatDaysOfWeek?: number[];
+  repeatEndDate?: string;
+}
+
+export interface CreateBookingResponse extends Booking {
+  createdCount?: number;
+  skippedCount?: number;
+  skippedDates?: string[];
+}
+
+export interface RecurrenceEndUpdateResponse {
+  updated: boolean;
+  recurrenceGroupId: string;
+  recurrenceEndDate: string;
+  addedCount: number;
+  removedCount: number;
+}
+
+export interface StudentAttendanceClassRef {
+  _id: string;
+  date: string;
+  startTime: string;
+  endTime: string;
+  courtName: string;
+  classLevel: string;
+}
+
+export interface StudentAttendanceSummary {
+  studentId: string;
+  name: string;
+  phone: string;
+  email: string;
+  level: string;
+  classesCount: number;
+  lastClassDate: string;
+  lastClassTime: string;
+  classes: StudentAttendanceClassRef[];
+}
+
+export interface ClassHistorySummary {
+  totalClasses: number;
+  playedClassesCount: number;
+  cancelledClassesCount: number;
+  totalParticipations: number;
+  uniqueStudentsCount: number;
+}
+
+export interface ClassHistoryResponse {
+  classes: Booking[];
+  summary: ClassHistorySummary;
+  studentAttendance: StudentAttendanceSummary[];
 }
 
 export interface CourtDailySchedule {
@@ -188,6 +242,17 @@ export const CLASS_LEVELS: ClassLevel[] = [
 ];
 
 export const STUDENT_LEVELS: StudentLevel[] = CLASS_LEVELS;
+
+export const WEEKDAY_OPTIONS: { value: number; short: string; label: string }[] =
+  [
+    { value: 0, short: 'Dom', label: 'Domingo' },
+    { value: 1, short: 'Seg', label: 'Segunda' },
+    { value: 2, short: 'Ter', label: 'Terça' },
+    { value: 3, short: 'Qua', label: 'Quarta' },
+    { value: 4, short: 'Qui', label: 'Quinta' },
+    { value: 5, short: 'Sex', label: 'Sexta' },
+    { value: 6, short: 'Sáb', label: 'Sábado' },
+  ];
 
 export const CANCELLATION_REASON_PRESETS: string[] = [
   'Chuva / condições climáticas',

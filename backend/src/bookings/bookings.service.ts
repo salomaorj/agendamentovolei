@@ -63,35 +63,168 @@ export class BookingsService {
         ? (dto.cancellationReason?.trim() ?? '')
         : '';
 
-    if (status !== BookingStatus.CANCELLED) {
-      this.validateCourtAvailabilityAndTime(court, dto.startTime, endTime);
-      await this.ensureNoConflicts({
-        courtId: court._id,
-        studentIds: studentObjectIds,
+    const repeatDays = Array.from(new Set(dto.repeatDaysOfWeek ?? [])).sort(
+      (a, b) => a - b,
+    );
+
+    // Non-recurring single class
+    if (repeatDays.length === 0) {
+      if (status !== BookingStatus.CANCELLED) {
+        this.validateCourtAvailabilityAndTime(court, dto.startTime, endTime);
+        await this.ensureNoConflicts({
+          courtId: court._id,
+          studentIds: studentObjectIds,
+          date: dto.date,
+          startTime: dto.startTime,
+          endTime,
+        });
+      }
+
+      const created = new this.bookingModel({
+        court: court._id,
+        students: studentObjectIds,
+        waitlist: [],
+        withdrawalHistory: [],
+        maxStudents: MAX_STUDENTS_PER_CLASS,
+        classLevel: dto.classLevel ?? ClassLevel.INICIANTE,
         date: dto.date,
         startTime: dto.startTime,
         endTime,
+        coachName: dto.coachName?.trim() ?? '',
+        status,
+        cancellationReason,
+        notes: dto.notes?.trim() ?? '',
+        recurrenceGroupId: '',
+        recurrenceDaysOfWeek: [],
+        recurrenceEndDate: '',
       });
+
+      const saved = await created.save();
+      return this.findOne(saved._id.toString(), 'admin');
     }
 
-    const created = new this.bookingModel({
+    // Recurring class across selected weekdays (all months of the year or until repeatEndDate)
+    const recurrenceEndDate =
+      dto.repeatEndDate?.trim() || this.addDaysISO(dto.date, 364);
+
+    if (recurrenceEndDate < dto.date) {
+      throw new BadRequestException(
+        'A data de término da repetição deve ser igual ou posterior à data inicial.',
+      );
+    }
+
+    const spanDays = this.diffDaysISO(dto.date, recurrenceEndDate);
+    if (spanDays > 730) {
+      throw new BadRequestException(
+        'A repetição pode cobrir no máximo 2 anos (730 dias) por vez.',
+      );
+    }
+
+    const candidateDates = this.generateRecurringDates(
+      dto.date,
+      recurrenceEndDate,
+      repeatDays,
+    );
+
+    if (candidateDates.length === 0) {
+      throw new BadRequestException(
+        'Nenhuma data entre o início e o término corresponde aos dias da semana selecionados.',
+      );
+    }
+
+    if (status !== BookingStatus.CANCELLED) {
+      this.validateCourtAvailabilityAndTime(court, dto.startTime, endTime);
+    }
+
+    const conflictDateSet = new Set<string>();
+    if (status !== BookingStatus.CANCELLED) {
+      const existingCourtConflicts = await this.bookingModel
+        .find({
+          court: court._id,
+          date: { $in: candidateDates },
+          status: { $ne: BookingStatus.CANCELLED },
+          startTime: { $lt: endTime },
+          endTime: { $gt: dto.startTime },
+        })
+        .select('date')
+        .exec();
+
+      for (const conflict of existingCourtConflicts) {
+        conflictDateSet.add(conflict.date);
+      }
+
+      if (studentObjectIds.length > 0) {
+        const existingStudentConflicts = await this.bookingModel
+          .find({
+            students: { $in: studentObjectIds },
+            date: { $in: candidateDates },
+            status: { $ne: BookingStatus.CANCELLED },
+            startTime: { $lt: endTime },
+            endTime: { $gt: dto.startTime },
+          })
+          .select('date')
+          .exec();
+
+        for (const conflict of existingStudentConflicts) {
+          conflictDateSet.add(conflict.date);
+        }
+      }
+    }
+
+    const datesToCreate: string[] = [];
+    const skippedDates: string[] = [];
+    for (const date of candidateDates) {
+      if (conflictDateSet.has(date)) {
+        skippedDates.push(date);
+      } else {
+        datesToCreate.push(date);
+      }
+    }
+
+    if (datesToCreate.length === 0) {
+      throw new ConflictException(
+        `Todos os horários selecionados (${dto.startTime}–${endTime} na ${court.name}) já estão ocupados no período informado.`,
+      );
+    }
+
+    const recurrenceGroupId = new Types.ObjectId().toString();
+    const classLevel = dto.classLevel ?? ClassLevel.INICIANTE;
+    const coachName = dto.coachName?.trim() ?? '';
+    const notes = dto.notes?.trim() ?? '';
+
+    const docsToInsert = datesToCreate.map((date) => ({
       court: court._id,
       students: studentObjectIds,
       waitlist: [],
       withdrawalHistory: [],
       maxStudents: MAX_STUDENTS_PER_CLASS,
-      classLevel: dto.classLevel ?? ClassLevel.INICIANTE,
-      date: dto.date,
+      classLevel,
+      date,
       startTime: dto.startTime,
       endTime,
-      coachName: dto.coachName?.trim() ?? '',
+      coachName,
       status,
       cancellationReason,
-      notes: dto.notes?.trim() ?? '',
-    });
+      notes,
+      recurrenceGroupId,
+      recurrenceDaysOfWeek: repeatDays,
+      recurrenceEndDate,
+    }));
 
-    const saved = await created.save();
-    return this.findOne(saved._id.toString(), 'admin');
+    const inserted = await this.bookingModel.insertMany(docsToInsert);
+    const firstSerialized = await this.findOne(
+      inserted[0]._id.toString(),
+      'admin',
+    );
+
+    return {
+      ...firstSerialized,
+      createdCount: datesToCreate.length,
+      skippedCount: skippedDates.length,
+      skippedDates,
+      recurrenceGroupId,
+      recurrenceEndDate,
+    };
   }
 
   async findAll(
@@ -746,7 +879,356 @@ export class BookingsService {
     return this.findOne(bookingId, visibility);
   }
 
-  async remove(id: string): Promise<{ deleted: boolean; id: string }> {
+  async getClassHistory(queryDto: QueryBookingDto) {
+    const todayISO = this.getTodayDateString();
+    const filter: Record<string, unknown> = {};
+
+    if (queryDto.date) {
+      filter.date = queryDto.date;
+    } else if (queryDto.startDate || queryDto.endDate) {
+      const dateFilter: Record<string, string> = {};
+      if (queryDto.startDate) dateFilter.$gte = queryDto.startDate;
+      if (queryDto.endDate) dateFilter.$lte = queryDto.endDate;
+      filter.date = dateFilter;
+    } else if (queryDto.includeFuture !== 'true') {
+      filter.$or = [
+        { date: { $lte: todayISO } },
+        { status: BookingStatus.COMPLETED },
+      ];
+    }
+
+    if (queryDto.courtId) {
+      filter.court = new Types.ObjectId(queryDto.courtId);
+    }
+    if (queryDto.studentId) {
+      filter.students = new Types.ObjectId(queryDto.studentId);
+    }
+    if (queryDto.classLevel) {
+      filter.classLevel = queryDto.classLevel;
+    }
+    if (queryDto.status) {
+      filter.status = queryDto.status;
+    }
+
+    const docs = await this.bookingModel
+      .find(filter)
+      .populate('court')
+      .populate(this.getStudentPopulateOption('admin'))
+      .populate(this.getWaitlistPopulateOption('admin'))
+      .sort({ date: -1, startTime: -1 })
+      .exec();
+
+    let serialized = docs.map((doc) =>
+      this.serializeBookingForVisibility(doc, 'admin'),
+    );
+
+    const search = queryDto.search?.trim().toLowerCase();
+    if (search) {
+      serialized = serialized.filter((item) => {
+        const court = item.court as { name?: string } | undefined;
+        const students = Array.isArray(item.students)
+          ? (item.students as Array<{
+              name?: string;
+              phone?: string;
+              email?: string;
+            }>)
+          : [];
+        const coachName =
+          typeof item.coachName === 'string' ? item.coachName : '';
+        const notes = typeof item.notes === 'string' ? item.notes : '';
+        const reason =
+          typeof item.cancellationReason === 'string'
+            ? item.cancellationReason
+            : '';
+
+        return (
+          (court?.name ?? '').toLowerCase().includes(search) ||
+          coachName.toLowerCase().includes(search) ||
+          notes.toLowerCase().includes(search) ||
+          reason.toLowerCase().includes(search) ||
+          students.some(
+            (s) =>
+              (s.name ?? '').toLowerCase().includes(search) ||
+              (s.phone ?? '').toLowerCase().includes(search) ||
+              (s.email ?? '').toLowerCase().includes(search),
+          )
+        );
+      });
+    }
+
+    let playedClassesCount = 0;
+    let cancelledClassesCount = 0;
+    let totalParticipations = 0;
+
+    const attendanceMap = new Map<
+      string,
+      {
+        studentId: string;
+        name: string;
+        phone: string;
+        email: string;
+        level: string;
+        classesCount: number;
+        lastClassDate: string;
+        lastClassTime: string;
+        classes: Array<{
+          _id: string;
+          date: string;
+          startTime: string;
+          endTime: string;
+          courtName: string;
+          classLevel: string;
+        }>;
+      }
+    >();
+
+    for (const item of serialized) {
+      const status = typeof item.status === 'string' ? item.status : '';
+      if (status === BookingStatus.CANCELLED) {
+        cancelledClassesCount += 1;
+        continue;
+      }
+
+      playedClassesCount += 1;
+      const court = item.court as { name?: string } | undefined;
+      const students = Array.isArray(item.students)
+        ? (item.students as Array<{
+            _id?: Types.ObjectId | string;
+            name?: string;
+            phone?: string;
+            email?: string;
+            level?: string;
+          }>)
+        : [];
+
+      totalParticipations += students.length;
+
+      const classDate = typeof item.date === 'string' ? item.date : '';
+      const startTime =
+        typeof item.startTime === 'string' ? item.startTime : '';
+      const endTime = typeof item.endTime === 'string' ? item.endTime : '';
+      const classLevel =
+        typeof item.classLevel === 'string' ? item.classLevel : 'Iniciante';
+      const rawId = item._id;
+      const bookingIdStr =
+        typeof rawId === 'string'
+          ? rawId
+          : rawId instanceof Types.ObjectId
+            ? rawId.toString()
+            : '';
+
+      for (const s of students) {
+        const sid = s._id ? s._id.toString() : '';
+        if (!sid) continue;
+
+        const existing = attendanceMap.get(sid);
+        const classRef = {
+          _id: bookingIdStr,
+          date: classDate,
+          startTime,
+          endTime,
+          courtName: court?.name ?? 'Quadra',
+          classLevel,
+        };
+
+        if (existing) {
+          existing.classesCount += 1;
+          existing.classes.push(classRef);
+          if (
+            classDate > existing.lastClassDate ||
+            (classDate === existing.lastClassDate &&
+              startTime > existing.lastClassTime)
+          ) {
+            existing.lastClassDate = classDate;
+            existing.lastClassTime = startTime;
+          }
+        } else {
+          attendanceMap.set(sid, {
+            studentId: sid,
+            name: s.name ?? 'Aluno',
+            phone: s.phone ?? '',
+            email: s.email ?? '',
+            level: s.level ?? 'Iniciante',
+            classesCount: 1,
+            lastClassDate: classDate,
+            lastClassTime: startTime,
+            classes: [classRef],
+          });
+        }
+      }
+    }
+
+    const studentAttendance = Array.from(attendanceMap.values()).sort(
+      (a, b) =>
+        b.classesCount - a.classesCount ||
+        a.name.localeCompare(b.name, 'pt-BR'),
+    );
+
+    return {
+      classes: serialized,
+      summary: {
+        totalClasses: serialized.length,
+        playedClassesCount,
+        cancelledClassesCount,
+        totalParticipations,
+        uniqueStudentsCount: studentAttendance.length,
+      },
+      studentAttendance,
+    };
+  }
+
+  async updateRecurrenceEndDate(bookingId: string, repeatEndDate: string) {
+    if (!isValidObjectId(bookingId)) {
+      throw new BadRequestException('ID da aula inválido.');
+    }
+
+    const existing = await this.bookingModel
+      .findById(bookingId)
+      .populate('court')
+      .exec();
+    if (!existing) {
+      throw new NotFoundException('Aula não encontrada.');
+    }
+    if (!existing.recurrenceGroupId) {
+      throw new BadRequestException(
+        'Esta aula não faz parte de uma série recorrente.',
+      );
+    }
+
+    const groupId = existing.recurrenceGroupId;
+    const seriesBookings = await this.bookingModel
+      .find({ recurrenceGroupId: groupId })
+      .sort({ date: 1 })
+      .exec();
+
+    if (seriesBookings.length === 0) {
+      throw new NotFoundException('Série recorrente não encontrada.');
+    }
+
+    const firstDate = seriesBookings[0].date;
+    const lastDate = seriesBookings[seriesBookings.length - 1].date;
+
+    if (repeatEndDate < firstDate) {
+      throw new BadRequestException(
+        `A data de término não pode ser anterior ao início da série (${firstDate}).`,
+      );
+    }
+    if (this.diffDaysISO(firstDate, repeatEndDate) > 730) {
+      throw new BadRequestException(
+        'A repetição pode cobrir no máximo 2 anos (730 dias) a partir da data inicial.',
+      );
+    }
+
+    let removedCount = 0;
+    let addedCount = 0;
+
+    // Remove occurrences strictly after the new end date
+    const toRemove = await this.bookingModel
+      .find({ recurrenceGroupId: groupId, date: { $gt: repeatEndDate } })
+      .populate('court')
+      .populate('students')
+      .exec();
+
+    if (toRemove.length > 0) {
+      const idsToDelete = toRemove.map((b) => b._id);
+      await this.bookingModel
+        .deleteMany({ _id: { $in: idsToDelete } })
+        .exec();
+      removedCount = toRemove.length;
+
+      for (const removed of toRemove) {
+        const enrolled = (removed.students ?? []) as unknown as Student[];
+        const court = removed.court as unknown as Court;
+        if (
+          removed.status !== BookingStatus.CANCELLED &&
+          removed.status !== BookingStatus.COMPLETED &&
+          enrolled.length > 0
+        ) {
+          await this.mailService.notifyClassCancelled({
+            students: enrolled.map((s) => ({ name: s.name, email: s.email })),
+            courtName: court?.name ?? 'Quadra',
+            date: removed.date,
+            startTime: removed.startTime,
+            endTime: removed.endTime,
+            classLevel: removed.classLevel,
+            reason: 'Data de término da turma recorrente antecipada pela administração.',
+          });
+        }
+      }
+    }
+
+    // Extend occurrences if the new end date is later than the current last occurrence
+    const repeatDays = existing.recurrenceDaysOfWeek ?? [];
+    if (repeatEndDate > lastDate && repeatDays.length > 0) {
+      const nextStart = this.addDaysISO(lastDate, 1);
+      const extraDates = this.generateRecurringDates(
+        nextStart,
+        repeatEndDate,
+        repeatDays,
+      );
+
+      if (extraDates.length > 0) {
+        const courtObj = existing.court as unknown as { _id: Types.ObjectId };
+        const courtId = courtObj?._id ?? existing.court;
+        const conflicts = await this.bookingModel
+          .find({
+            court: courtId,
+            date: { $in: extraDates },
+            status: { $ne: BookingStatus.CANCELLED },
+            startTime: { $lt: existing.endTime },
+            endTime: { $gt: existing.startTime },
+          })
+          .select('date')
+          .exec();
+
+        const conflictDates = new Set(conflicts.map((c) => c.date));
+        const datesToInsert = extraDates.filter((d) => !conflictDates.has(d));
+
+        if (datesToInsert.length > 0) {
+          const docs = datesToInsert.map((date) => ({
+            court: courtId,
+            students: [],
+            waitlist: [],
+            withdrawalHistory: [],
+            maxStudents: existing.maxStudents || MAX_STUDENTS_PER_CLASS,
+            classLevel: existing.classLevel,
+            date,
+            startTime: existing.startTime,
+            endTime: existing.endTime,
+            coachName: existing.coachName ?? '',
+            status: BookingStatus.CONFIRMED,
+            cancellationReason: '',
+            notes: existing.notes ?? '',
+            recurrenceGroupId: groupId,
+            recurrenceDaysOfWeek: repeatDays,
+            recurrenceEndDate: repeatEndDate,
+          }));
+          await this.bookingModel.insertMany(docs);
+          addedCount = docs.length;
+        }
+      }
+    }
+
+    await this.bookingModel
+      .updateMany(
+        { recurrenceGroupId: groupId },
+        { $set: { recurrenceEndDate: repeatEndDate } },
+      )
+      .exec();
+
+    return {
+      updated: true,
+      recurrenceGroupId: groupId,
+      recurrenceEndDate: repeatEndDate,
+      addedCount,
+      removedCount,
+    };
+  }
+
+  async remove(
+    id: string,
+    scope: 'single' | 'future' = 'single',
+  ): Promise<{ deleted: boolean; id: string; deletedCount: number }> {
     if (!isValidObjectId(id)) {
       throw new BadRequestException('ID da aula inválido.');
     }
@@ -757,6 +1239,56 @@ export class BookingsService {
       .exec();
     if (!existing) {
       throw new NotFoundException('Aula não encontrada.');
+    }
+
+    if (scope === 'future' && existing.recurrenceGroupId) {
+      const targets = await this.bookingModel
+        .find({
+          recurrenceGroupId: existing.recurrenceGroupId,
+          date: { $gte: existing.date },
+        })
+        .populate('court')
+        .populate('students')
+        .exec();
+
+      const idsToDelete = targets.map((t) => t._id);
+      await this.bookingModel
+        .deleteMany({ _id: { $in: idsToDelete } })
+        .exec();
+
+      // Update recurrenceEndDate on any remaining earlier occurrences
+      const newEndDate = this.addDaysISO(existing.date, -1);
+      await this.bookingModel
+        .updateMany(
+          { recurrenceGroupId: existing.recurrenceGroupId },
+          { $set: { recurrenceEndDate: newEndDate } },
+        )
+        .exec();
+
+      for (const target of targets) {
+        const enrolledStudents = (target.students ?? []) as unknown as Student[];
+        const court = target.court as unknown as Court;
+        if (
+          target.status !== BookingStatus.CANCELLED &&
+          target.status !== BookingStatus.COMPLETED &&
+          enrolledStudents.length > 0
+        ) {
+          await this.mailService.notifyClassCancelled({
+            students: enrolledStudents.map((s) => ({
+              name: s.name,
+              email: s.email,
+            })),
+            courtName: court?.name ?? 'Quadra',
+            date: target.date,
+            startTime: target.startTime,
+            endTime: target.endTime,
+            classLevel: target.classLevel,
+            reason: 'Aula recorrente encerrada e removida da grade pela administração.',
+          });
+        }
+      }
+
+      return { deleted: true, id, deletedCount: targets.length };
     }
 
     const enrolledStudents = (existing.students ?? []) as unknown as Student[];
@@ -783,7 +1315,7 @@ export class BookingsService {
       });
     }
 
-    return { deleted: true, id };
+    return { deleted: true, id, deletedCount: 1 };
   }
 
   async getDailySchedule(
@@ -1314,5 +1846,49 @@ export class BookingsService {
     const month = String(now.getMonth() + 1).padStart(2, '0');
     const day = String(now.getDate()).padStart(2, '0');
     return `${year}-${month}-${day}`;
+  }
+
+  private parseUTCDate(iso: string): Date {
+    const [year, month, day] = iso.split('-').map(Number);
+    return new Date(Date.UTC(year, month - 1, day));
+  }
+
+  private formatUTCDate(date: Date): string {
+    const year = date.getUTCFullYear();
+    const month = String(date.getUTCMonth() + 1).padStart(2, '0');
+    const day = String(date.getUTCDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  }
+
+  private addDaysISO(iso: string, days: number): string {
+    const date = this.parseUTCDate(iso);
+    date.setUTCDate(date.getUTCDate() + days);
+    return this.formatUTCDate(date);
+  }
+
+  private diffDaysISO(startISO: string, endISO: string): number {
+    const startMs = this.parseUTCDate(startISO).getTime();
+    const endMs = this.parseUTCDate(endISO).getTime();
+    return Math.round((endMs - startMs) / (24 * 60 * 60 * 1000));
+  }
+
+  private generateRecurringDates(
+    startISO: string,
+    endISO: string,
+    daysOfWeek: number[],
+  ): string[] {
+    const daySet = new Set(daysOfWeek);
+    const dates: string[] = [];
+    const cursor = this.parseUTCDate(startISO);
+    const endTime = this.parseUTCDate(endISO).getTime();
+
+    while (cursor.getTime() <= endTime) {
+      if (daySet.has(cursor.getUTCDay())) {
+        dates.push(this.formatUTCDate(cursor));
+      }
+      cursor.setUTCDate(cursor.getUTCDate() + 1);
+    }
+
+    return dates;
   }
 }
