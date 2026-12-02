@@ -30,11 +30,14 @@ import {
   getStatusMeta,
 } from '../utils/date';
 import { useBookingModal } from '../composables/useBookingModal';
+import { useAuth } from '../composables/useAuth';
 import CancelClassModal from '../components/CancelClassModal.vue';
+import CoachClassModal from '../components/CoachClassModal.vue';
 
 const toast = useToast();
 const confirm = useConfirm();
 const { state: modalState, openCreate, openEdit } = useBookingModal();
+const { isAdmin } = useAuth();
 
 const bookings = ref<Booking[]>([]);
 const courts = ref<Court[]>([]);
@@ -48,6 +51,14 @@ const filterDate = ref<Date | null>(null);
 
 const cancelModalVisible = ref(false);
 const cancelingBooking = ref<Booking | null>(null);
+
+const inspectModalVisible = ref(false);
+const inspectingBooking = ref<Booking | null>(null);
+
+function openInspectModal(booking: Booking) {
+  inspectingBooking.value = booking;
+  inspectModalVisible.value = true;
+}
 
 const statusOptions: { label: string; value: BookingStatus }[] = [
   { label: 'Confirmada', value: 'confirmed' },
@@ -217,6 +228,7 @@ onMounted(async () => {
         </p>
       </div>
       <Button
+        v-if="isAdmin"
         id="btn-bookings-new"
         label="Nova Aula"
         icon="pi pi-plus"
@@ -305,6 +317,7 @@ onMounted(async () => {
             <i class="pi pi-calendar-times" />
             <div>Nenhuma aula encontrada para os filtros selecionados.</div>
             <Button
+              v-if="isAdmin"
               label="Criar Nova Aula"
               icon="pi pi-plus"
               size="small"
@@ -360,10 +373,10 @@ onMounted(async () => {
           </template>
         </Column>
 
-        <Column header="Alunos">
+        <Column header="Alunos &amp; Fila">
           <template #body="{ data }">
             <div style="display: flex; flex-direction: column; gap: 0.35rem">
-              <div style="display: flex; align-items: center; gap: 0.45rem">
+              <div style="display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap">
                 <span
                   class="capacity-badge tabular-nums"
                   :class="{
@@ -375,6 +388,19 @@ onMounted(async () => {
                   <i class="pi pi-users" style="font-size: 0.72rem" />
                   {{ data.students?.length ?? 0 }} /
                   {{ data.maxStudents || MAX_STUDENTS_PER_CLASS }}
+                </span>
+                <span
+                  v-if="(data.waitlist?.length ?? 0) > 0"
+                  class="waitlist-count-pill tabular-nums"
+                >
+                  +{{ data.waitlist.length }} fila
+                </span>
+                <span
+                  v-if="(data.withdrawalHistory?.length ?? 0) > 0"
+                  class="history-count-pill tabular-nums"
+                >
+                  {{ data.withdrawalHistory.length }}
+                  {{ data.withdrawalHistory.length === 1 ? 'saída' : 'saídas' }}
                 </span>
               </div>
               <div v-if="data.students?.length > 0" class="team-players-list">
@@ -439,59 +465,70 @@ onMounted(async () => {
           </template>
         </Column>
 
-        <Column header="Ações" style="width: 195px">
+        <Column header="Ações" style="width: 215px">
           <template #body="{ data }">
             <div style="display: flex; align-items: center; gap: 0.25rem">
               <Button
-                v-if="data.status === 'pending' || data.status === 'cancelled'"
-                icon="pi pi-check"
-                severity="success"
-                text
-                rounded
-                size="small"
-                :v-tooltip.top="
-                  data.status === 'cancelled' ? 'Reativar aula' : 'Confirmar'
-                "
-                @click="quickStatusChange(data, 'confirmed')"
-              />
-              <Button
-                v-if="data.status === 'confirmed'"
-                icon="pi pi-check-circle"
-                severity="info"
-                text
-                rounded
-                size="small"
-                v-tooltip.top="'Marcar como concluída'"
-                @click="quickStatusChange(data, 'completed')"
-              />
-              <Button
-                icon="pi pi-pencil"
+                icon="pi pi-history"
                 severity="secondary"
                 text
                 rounded
                 size="small"
-                v-tooltip.top="'Editar aula / alunos'"
-                @click="openEdit(data)"
+                v-tooltip.top="'Ver fila e histórico de saídas'"
+                @click="openInspectModal(data)"
               />
-              <Button
-                v-if="data.status !== 'cancelled'"
-                icon="pi pi-ban"
-                severity="warn"
-                text
-                rounded
-                size="small"
-                v-tooltip.top="'Cancelar aula (chuva, falta de alunos...)'"
-                @click="openCancelModal(data)"
-              />
-              <Button
-                icon="pi pi-trash"
-                severity="danger"
-                text
-                rounded
-                size="small"
-                v-tooltip.top="'Apagar aula'"
-                @click="confirmDelete(data)"
-              />
+              <template v-if="isAdmin">
+                <Button
+                  v-if="data.status === 'pending' || data.status === 'cancelled'"
+                  icon="pi pi-check"
+                  severity="success"
+                  text
+                  rounded
+                  size="small"
+                  :v-tooltip.top="
+                    data.status === 'cancelled' ? 'Reativar aula' : 'Confirmar'
+                  "
+                  @click="quickStatusChange(data, 'confirmed')"
+                />
+                <Button
+                  v-if="data.status === 'confirmed'"
+                  icon="pi pi-check-circle"
+                  severity="info"
+                  text
+                  rounded
+                  size="small"
+                  v-tooltip.top="'Marcar como concluída'"
+                  @click="quickStatusChange(data, 'completed')"
+                />
+                <Button
+                  icon="pi pi-pencil"
+                  severity="secondary"
+                  text
+                  rounded
+                  size="small"
+                  v-tooltip.top="'Editar aula / alunos'"
+                  @click="openEdit(data)"
+                />
+                <Button
+                  v-if="data.status !== 'cancelled'"
+                  icon="pi pi-ban"
+                  severity="warn"
+                  text
+                  rounded
+                  size="small"
+                  v-tooltip.top="'Cancelar aula (chuva, falta de alunos...)'"
+                  @click="openCancelModal(data)"
+                />
+                <Button
+                  icon="pi pi-trash"
+                  severity="danger"
+                  text
+                  rounded
+                  size="small"
+                  v-tooltip.top="'Apagar aula'"
+                  @click="confirmDelete(data)"
+                />
+              </template>
             </div>
           </template>
         </Column>
@@ -499,9 +536,15 @@ onMounted(async () => {
     </div>
 
     <CancelClassModal
+      v-if="isAdmin"
       v-model:visible="cancelModalVisible"
       :booking="cancelingBooking"
       @cancelled="fetchBookings"
+    />
+
+    <CoachClassModal
+      v-model:visible="inspectModalVisible"
+      :booking="inspectingBooking"
     />
   </section>
 </template>

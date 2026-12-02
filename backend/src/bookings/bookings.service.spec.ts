@@ -19,6 +19,8 @@ describe('BookingsService', () => {
 
   const courtId = new Types.ObjectId();
   const studentId = new Types.ObjectId();
+  const waitlistFirstId = new Types.ObjectId();
+  const waitlistSecondId = new Types.ObjectId();
   const bookingId = new Types.ObjectId();
 
   const mockCourt = {
@@ -34,6 +36,20 @@ describe('BookingsService', () => {
     _id: studentId,
     name: 'Lucas Andrade',
     email: 'lucas@email.com',
+    active: true,
+  };
+
+  const mockWaitlistFirst = {
+    _id: waitlistFirstId,
+    name: 'Camila Ferreira',
+    email: 'camila@email.com',
+    active: true,
+  };
+
+  const mockWaitlistSecond = {
+    _id: waitlistSecondId,
+    name: 'Rafael Mendes',
+    email: 'rafael@email.com',
     active: true,
   };
 
@@ -60,7 +76,20 @@ describe('BookingsService', () => {
   const mockMailService = {
     notifyClassCancelled: vi.fn().mockResolvedValue(undefined),
     notifyStudentsRemoved: vi.fn().mockResolvedValue(undefined),
+    notifyPromotedFromWaitlist: vi.fn().mockResolvedValue(undefined),
   };
+
+  function mockFindByIdWith3Populates(resolved: unknown) {
+    return {
+      populate: vi.fn().mockReturnValue({
+        populate: vi.fn().mockReturnValue({
+          populate: vi.fn().mockReturnValue({
+            exec: vi.fn().mockResolvedValue(resolved),
+          }),
+        }),
+      }),
+    };
+  }
 
   beforeEach(async () => {
     vi.clearAllMocks();
@@ -278,49 +307,184 @@ describe('BookingsService', () => {
     ).rejects.toThrow(BadRequestException);
   });
 
-  it('deve ocultar nomes dos alunos e retornar apenas enrolledCount na grade pública', async () => {
-    mockCourtModel.find.mockReturnValue({
-      sort: vi.fn().mockReturnValue({
-        exec: vi.fn().mockResolvedValue([mockCourt]),
+  it('deve recusar entrada na fila de espera quando ainda existem vagas disponíveis', async () => {
+    mockBookingModel.findById.mockReturnValue({
+      exec: vi.fn().mockResolvedValue({
+        _id: bookingId,
+        court: courtId,
+        date: '2026-12-05',
+        startTime: '08:00',
+        endTime: '09:00',
+        status: BookingStatus.CONFIRMED,
+        students: [new Types.ObjectId()],
+        waitlist: [],
+        maxStudents: MAX_STUDENTS_PER_CLASS,
       }),
     });
+    mockStudentModel.findById.mockReturnValue({
+      exec: vi.fn().mockResolvedValue(mockWaitlistFirst),
+    });
 
-    const mockBookingDoc = {
+    await expect(
+      service.joinWaitlist(bookingId.toString(), waitlistFirstId.toString()),
+    ).rejects.toThrow(BadRequestException);
+  });
+
+  it('deve promover automaticamente o 1º da fila (por ordem de chegada), enviar e-mail e registrar histórico ao aluno sair da aula', async () => {
+    const otherFifteen = Array.from({ length: 15 }, () => new Types.ObjectId());
+    const bookingWithFullClass = {
       _id: bookingId,
       court: mockCourt,
-      students: [studentId, new Types.ObjectId()],
+      date: '2026-12-05',
+      startTime: '08:00',
+      endTime: '09:00',
+      classLevel: ClassLevel.INTERMEDIARIO,
+      status: BookingStatus.CONFIRMED,
+      students: [studentId, ...otherFifteen],
+      waitlist: [],
       maxStudents: MAX_STUDENTS_PER_CLASS,
-      classLevel: ClassLevel.INICIANTE_PLUS,
+    };
+
+    const bookingAfterPull = {
+      _id: bookingId,
+      court: mockCourt,
+      date: '2026-12-05',
+      startTime: '08:00',
+      endTime: '09:00',
+      classLevel: ClassLevel.INTERMEDIARIO,
+      status: BookingStatus.CONFIRMED,
+      students: [...otherFifteen], // now 15 students -> 1 open spot
+      waitlist: [
+        // Intentionally reversed order in DB to verify sorting by joinedAt ascending!
+        { student: waitlistSecondId, joinedAt: new Date('2026-12-02T10:15:00Z') },
+        { student: waitlistFirstId, joinedAt: new Date('2026-12-02T10:05:00Z') },
+      ],
+      maxStudents: MAX_STUDENTS_PER_CLASS,
+      save: vi.fn().mockResolvedValue(undefined),
+    };
+
+    mockBookingModel.findById
+      .mockReturnValueOnce({
+        exec: vi.fn().mockResolvedValue(bookingWithFullClass),
+      })
+      .mockReturnValueOnce({
+        populate: vi.fn().mockReturnValue({
+          exec: vi.fn().mockResolvedValue(bookingAfterPull),
+        }),
+      })
+      .mockReturnValueOnce(
+        mockFindByIdWith3Populates({
+          ...bookingAfterPull,
+          students: [...otherFifteen, mockWaitlistFirst],
+          waitlist: [
+            {
+              student: mockWaitlistSecond,
+              joinedAt: new Date('2026-12-02T10:15:00Z'),
+            },
+          ],
+          withdrawalHistory: [
+            {
+              student: studentId,
+              studentName: 'Lucas Andrade',
+              removedAt: new Date(),
+              removedBy: 'self',
+              promotedStudentName: 'Camila Ferreira',
+            },
+          ],
+        }),
+      );
+
+    mockStudentModel.findById
+      .mockReturnValueOnce({ exec: vi.fn().mockResolvedValue(mockStudent) })
+      .mockReturnValueOnce({
+        exec: vi.fn().mockResolvedValue(mockWaitlistFirst),
+      });
+
+    mockBookingModel.findOne.mockReturnValue({
+      exec: vi.fn().mockResolvedValue(null),
+    });
+    mockBookingModel.updateOne.mockReturnValue({
+      exec: vi.fn().mockResolvedValue({ modifiedCount: 1 }),
+    });
+
+    const result = await service.checkOut(
+      bookingId.toString(),
+      studentId.toString(),
+    );
+
+    // 1st applicant (Camila Ferreira, 10:05) must be promoted ahead of Rafael Mendes (10:15)
+    expect(bookingAfterPull.students).toContain(waitlistFirstId);
+    expect(bookingAfterPull.waitlist).toHaveLength(1);
+    expect(bookingAfterPull.waitlist[0].student).toEqual(waitlistSecondId);
+    expect(mockMailService.notifyPromotedFromWaitlist).toHaveBeenCalledWith(
+      expect.objectContaining({
+        courtName: 'Quadra 1',
+        student: { name: 'Camila Ferreira', email: 'camila@email.com' },
+      }),
+    );
+
+    // Withdrawal history must have been pushed with removedBy: 'self' and promotedStudentName
+    expect(mockBookingModel.updateOne).toHaveBeenCalledWith(
+      { _id: bookingId },
+      expect.objectContaining({
+        $push: {
+          withdrawalHistory: expect.objectContaining({
+            studentName: 'Lucas Andrade',
+            removedBy: 'self',
+            promotedStudentName: 'Camila Ferreira',
+          }),
+        },
+      }),
+    );
+
+    // Returned student view must NEVER expose withdrawalHistory
+    expect(result.withdrawalHistory).toBeUndefined();
+  });
+
+  it('deve exibir withdrawalHistory apenas para admin e coach, ocultando de student e public', async () => {
+    const bookingDoc = {
+      _id: bookingId,
+      court: mockCourt,
+      students: [mockStudent],
+      waitlist: [
+        { student: mockWaitlistFirst, joinedAt: new Date('2026-12-02T10:05:00Z') },
+      ],
+      withdrawalHistory: [
+        {
+          student: waitlistSecondId,
+          studentName: 'Rafael Mendes',
+          removedAt: new Date('2026-12-02T11:00:00Z'),
+          removedBy: 'self',
+          promotedStudentName: '',
+        },
+      ],
+      maxStudents: MAX_STUDENTS_PER_CLASS,
+      classLevel: ClassLevel.INICIANTE,
       date: '2026-12-05',
       startTime: '08:00',
       endTime: '09:00',
       status: BookingStatus.CONFIRMED,
-      toObject() {
-        return {
-          _id: this._id,
-          court: this.court,
-          students: this.students,
-          maxStudents: this.maxStudents,
-          classLevel: this.classLevel,
-          date: this.date,
-          startTime: this.startTime,
-          endTime: this.endTime,
-          status: this.status,
-        };
-      },
     };
 
-    mockBookingModel.find.mockReturnValue({
-      populate: vi.fn().mockReturnValue({
-        sort: vi.fn().mockReturnValue({
-          exec: vi.fn().mockResolvedValue([mockBookingDoc]),
-        }),
-      }),
-    });
+    mockBookingModel.findById
+      .mockReturnValueOnce(mockFindByIdWith3Populates(bookingDoc))
+      .mockReturnValueOnce(mockFindByIdWith3Populates(bookingDoc))
+      .mockReturnValueOnce(mockFindByIdWith3Populates(bookingDoc))
+      .mockReturnValueOnce(mockFindByIdWith3Populates(bookingDoc));
 
-    const result = await service.getDailySchedule('2026-12-05', 'public');
-    expect(result.courts[0].bookings[0].students).toEqual([]);
-    expect(result.courts[0].bookings[0].enrolledCount).toBe(2);
+    const adminRes = await service.findOne(bookingId.toString(), 'admin');
+    const coachRes = await service.findOne(bookingId.toString(), 'coach');
+    const studentRes = await service.findOne(bookingId.toString(), 'student');
+    const publicRes = await service.findOne(bookingId.toString(), 'public');
+
+    expect(adminRes.withdrawalHistory).toHaveLength(1);
+    expect(coachRes.withdrawalHistory).toHaveLength(1);
+    expect(studentRes.withdrawalHistory).toBeUndefined();
+    expect(publicRes.withdrawalHistory).toBeUndefined();
+    expect(publicRes.students).toEqual([]);
+    expect(publicRes.waitlist).toEqual([]);
+    expect(publicRes.enrolledCount).toBe(1);
+    expect(publicRes.waitlistCount).toBe(1);
   });
 
   it('deve enviar e-mail aos alunos inscritos quando a aula for cancelada', async () => {
@@ -328,6 +492,7 @@ describe('BookingsService', () => {
       _id: bookingId,
       court: courtId,
       students: [studentId],
+      waitlist: [],
       maxStudents: MAX_STUDENTS_PER_CLASS,
       classLevel: ClassLevel.INTERMEDIARIO,
       date: '2026-12-05',
@@ -342,13 +507,7 @@ describe('BookingsService', () => {
       .mockReturnValueOnce({
         exec: vi.fn().mockResolvedValue(existingDoc),
       })
-      .mockReturnValueOnce({
-        populate: vi.fn().mockReturnValue({
-          populate: vi.fn().mockReturnValue({
-            exec: vi.fn().mockResolvedValue(existingDoc),
-          }),
-        }),
-      });
+      .mockReturnValueOnce(mockFindByIdWith3Populates(existingDoc));
     mockCourtModel.findById.mockReturnValue({
       exec: vi.fn().mockResolvedValue(mockCourt),
     });
@@ -372,6 +531,7 @@ describe('BookingsService', () => {
       _id: bookingId,
       court: mockCourt,
       students: [studentId],
+      waitlist: [],
       classLevel: ClassLevel.AVANCADO,
       date: '2026-12-05',
       startTime: '09:00',
@@ -387,11 +547,12 @@ describe('BookingsService', () => {
       })
       .mockReturnValueOnce({
         populate: vi.fn().mockReturnValue({
-          populate: vi.fn().mockReturnValue({
-            exec: vi.fn().mockResolvedValue({ ...existingDoc, students: [] }),
-          }),
+          exec: vi.fn().mockResolvedValue({ ...existingDoc, students: [] }),
         }),
-      });
+      })
+      .mockReturnValueOnce(
+        mockFindByIdWith3Populates({ ...existingDoc, students: [] }),
+      );
     mockBookingModel.updateOne.mockReturnValue({
       exec: vi.fn().mockResolvedValue({ modifiedCount: 1 }),
     });

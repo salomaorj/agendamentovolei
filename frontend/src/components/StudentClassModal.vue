@@ -11,6 +11,7 @@ import { useAuth } from '../composables/useAuth';
 import { MAX_STUDENTS_PER_CLASS, type Booking } from '../types';
 import {
   formatDateLongPtBR,
+  formatDateTimePtBR,
   getClassLevelStyle,
   getStatusMeta,
 } from '../utils/date';
@@ -50,6 +51,10 @@ const enrolledCount = computed(
     localBooking.value?.students?.length ??
     0,
 );
+const waitlistEntries = computed(() => localBooking.value?.waitlist ?? []);
+const waitlistCount = computed(
+  () => localBooking.value?.waitlistCount ?? waitlistEntries.value.length,
+);
 const maxStudents = computed(
   () => localBooking.value?.maxStudents || MAX_STUDENTS_PER_CLASS,
 );
@@ -66,6 +71,19 @@ const isEnrolled = computed(() => {
     (s) => s._id === studentId.value,
   );
 });
+
+const myWaitlistIndex = computed(() => {
+  if (!studentId.value) return -1;
+  return waitlistEntries.value.findIndex(
+    (entry) => entry.student?._id === studentId.value,
+  );
+});
+
+const isOnWaitlist = computed(() => myWaitlistIndex.value >= 0);
+
+const myWaitlistPosition = computed(() =>
+  myWaitlistIndex.value >= 0 ? myWaitlistIndex.value + 1 : 0,
+);
 
 const isCancelled = computed(
   () => localBooking.value?.status === 'cancelled',
@@ -121,13 +139,62 @@ async function handleCheckOut() {
     submitting.value = false;
   }
 }
+
+async function handleJoinWaitlist() {
+  if (!localBooking.value) return;
+  errorMessage.value = '';
+  submitting.value = true;
+  try {
+    const updated = await bookingsApi.joinWaitlist(localBooking.value._id);
+    localBooking.value = updated;
+    const pos =
+      (updated.waitlist ?? []).findIndex(
+        (e) => e.student?._id === studentId.value,
+      ) + 1;
+    toast.add({
+      severity: 'info',
+      summary: 'Você entrou na fila de espera!',
+      detail:
+        pos > 0
+          ? `Você está em ${pos}º lugar. Se alguém sair, você entra automaticamente e recebe um e-mail.`
+          : 'Se alguém sair, você entra automaticamente e recebe um e-mail.',
+      life: 4200,
+    });
+    emit('updated', updated);
+  } catch (err) {
+    errorMessage.value = extractErrorMessage(err);
+  } finally {
+    submitting.value = false;
+  }
+}
+
+async function handleLeaveWaitlist() {
+  if (!localBooking.value) return;
+  errorMessage.value = '';
+  submitting.value = true;
+  try {
+    const updated = await bookingsApi.leaveWaitlist(localBooking.value._id);
+    localBooking.value = updated;
+    toast.add({
+      severity: 'info',
+      summary: 'Removido da fila de espera',
+      detail: 'Você saiu da fila de espera desta aula.',
+      life: 3200,
+    });
+    emit('updated', updated);
+  } catch (err) {
+    errorMessage.value = extractErrorMessage(err);
+  } finally {
+    submitting.value = false;
+  }
+}
 </script>
 
 <template>
   <Dialog
     :visible="visible"
     modal
-    :style="{ width: '34rem', maxWidth: '94vw' }"
+    :style="{ width: '36rem', maxWidth: '94vw' }"
     :draggable="false"
     @update:visible="emit('update:visible', $event)"
   >
@@ -191,12 +258,38 @@ async function handleCheckOut() {
       </Message>
 
       <Message
-        v-else-if="isFull && !isCompleted"
-        severity="error"
+        v-else-if="isAuthenticated && isOnWaitlist"
+        severity="info"
         :closable="false"
       >
-        Check-in encerrado: esta aula atingiu o limite máximo de
-        {{ maxStudents }} alunos.
+        <div>
+          <strong>
+            Você está em {{ myWaitlistPosition }}º lugar na fila de espera.
+          </strong>
+          <div style="font-size: 0.82rem; margin-top: 0.2rem">
+            Assim que uma vaga abrir, você entra automaticamente na aula e
+            recebe uma notificação por e-mail.
+          </div>
+        </div>
+      </Message>
+
+      <Message
+        v-else-if="isFull && !isCompleted"
+        severity="warn"
+        :closable="false"
+      >
+        <div>
+          <strong>Turma lotada ({{ maxStudents }}/{{ maxStudents }}).</strong>
+          <div style="font-size: 0.82rem; margin-top: 0.2rem">
+            <template v-if="isAuthenticated">
+              Entre na fila de espera por ordem de chegada — se alguém sair,
+              você entra automaticamente e é avisado por e-mail.
+            </template>
+            <template v-else>
+              Entre ou crie sua conta de aluno para entrar na fila de espera.
+            </template>
+          </div>
+        </div>
       </Message>
 
       <div
@@ -246,6 +339,8 @@ async function handleCheckOut() {
             align-items: center;
             justify-content: space-between;
             margin-bottom: 0.5rem;
+            gap: 0.5rem;
+            flex-wrap: wrap;
           "
         >
           <span
@@ -259,7 +354,7 @@ async function handleCheckOut() {
           >
             <i class="pi pi-users" style="font-size: 0.72rem" />
             {{ enrolledCount }} / {{ maxStudents }}
-            <template v-if="isFull">· Check-in encerrado</template>
+            <template v-if="isFull">· Lotada</template>
             <template v-else>
               · {{ remainingSpots }}
               {{ remainingSpots === 1 ? 'vaga livre' : 'vagas livres' }}
@@ -308,7 +403,64 @@ async function handleCheckOut() {
           v-else
           style="font-size: 0.8rem; color: var(--ink-500); margin-top: 0.6rem"
         >
-          Entre ou crie sua conta de aluno para reservar sua vaga nesta aula.
+          Entre ou crie sua conta de aluno para reservar sua vaga ou entrar na
+          fila de espera.
+        </div>
+      </div>
+
+      <!-- Waitlist Section (shown whenever waitlist has people or class is full) -->
+      <div
+        v-if="waitlistCount > 0 || (isFull && !isCancelled && !isCompleted)"
+        class="waitlist-box"
+      >
+        <div
+          style="
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 0.45rem;
+          "
+        >
+          <span style="font-weight: 700; font-size: 0.84rem; color: var(--ink-900)">
+            <i class="pi pi-clock" style="color: #b55200; margin-right: 0.3rem" />
+            Fila de Espera (por ordem de chegada)
+          </span>
+          <span class="waitlist-count-pill tabular-nums">
+            {{ waitlistCount }}
+            {{ waitlistCount === 1 ? 'na fila' : 'na fila' }}
+          </span>
+        </div>
+
+        <template v-if="isAuthenticated">
+          <div v-if="waitlistEntries.length > 0" class="waitlist-list">
+            <div
+              v-for="(entry, idx) in waitlistEntries"
+              :key="entry.student?._id ?? idx"
+              class="waitlist-row"
+              :class="{ 'is-me': entry.student?._id === studentId }"
+            >
+              <div style="display: flex; align-items: center; gap: 0.45rem">
+                <span class="waitlist-pos tabular-nums">{{ idx + 1 }}º</span>
+                <span style="font-weight: 600">
+                  {{ entry.student?.name ?? 'Aluno' }}
+                  <strong v-if="entry.student?._id === studentId">(Você)</strong>
+                </span>
+              </div>
+              <span class="tabular-nums" style="font-size: 0.74rem; color: var(--ink-500)">
+                {{ formatDateTimePtBR(entry.joinedAt) }}
+              </span>
+            </div>
+          </div>
+          <div v-else style="font-size: 0.8rem; color: var(--ink-500)">
+            Ninguém na fila ainda — você será o 1º da lista!
+          </div>
+        </template>
+        <div v-else style="font-size: 0.8rem; color: var(--ink-500)">
+          {{
+            waitlistCount === 0
+              ? 'Fila de espera aberta (nenhum aluno aguardando ainda).'
+              : `${waitlistCount} ${waitlistCount === 1 ? 'aluno aguardando' : 'alunos aguardando'} na fila de espera.`
+          }}
         </div>
       </div>
     </div>
@@ -321,6 +473,7 @@ async function handleCheckOut() {
           justify-content: space-between;
           width: 100%;
           gap: 0.5rem;
+          flex-wrap: wrap;
         "
       >
         <Button
@@ -337,11 +490,10 @@ async function handleCheckOut() {
               type="button"
               :label="
                 isFull
-                  ? 'Check-in Encerrado (16/16)'
+                  ? 'Entrar para fila de espera'
                   : 'Entrar para reservar vaga'
               "
-              :icon="isFull ? 'pi pi-lock' : 'pi pi-sign-in'"
-              :disabled="isFull"
+              icon="pi pi-sign-in"
               @click="goToLogin"
             />
           </template>
@@ -357,13 +509,29 @@ async function handleCheckOut() {
               @click="handleCheckOut"
             />
             <Button
+              v-else-if="isOnWaitlist"
+              type="button"
+              label="Sair da fila de espera"
+              icon="pi pi-times"
+              severity="warn"
+              outlined
+              :loading="submitting"
+              @click="handleLeaveWaitlist"
+            />
+            <Button
+              v-else-if="isFull"
+              type="button"
+              :label="`Entrar na fila de espera (${waitlistCount + 1}º lugar)`"
+              icon="pi pi-clock"
+              severity="warn"
+              :loading="submitting"
+              @click="handleJoinWaitlist"
+            />
+            <Button
               v-else
               type="button"
-              :label="
-                isFull ? 'Check-in Encerrado (16/16)' : 'Reservar minha vaga'
-              "
-              :icon="isFull ? 'pi pi-lock' : 'pi pi-check-circle'"
-              :disabled="isFull"
+              label="Reservar minha vaga"
+              icon="pi pi-check-circle"
               :loading="submitting"
               @click="handleCheckIn"
             />

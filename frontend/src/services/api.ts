@@ -4,6 +4,7 @@ import type {
   AuthUser,
   Booking,
   BookingStatus,
+  CoachAccount,
   Court,
   CreateBookingPayload,
   CreateStudentPayload,
@@ -92,6 +93,21 @@ export const authApi = {
       payload,
     );
     return data;
+  },
+  async listCoaches(): Promise<CoachAccount[]> {
+    const { data } = await api.get<CoachAccount[]>('/auth/coaches');
+    return data;
+  },
+  async createCoach(payload: {
+    name: string;
+    email: string;
+    password: string;
+  }): Promise<CoachAccount> {
+    const { data } = await api.post<CoachAccount>('/auth/coaches', payload);
+    return data;
+  },
+  async removeCoach(id: string): Promise<void> {
+    await api.delete(`/auth/coaches/${id}`);
   },
 };
 
@@ -201,6 +217,25 @@ export const bookingsApi = {
   async checkOut(bookingId: string): Promise<Booking> {
     const { data } = await api.delete<Booking>(
       `/bookings/${bookingId}/checkin`,
+    );
+    return data;
+  },
+  async joinWaitlist(bookingId: string): Promise<Booking> {
+    const { data } = await api.post<Booking>(`/bookings/${bookingId}/waitlist`);
+    return data;
+  },
+  async leaveWaitlist(bookingId: string): Promise<Booking> {
+    const { data } = await api.delete<Booking>(
+      `/bookings/${bookingId}/waitlist`,
+    );
+    return data;
+  },
+  async adminRemoveFromWaitlist(
+    bookingId: string,
+    studentId: string,
+  ): Promise<Booking> {
+    const { data } = await api.delete<Booking>(
+      `/bookings/${bookingId}/waitlist/${studentId}`,
     );
     return data;
   },

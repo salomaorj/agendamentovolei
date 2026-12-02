@@ -22,6 +22,38 @@ export enum BookingStatus {
   CANCELLED = 'cancelled',
 }
 
+@Schema({ _id: false })
+export class WaitlistEntry {
+  @Prop({ type: Types.ObjectId, ref: Student.name, required: true })
+  student: Types.ObjectId;
+
+  @Prop({ type: Date, default: () => new Date(), required: true })
+  joinedAt: Date;
+}
+
+export const WaitlistEntrySchema = SchemaFactory.createForClass(WaitlistEntry);
+
+@Schema({ _id: false })
+export class WithdrawalRecord {
+  @Prop({ type: Types.ObjectId, ref: Student.name, required: true })
+  student: Types.ObjectId;
+
+  @Prop({ required: true, trim: true })
+  studentName: string;
+
+  @Prop({ type: Date, default: () => new Date(), required: true })
+  removedAt: Date;
+
+  @Prop({ type: String, enum: ['self', 'admin'], required: true })
+  removedBy: 'self' | 'admin';
+
+  @Prop({ default: '', trim: true })
+  promotedStudentName: string;
+}
+
+export const WithdrawalRecordSchema =
+  SchemaFactory.createForClass(WithdrawalRecord);
+
 @Schema({ timestamps: true, collection: 'bookings' })
 export class Booking {
   @Prop({ type: Types.ObjectId, ref: Court.name, required: true, index: true })
@@ -32,6 +64,18 @@ export class Booking {
     default: [],
   })
   students: Types.ObjectId[];
+
+  @Prop({
+    type: [WaitlistEntrySchema],
+    default: [],
+  })
+  waitlist: WaitlistEntry[];
+
+  @Prop({
+    type: [WithdrawalRecordSchema],
+    default: [],
+  })
+  withdrawalHistory: WithdrawalRecord[];
 
   @Prop({ default: MAX_STUDENTS_PER_CLASS, min: 1, max: MAX_STUDENTS_PER_CLASS })
   maxStudents: number;
@@ -74,3 +118,4 @@ export class Booking {
 export const BookingSchema = SchemaFactory.createForClass(Booking);
 BookingSchema.index({ court: 1, date: 1, status: 1 });
 BookingSchema.index({ students: 1, date: 1, status: 1 });
+BookingSchema.index({ 'waitlist.student': 1, date: 1, status: 1 });

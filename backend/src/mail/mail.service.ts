@@ -161,6 +161,51 @@ export class MailService {
     );
   }
 
+  async notifyPromotedFromWaitlist(
+    ctx: Omit<ClassNotificationContext, 'students'> & {
+      student: NotificationStudent;
+    },
+  ): Promise<void> {
+    const email = ctx.student.email?.trim();
+    if (!email) {
+      return;
+    }
+
+    const formattedDate = this.formatDatePtBR(ctx.date);
+    const levelLabel = ctx.classLevel || 'Iniciante';
+    const subject = `Vaga confirmada! Você entrou na aula — ${ctx.courtName} (${formattedDate} às ${ctx.startTime})`;
+
+    const text = [
+      `Olá, ${ctx.student.name}!`,
+      '',
+      `Boa notícia! Abriu uma vaga na aula em que você estava na fila de espera e sua inscrição foi confirmada automaticamente:`,
+      `- Local: ${ARENA_NAME}`,
+      `- Quadra: ${ctx.courtName}`,
+      `- Data: ${formattedDate}`,
+      `- Horário: ${ctx.startTime} às ${ctx.endTime}`,
+      `- Nível: ${levelLabel}`,
+      '',
+      'Caso não possa comparecer, lembre-se de cancelar sua vaga no sistema para liberar o lugar para o próximo da fila.',
+      ...(this.appUrl ? ['', `Acesse suas aulas: ${this.appUrl}`] : []),
+    ].join('\n');
+
+    const html = this.buildHtmlTemplate({
+      badgeText: 'Vaga Confirmada · Fila de Espera',
+      badgeColor: '#17664c',
+      badgeBg: '#e4f5ee',
+      studentName: ctx.student.name,
+      intro:
+        'Boa notícia! Abriu uma vaga na aula em que você estava na fila de espera e você entrou automaticamente.',
+      courtName: ctx.courtName,
+      formattedDate,
+      startTime: ctx.startTime,
+      endTime: ctx.endTime,
+      levelLabel,
+    });
+
+    await this.sendMail(email, subject, text, html);
+  }
+
   private async sendMail(
     to: string,
     subject: string,

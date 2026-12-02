@@ -74,7 +74,7 @@ export class BookingsController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @ApiBearerAuth()
   @ApiOperation({
-    summary: 'Lista aulas com filtros por data, quadra, aluno e status',
+    summary: 'Lista aulas com filtros por data, quadra, nível, aluno e status',
   })
   findAll(
     @Query() query: QueryBookingDto,
@@ -88,16 +88,14 @@ export class BookingsController {
   @Roles(UserRole.STUDENT)
   @ApiBearerAuth()
   @ApiOperation({
-    summary: '[Aluno] Lista as aulas em que o aluno autenticado está inscrito',
+    summary:
+      '[Aluno] Lista as aulas em que o aluno está inscrito ou na fila de espera',
   })
   findMyClasses(@CurrentUser() user: AuthJwtPayload) {
     if (!user.studentId) {
       throw new BadRequestException('Perfil de aluno não vinculado à conta.');
     }
-    return this.bookingsService.findAll(
-      { studentId: user.studentId },
-      'student',
-    );
+    return this.bookingsService.findStudentClasses(user.studentId);
   }
 
   @Get('schedule')
@@ -158,7 +156,8 @@ export class BookingsController {
   @Roles(UserRole.STUDENT)
   @ApiBearerAuth()
   @ApiOperation({
-    summary: '[Aluno] Cancela o próprio check-in e libera a vaga na aula',
+    summary:
+      '[Aluno] Sai da aula, registra no histórico de saídas e promove automaticamente o 1º da fila de espera',
   })
   checkOut(@Param('id') id: string, @CurrentUser() user: AuthJwtPayload) {
     if (!user.studentId) {
@@ -167,13 +166,56 @@ export class BookingsController {
     return this.bookingsService.checkOut(id, user.studentId);
   }
 
+  @Post(':id/waitlist')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.STUDENT)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary:
+      '[Aluno] Entra na fila de espera por ordem de chegada quando a aula estiver lotada (16/16)',
+  })
+  joinWaitlist(@Param('id') id: string, @CurrentUser() user: AuthJwtPayload) {
+    if (!user.studentId) {
+      throw new BadRequestException('Perfil de aluno não vinculado à conta.');
+    }
+    return this.bookingsService.joinWaitlist(id, user.studentId);
+  }
+
+  @Delete(':id/waitlist')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.STUDENT)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: '[Aluno] Sai da fila de espera da aula',
+  })
+  leaveWaitlist(@Param('id') id: string, @CurrentUser() user: AuthJwtPayload) {
+    if (!user.studentId) {
+      throw new BadRequestException('Perfil de aluno não vinculado à conta.');
+    }
+    return this.bookingsService.leaveWaitlist(id, user.studentId, 'student');
+  }
+
+  @Delete(':id/waitlist/:studentId')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.ADMIN)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: '[Admin] Remove um aluno da fila de espera da aula',
+  })
+  adminRemoveFromWaitlist(
+    @Param('id') id: string,
+    @Param('studentId') studentId: string,
+  ) {
+    return this.bookingsService.leaveWaitlist(id, studentId, 'admin');
+  }
+
   @Patch(':id')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(UserRole.ADMIN)
   @ApiBearerAuth()
   @ApiOperation({
     summary:
-      '[Admin] Atualiza uma aula existente (envia e-mail ao aluno se cancelada ou removido)',
+      '[Admin] Atualiza uma aula existente (notifica por e-mail e promove da fila se abrir vaga)',
   })
   update(@Param('id') id: string, @Body() updateBookingDto: UpdateBookingDto) {
     return this.bookingsService.update(id, updateBookingDto);
@@ -212,7 +254,8 @@ export class BookingsController {
   @Roles(UserRole.ADMIN)
   @ApiBearerAuth()
   @ApiOperation({
-    summary: '[Admin] Remove um aluno específico da aula e o notifica por e-mail',
+    summary:
+      '[Admin] Remove um aluno da aula, registra no histórico, notifica por e-mail e promove o 1º da fila',
   })
   removeStudent(
     @Param('id') id: string,
@@ -235,6 +278,8 @@ export class BookingsController {
 
   private resolveVisibility(user?: AuthJwtPayload): BookingVisibility {
     if (!user) return 'public';
-    return user.role === UserRole.ADMIN ? 'admin' : 'student';
+    if (user.role === UserRole.ADMIN) return 'admin';
+    if (user.role === UserRole.COACH) return 'coach';
+    return 'student';
   }
 }

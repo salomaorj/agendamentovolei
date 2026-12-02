@@ -29,6 +29,7 @@ import {
 import {
   addOneHour,
   formatDateISO,
+  formatDateTimePtBR,
   generateHourlySlots,
   getClassLevelStyle,
   getStatusMeta,
@@ -125,6 +126,31 @@ const capacityPercent = computed(() =>
 const isClassFull = computed(
   () => form.studentIds.length >= MAX_STUDENTS_PER_CLASS,
 );
+
+const waitlistEntries = computed(() => state.editingBooking?.waitlist ?? []);
+const withdrawalHistory = computed(
+  () => state.editingBooking?.withdrawalHistory ?? [],
+);
+
+async function handleRemoveFromWaitlist(studentId: string) {
+  if (!state.editingBooking) return;
+  errorMessage.value = '';
+  try {
+    const updated = await bookingsApi.adminRemoveFromWaitlist(
+      state.editingBooking._id,
+      studentId,
+    );
+    state.editingBooking = updated;
+    notifyChanged();
+    toast.add({
+      severity: 'info',
+      summary: 'Removido da fila de espera',
+      life: 2600,
+    });
+  } catch (err) {
+    errorMessage.value = extractErrorMessage(err);
+  }
+}
 
 watch(hourlySlotOptions, (slots) => {
   if (slots.length > 0 && !slots.some((s) => s.startTime === form.startTime)) {
@@ -672,6 +698,99 @@ function handleDelete() {
           autoResize
           fluid
         />
+      </div>
+
+      <!-- Waitlist (Admin view when editing) -->
+      <div v-if="isEditing && waitlistEntries.length > 0" class="waitlist-box">
+        <div class="staff-section-header">
+          <span>
+            <i class="pi pi-clock" style="color: #b55200; margin-right: 0.35rem" />
+            Fila de Espera (ordem de chegada)
+          </span>
+          <span class="waitlist-count-pill tabular-nums">
+            {{ waitlistEntries.length }} na fila
+          </span>
+        </div>
+
+        <div class="waitlist-list">
+          <div
+            v-for="(entry, idx) in waitlistEntries"
+            :key="entry.student?._id ?? idx"
+            class="waitlist-row"
+          >
+            <div style="display: flex; align-items: center; gap: 0.45rem">
+              <span class="waitlist-pos tabular-nums">{{ idx + 1 }}º</span>
+              <span style="font-weight: 600; font-size: 0.83rem">
+                {{ entry.student?.name ?? 'Aluno' }}
+              </span>
+            </div>
+            <div style="display: flex; align-items: center; gap: 0.4rem">
+              <span class="tabular-nums" style="font-size: 0.73rem; color: var(--ink-500)">
+                {{ formatDateTimePtBR(entry.joinedAt) }}
+              </span>
+              <button
+                v-if="entry.student?._id"
+                type="button"
+                class="student-roster-remove"
+                aria-label="Remover da fila de espera"
+                v-tooltip.top="'Remover da fila'"
+                @click="handleRemoveFromWaitlist(entry.student._id)"
+              >
+                <i class="pi pi-times" style="font-size: 0.72rem" />
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Withdrawal History (Admin & Professors only) -->
+      <div v-if="isEditing" class="history-box">
+        <div class="staff-section-header">
+          <span>
+            <i class="pi pi-history" style="color: #9b1c1c; margin-right: 0.35rem" />
+            Histórico de Saídas / Remoções
+          </span>
+          <span class="history-count-pill tabular-nums">
+            {{ withdrawalHistory.length }}
+            {{ withdrawalHistory.length === 1 ? 'registro' : 'registros' }}
+          </span>
+        </div>
+
+        <div v-if="withdrawalHistory.length > 0" class="history-list">
+          <div
+            v-for="(record, idx) in withdrawalHistory"
+            :key="`${record.student}-${record.removedAt}-${idx}`"
+            class="history-row"
+          >
+            <div style="min-width: 0">
+              <div style="display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap">
+                <strong style="font-size: 0.82rem">{{ record.studentName }}</strong>
+                <Tag
+                  :value="
+                    record.removedBy === 'self'
+                      ? 'Saiu da aula'
+                      : 'Removido pelo Admin'
+                  "
+                  :severity="record.removedBy === 'self' ? 'warn' : 'danger'"
+                />
+              </div>
+              <div
+                v-if="record.promotedStudentName"
+                style="font-size: 0.75rem; color: #17664c; margin-top: 0.2rem"
+              >
+                <i class="pi pi-arrow-right" style="font-size: 0.68rem" />
+                Entrou automaticamente da fila:
+                <strong>{{ record.promotedStudentName }}</strong>
+              </div>
+            </div>
+            <span class="tabular-nums" style="font-size: 0.73rem; color: var(--ink-500); flex-shrink: 0">
+              {{ formatDateTimePtBR(record.removedAt) }}
+            </span>
+          </div>
+        </div>
+        <div v-else style="font-size: 0.79rem; color: var(--ink-500)">
+          Nenhum aluno saiu ou foi removido desta aula.
+        </div>
       </div>
     </form>
 

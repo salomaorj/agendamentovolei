@@ -27,10 +27,12 @@ import {
 import { useBookingModal } from '../composables/useBookingModal';
 import { useAuth } from '../composables/useAuth';
 import StudentClassModal from '../components/StudentClassModal.vue';
+import CoachClassModal from '../components/CoachClassModal.vue';
 
 const toast = useToast();
 const { state: modalState, openCreate, openEdit } = useBookingModal();
-const { isAuthenticated, isAdmin, isStudent, studentId } = useAuth();
+const { isAuthenticated, isAdmin, isCoach, isStaff, isStudent, studentId } =
+  useAuth();
 
 const START_HOUR = 6;
 const END_HOUR = 22;
@@ -57,6 +59,9 @@ const loading = ref(true);
 
 const studentModalVisible = ref(false);
 const selectedStudentBooking = ref<Booking | null>(null);
+
+const coachModalVisible = ref(false);
+const selectedCoachBooking = ref<Booking | null>(null);
 
 const formattedLongDate = computed(() =>
   formatDateLongPtBR(selectedDateISO.value),
@@ -132,6 +137,11 @@ function handleBookingClick(booking: Booking) {
     openEdit(booking);
     return;
   }
+  if (isCoach.value) {
+    selectedCoachBooking.value = booking;
+    coachModalVisible.value = true;
+    return;
+  }
   selectedStudentBooking.value = booking;
   studentModalVisible.value = true;
 }
@@ -140,9 +150,21 @@ function getEnrolledCount(booking: Booking): number {
   return booking.enrolledCount ?? booking.students?.length ?? 0;
 }
 
+function getWaitlistCount(booking: Booking): number {
+  return booking.waitlistCount ?? booking.waitlist?.length ?? 0;
+}
+
 function isStudentEnrolled(booking: Booking): boolean {
   if (!studentId.value) return false;
   return (booking.students ?? []).some((s) => s._id === studentId.value);
+}
+
+function getStudentWaitlistPosition(booking: Booking): number {
+  if (!studentId.value) return 0;
+  const idx = (booking.waitlist ?? []).findIndex(
+    (entry) => entry.student?._id === studentId.value,
+  );
+  return idx >= 0 ? idx + 1 : 0;
 }
 
 function isClassFull(booking: Booking): boolean {
@@ -168,14 +190,17 @@ function getBookingStyle(booking: Booking, courtNumber: number) {
   }
 
   const enrolled = isStudent.value && isStudentEnrolled(booking);
+  const waitlisted = isStudent.value && getStudentWaitlistPosition(booking) > 0;
   const full = isClassFull(booking);
   const color = enrolled
     ? '#1F7A5C'
-    : full
-      ? '#C23B3B'
-      : courtNumber === 1
-        ? '#D9622B'
-        : '#197B7D';
+    : waitlisted
+      ? '#C87A19'
+      : full
+        ? '#C23B3B'
+        : courtNumber === 1
+          ? '#D9622B'
+          : '#197B7D';
 
   return {
     top: `${topPx}px`,
@@ -197,7 +222,12 @@ function getStudentsPreview(booking: Booking): string {
     const count = getEnrolledCount(booking);
     const max = booking.maxStudents || MAX_STUDENTS_PER_CLASS;
     const free = Math.max(0, max - count);
-    if (free === 0) return 'Check-in encerrado (turma lotada)';
+    if (free === 0) {
+      const wl = getWaitlistCount(booking);
+      return wl > 0
+        ? `Turma lotada · ${wl} na fila de espera`
+        : 'Turma lotada · Fila de espera aberta';
+    }
     return `${free} ${free === 1 ? 'vaga disponível' : 'vagas disponíveis'} · Entre para reservar`;
   }
 
@@ -586,10 +616,22 @@ onMounted(() => {
                       Inscrito ✓
                     </span>
                     <span
+                      v-else-if="
+                        isStudent && getStudentWaitlistPosition(booking) > 0
+                      "
+                      class="class-waitlist-pill tabular-nums"
+                    >
+                      Fila #{{ getStudentWaitlistPosition(booking) }}
+                    </span>
+                    <span
                       v-else-if="isClassFull(booking)"
                       class="class-full-pill"
                     >
-                      {{ isAdmin ? 'Lotada' : 'Check-in fechado' }}
+                      {{
+                        getWaitlistCount(booking) > 0
+                          ? `Lotada · +${getWaitlistCount(booking)} fila`
+                          : 'Lotada · Fila'
+                      }}
                     </span>
                   </template>
                 </div>
@@ -611,6 +653,20 @@ onMounted(() => {
                   {{ getStudentsPreview(booking) }}
                 </span>
                 <span
+                  v-if="
+                    isStaff && (booking.withdrawalHistory?.length ?? 0) > 0
+                  "
+                  class="tabular-nums"
+                  style="flex-shrink: 0; color: #9b1c1c; font-weight: 600"
+                >
+                  · {{ booking.withdrawalHistory?.length }}
+                  {{
+                    booking.withdrawalHistory?.length === 1
+                      ? 'saída'
+                      : 'saídas'
+                  }}
+                </span>
+                <span
                   v-if="booking.status !== 'cancelled' && booking.coachName"
                   style="flex-shrink: 0"
                 >
@@ -628,6 +684,11 @@ onMounted(() => {
       v-model:visible="studentModalVisible"
       :booking="selectedStudentBooking"
       @updated="fetchData"
+    />
+
+    <CoachClassModal
+      v-model:visible="coachModalVisible"
+      :booking="selectedCoachBooking"
     />
   </section>
 </template>

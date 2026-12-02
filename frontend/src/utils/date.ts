@@ -34,6 +34,16 @@ export function formatDateShortPtBR(iso: string): string {
   return `${d}/${m}/${y}`;
 }
 
+export function formatDateTimePtBR(timestamp: string | Date): string {
+  const d = timestamp instanceof Date ? timestamp : new Date(timestamp);
+  if (Number.isNaN(d.getTime())) return '—';
+  const day = String(d.getDate()).padStart(2, '0');
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const hours = String(d.getHours()).padStart(2, '0');
+  const minutes = String(d.getMinutes()).padStart(2, '0');
+  return `${day}/${month} às ${hours}:${minutes}`;
+}
+
 export function timeToMinutes(time: string): number {
   const [h, m] = time.split(':').map(Number);
   return h * 60 + m;

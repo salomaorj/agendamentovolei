@@ -11,6 +11,7 @@ import { extractErrorMessage, studentsApi } from '../services/api';
 import { STUDENT_LEVELS, type Student } from '../types';
 import { getClassLevelStyle } from '../utils/date';
 import StudentModal from '../components/StudentModal.vue';
+import CoachesModal from '../components/CoachesModal.vue';
 
 const toast = useToast();
 const confirm = useConfirm();
@@ -24,6 +25,7 @@ const filterActive = ref<string | null>(null);
 
 const studentModalVisible = ref(false);
 const editingStudent = ref<Student | null>(null);
+const coachesModalVisible = ref(false);
 
 const activeFilterOptions = [
   { label: 'Somente ativos', value: 'true' },
@@ -155,12 +157,22 @@ onMounted(() => {
           cadastrados
         </p>
       </div>
-      <Button
-        id="btn-new-student"
-        label="Cadastrar Aluno"
-        icon="pi pi-user-plus"
-        @click="openCreateStudent"
-      />
+      <div style="display: flex; gap: 0.5rem; flex-wrap: wrap">
+        <Button
+          id="btn-manage-coaches"
+          label="Professores"
+          icon="pi pi-id-card"
+          severity="secondary"
+          outlined
+          @click="coachesModalVisible = true"
+        />
+        <Button
+          id="btn-new-student"
+          label="Cadastrar Aluno"
+          icon="pi pi-user-plus"
+          @click="openCreateStudent"
+        />
+      </div>
     </div>
 
     <div class="surface-card" style="margin-bottom: 1.25rem">
@@ -332,5 +344,7 @@ onMounted(() => {
       :student="editingStudent"
       @saved="fetchStudents"
     />
+
+    <CoachesModal v-model:visible="coachesModalVisible" />
   </section>
 </template>

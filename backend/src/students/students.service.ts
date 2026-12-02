@@ -130,8 +130,18 @@ export class StudentsService {
     await Promise.all([
       this.bookingModel
         .updateMany(
-          { students: student._id },
-          { $pull: { students: student._id } },
+          {
+            $or: [
+              { students: student._id },
+              { 'waitlist.student': student._id },
+            ],
+          },
+          {
+            $pull: {
+              students: student._id,
+              waitlist: { student: student._id },
+            },
+          },
         )
         .exec(),
       this.studentModel.deleteOne({ _id: student._id }).exec(),

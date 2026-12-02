@@ -32,7 +32,7 @@ const router = createRouter({
       path: '/agendamentos',
       name: 'bookings',
       component: BookingsView,
-      meta: { title: 'Aulas', requiresAuth: true, requiresAdmin: true },
+      meta: { title: 'Aulas', requiresAuth: true, requiresStaff: true },
     },
     {
       path: '/alunos',
@@ -70,6 +70,10 @@ router.beforeEach(async (to) => {
   }
 
   if (to.meta.requiresAdmin && !auth.isAdmin.value) {
+    return { name: 'schedule' };
+  }
+
+  if (to.meta.requiresStaff && !auth.isStaff.value) {
     return { name: 'schedule' };
   }
 

@@ -2,7 +2,15 @@ export type CourtStatus = 'available' | 'maintenance';
 
 export const MAX_STUDENTS_PER_CLASS = 16;
 
-export type UserRole = 'admin' | 'student';
+export type UserRole = 'admin' | 'coach' | 'student';
+
+export interface CoachAccount {
+  id: string;
+  name: string;
+  email: string;
+  role: UserRole;
+  active: boolean;
+}
 
 export interface AuthUser {
   id: string;
@@ -79,11 +87,27 @@ export interface CreateStudentPayload {
 
 export type BookingStatus = 'confirmed' | 'pending' | 'completed' | 'cancelled';
 
+export interface WaitlistEntry {
+  student: Student;
+  joinedAt: string;
+}
+
+export interface WithdrawalRecord {
+  student: string;
+  studentName: string;
+  removedAt: string;
+  removedBy: 'self' | 'admin';
+  promotedStudentName?: string;
+}
+
 export interface Booking {
   _id: string;
   court: Court;
   students: Student[];
+  waitlist?: WaitlistEntry[];
+  withdrawalHistory?: WithdrawalRecord[];
   enrolledCount?: number;
+  waitlistCount?: number;
   maxStudents: number;
   classLevel: ClassLevel;
   date: string; // YYYY-MM-DD

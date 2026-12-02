@@ -64,7 +64,9 @@ async function handleLogin() {
       detail:
         user.role === 'admin'
           ? 'Acesso administrativo liberado.'
-          : `Olá, ${user.name}! Escolha uma aula para fazer check-in.`,
+          : user.role === 'coach'
+            ? `Olá, ${user.name}! Acesso de professor liberado.`
+            : `Olá, ${user.name}! Escolha uma aula para fazer check-in.`,
       life: 3000,
     });
     await router.replace('/');

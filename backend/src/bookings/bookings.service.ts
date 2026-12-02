@@ -12,6 +12,8 @@ import {
   BookingStatus,
   ClassLevel,
   MAX_STUDENTS_PER_CLASS,
+  type WaitlistEntry,
+  type WithdrawalRecord,
 } from './schemas/booking.schema.js';
 import {
   Court,
@@ -27,7 +29,7 @@ import { UpdateBookingDto } from './dto/update-booking.dto.js';
 import { QueryBookingDto } from './dto/query-booking.dto.js';
 import { MailService } from '../mail/mail.service.js';
 
-export type BookingVisibility = 'public' | 'student' | 'admin';
+export type BookingVisibility = 'public' | 'student' | 'coach' | 'admin';
 
 const STUDENT_PUBLIC_FIELDS = '_id name level active';
 
@@ -43,7 +45,7 @@ export class BookingsService {
     private readonly mailService: MailService,
   ) {}
 
-  async create(dto: CreateBookingDto): Promise<BookingDocument> {
+  async create(dto: CreateBookingDto) {
     const court = await this.courtModel.findById(dto.courtId).exec();
     if (!court) {
       throw new NotFoundException('Quadra não encontrada.');
@@ -75,6 +77,8 @@ export class BookingsService {
     const created = new this.bookingModel({
       court: court._id,
       students: studentObjectIds,
+      waitlist: [],
+      withdrawalHistory: [],
       maxStudents: MAX_STUDENTS_PER_CLASS,
       classLevel: dto.classLevel ?? ClassLevel.INICIANTE,
       date: dto.date,
@@ -93,7 +97,7 @@ export class BookingsService {
   async findAll(
     queryDto: QueryBookingDto,
     visibility: BookingVisibility = 'admin',
-  ): Promise<BookingDocument[]> {
+  ) {
     const filter: Record<string, unknown> = {};
 
     if (queryDto.date) {
@@ -118,34 +122,53 @@ export class BookingsService {
       filter.status = queryDto.status;
     }
 
-    return this.bookingModel
+    const docs = await this.bookingModel
       .find(filter)
       .populate('court')
-      .populate(this.getStudentPopulateOption(visibility === 'admin'))
+      .populate(this.getStudentPopulateOption(visibility))
+      .populate(this.getWaitlistPopulateOption(visibility))
       .sort({ date: -1, startTime: 1 })
       .exec();
+
+    return docs.map((doc) => this.serializeBookingForVisibility(doc, visibility));
   }
 
-  async findOne(
-    id: string,
-    visibility: BookingVisibility = 'admin',
-  ): Promise<BookingDocument> {
+  async findStudentClasses(studentId: string) {
+    if (!isValidObjectId(studentId)) {
+      throw new BadRequestException('ID do aluno inválido.');
+    }
+    const studentObjId = new Types.ObjectId(studentId);
+    const docs = await this.bookingModel
+      .find({
+        $or: [{ students: studentObjId }, { 'waitlist.student': studentObjId }],
+      })
+      .populate('court')
+      .populate(this.getStudentPopulateOption('student'))
+      .populate(this.getWaitlistPopulateOption('student'))
+      .sort({ date: -1, startTime: 1 })
+      .exec();
+
+    return docs.map((doc) => this.serializeBookingForVisibility(doc, 'student'));
+  }
+
+  async findOne(id: string, visibility: BookingVisibility = 'admin') {
     if (!isValidObjectId(id)) {
       throw new BadRequestException('ID da aula inválido.');
     }
     const booking = await this.bookingModel
       .findById(id)
       .populate('court')
-      .populate(this.getStudentPopulateOption(visibility === 'admin'))
+      .populate(this.getStudentPopulateOption(visibility))
+      .populate(this.getWaitlistPopulateOption(visibility))
       .exec();
 
     if (!booking) {
       throw new NotFoundException('Aula não encontrada.');
     }
-    return booking;
+    return this.serializeBookingForVisibility(booking, visibility);
   }
 
-  async update(id: string, dto: UpdateBookingDto): Promise<BookingDocument> {
+  async update(id: string, dto: UpdateBookingDto) {
     if (!isValidObjectId(id)) {
       throw new BadRequestException('ID da aula inválido.');
     }
@@ -195,8 +218,15 @@ export class BookingsService {
       });
     }
 
+    // If admin manually enrolled someone who was on the waitlist, remove them from waitlist
+    const enrolledIdSet = new Set(studentObjectIds.map((s) => s.toString()));
+    const filteredWaitlist = (existing.waitlist ?? []).filter(
+      (entry) => !enrolledIdSet.has(entry.student.toString()),
+    );
+
     existing.court = court._id;
     existing.students = studentObjectIds;
+    existing.waitlist = filteredWaitlist;
     existing.maxStudents = MAX_STUDENTS_PER_CLASS;
     if (dto.classLevel !== undefined) existing.classLevel = dto.classLevel;
     existing.date = date;
@@ -217,7 +247,7 @@ export class BookingsService {
 
     await existing.save();
 
-    // Send email notifications to affected students
+    // Send email notifications, record withdrawals, and auto-promote from waitlist
     const becameCancelled =
       previousStatus !== BookingStatus.CANCELLED &&
       status === BookingStatus.CANCELLED;
@@ -243,16 +273,40 @@ export class BookingsService {
       status !== BookingStatus.CANCELLED &&
       previousStudentIds.length > 0
     ) {
-      const nextStudentIdSet = new Set(
-        studentObjectIds.map((studentObjId) => studentObjId.toString()),
-      );
       const removedIds = previousStudentIds.filter(
-        (prevId) => !nextStudentIdSet.has(prevId),
+        (prevId) => !enrolledIdSet.has(prevId),
       );
+
       if (removedIds.length > 0) {
         const removedStudents = await this.studentModel
           .find({ _id: { $in: removedIds } })
           .exec();
+
+        const promotedStudents = await this.promoteFromWaitlist(
+          existing._id.toString(),
+        );
+
+        const withdrawalEntries: WithdrawalRecord[] = removedStudents.map(
+          (student, index) => ({
+            student: student._id,
+            studentName: student.name,
+            removedAt: new Date(),
+            removedBy: 'admin',
+            promotedStudentName: promotedStudents[index]?.name ?? '',
+          }),
+        );
+
+        await this.bookingModel
+          .updateOne(
+            { _id: existing._id },
+            {
+              $push: {
+                withdrawalHistory: { $each: withdrawalEntries },
+              },
+            },
+          )
+          .exec();
+
         await this.mailService.notifyStudentsRemoved({
           students: removedStudents.map((s) => ({
             name: s.name,
@@ -274,24 +328,21 @@ export class BookingsService {
     id: string,
     status: BookingStatus,
     cancellationReason?: string,
-  ): Promise<BookingDocument> {
+  ) {
     return this.update(id, {
       status,
       ...(cancellationReason !== undefined ? { cancellationReason } : {}),
     });
   }
 
-  async cancelClass(id: string, reason?: string): Promise<BookingDocument> {
+  async cancelClass(id: string, reason?: string) {
     return this.update(id, {
       status: BookingStatus.CANCELLED,
       cancellationReason: reason?.trim() ?? '',
     });
   }
 
-  async removeStudentFromBooking(
-    bookingId: string,
-    studentId: string,
-  ): Promise<BookingDocument> {
+  async removeStudentFromBooking(bookingId: string, studentId: string) {
     if (!isValidObjectId(bookingId) || !isValidObjectId(studentId)) {
       throw new BadRequestException('ID da aula ou do aluno inválido.');
     }
@@ -317,7 +368,27 @@ export class BookingsService {
 
     if (wasEnrolled && existing.status !== BookingStatus.CANCELLED) {
       const removedStudent = await this.studentModel.findById(studentId).exec();
+      const promoted = await this.promoteFromWaitlist(bookingId);
+      const promotedStudentName = promoted[0]?.name ?? '';
+
       if (removedStudent) {
+        await this.bookingModel
+          .updateOne(
+            { _id: existing._id },
+            {
+              $push: {
+                withdrawalHistory: {
+                  student: removedStudent._id,
+                  studentName: removedStudent.name,
+                  removedAt: new Date(),
+                  removedBy: 'admin',
+                  promotedStudentName,
+                },
+              },
+            },
+          )
+          .exec();
+
         const court = existing.court as unknown as Court;
         await this.mailService.notifyStudentsRemoved({
           students: [
@@ -335,7 +406,7 @@ export class BookingsService {
     return this.findOne(bookingId, 'admin');
   }
 
-  async checkIn(bookingId: string, studentId: string): Promise<BookingDocument> {
+  async checkIn(bookingId: string, studentId: string) {
     if (!isValidObjectId(bookingId) || !isValidObjectId(studentId)) {
       throw new BadRequestException('ID da aula ou do aluno inválido.');
     }
@@ -378,7 +449,7 @@ export class BookingsService {
     const maxStudents = booking.maxStudents || MAX_STUDENTS_PER_CLASS;
     if ((booking.students?.length ?? 0) >= maxStudents) {
       throw new BadRequestException(
-        `Check-in encerrado: esta aula atingiu o limite máximo de ${maxStudents} alunos.`,
+        `Check-in encerrado: esta aula atingiu o limite máximo de ${maxStudents} alunos. Você pode entrar na fila de espera.`,
       );
     }
 
@@ -406,6 +477,7 @@ export class BookingsService {
         },
         {
           $addToSet: { students: studentObjectId },
+          $pull: { waitlist: { student: studentObjectId } },
         },
         { new: true },
       )
@@ -413,22 +485,23 @@ export class BookingsService {
 
     if (!updated) {
       throw new BadRequestException(
-        `Check-in encerrado: todas as ${maxStudents} vagas desta aula foram preenchidas.`,
+        `Check-in encerrado: todas as ${maxStudents} vagas desta aula foram preenchidas. Você pode entrar na fila de espera.`,
       );
     }
 
     return this.findOne(bookingId, 'student');
   }
 
-  async checkOut(
-    bookingId: string,
-    studentId: string,
-  ): Promise<BookingDocument> {
+  async checkOut(bookingId: string, studentId: string) {
     if (!isValidObjectId(bookingId) || !isValidObjectId(studentId)) {
       throw new BadRequestException('ID da aula ou do aluno inválido.');
     }
 
-    const booking = await this.bookingModel.findById(bookingId).exec();
+    const [booking, student] = await Promise.all([
+      this.bookingModel.findById(bookingId).exec(),
+      this.studentModel.findById(studentId).exec(),
+    ]);
+
     if (!booking) {
       throw new NotFoundException('Aula não encontrada.');
     }
@@ -438,14 +511,149 @@ export class BookingsService {
       );
     }
 
+    const studentObjectId = new Types.ObjectId(studentId);
+    const wasEnrolled = (booking.students ?? []).some(
+      (id) => id.toString() === studentId,
+    );
+
     await this.bookingModel
       .updateOne(
         { _id: booking._id },
-        { $pull: { students: new Types.ObjectId(studentId) } },
+        { $pull: { students: studentObjectId } },
+      )
+      .exec();
+
+    if (wasEnrolled) {
+      const promoted =
+        booking.status !== BookingStatus.CANCELLED
+          ? await this.promoteFromWaitlist(bookingId)
+          : [];
+      const promotedStudentName = promoted[0]?.name ?? '';
+
+      await this.bookingModel
+        .updateOne(
+          { _id: booking._id },
+          {
+            $push: {
+              withdrawalHistory: {
+                student: studentObjectId,
+                studentName: student?.name ?? 'Aluno',
+                removedAt: new Date(),
+                removedBy: 'self',
+                promotedStudentName,
+              },
+            },
+          },
+        )
+        .exec();
+    }
+
+    return this.findOne(bookingId, 'student');
+  }
+
+  async joinWaitlist(bookingId: string, studentId: string) {
+    if (!isValidObjectId(bookingId) || !isValidObjectId(studentId)) {
+      throw new BadRequestException('ID da aula ou do aluno inválido.');
+    }
+
+    const [booking, student] = await Promise.all([
+      this.bookingModel.findById(bookingId).exec(),
+      this.studentModel.findById(studentId).exec(),
+    ]);
+
+    if (!booking) {
+      throw new NotFoundException('Aula não encontrada.');
+    }
+    if (!student || !student.active) {
+      throw new BadRequestException(
+        'Seu cadastro de aluno não está ativo para entrar na fila de espera.',
+      );
+    }
+    if (booking.status === BookingStatus.CANCELLED) {
+      throw new BadRequestException(
+        'Não é possível entrar na fila de espera de uma aula cancelada.',
+      );
+    }
+    if (booking.status === BookingStatus.COMPLETED) {
+      throw new BadRequestException(
+        'Não é possível entrar na fila de espera de uma aula já concluída.',
+      );
+    }
+
+    const studentIdStr = student._id.toString();
+    const alreadyEnrolled = (booking.students ?? []).some(
+      (id) => id.toString() === studentIdStr,
+    );
+    if (alreadyEnrolled) {
+      throw new ConflictException('Você já está inscrito nesta aula.');
+    }
+
+    const alreadyWaitlisted = (booking.waitlist ?? []).some(
+      (entry) => entry.student.toString() === studentIdStr,
+    );
+    if (alreadyWaitlisted) {
+      throw new ConflictException(
+        'Você já está na fila de espera desta aula.',
+      );
+    }
+
+    const maxStudents = booking.maxStudents || MAX_STUDENTS_PER_CLASS;
+    if ((booking.students?.length ?? 0) < maxStudents) {
+      throw new BadRequestException(
+        'Ainda há vagas disponíveis nesta aula. Faça o check-in diretamente!',
+      );
+    }
+
+    await this.ensureNoStudentConflict({
+      studentIds: [student._id],
+      date: booking.date,
+      startTime: booking.startTime,
+      endTime: booking.endTime,
+      excludeBookingId: booking._id,
+    });
+
+    const entry: WaitlistEntry = {
+      student: student._id,
+      joinedAt: new Date(),
+    };
+
+    await this.bookingModel
+      .updateOne(
+        {
+          _id: booking._id,
+          'waitlist.student': { $ne: student._id },
+        },
+        {
+          $push: { waitlist: entry },
+        },
       )
       .exec();
 
     return this.findOne(bookingId, 'student');
+  }
+
+  async leaveWaitlist(
+    bookingId: string,
+    studentId: string,
+    visibility: BookingVisibility = 'student',
+  ) {
+    if (!isValidObjectId(bookingId) || !isValidObjectId(studentId)) {
+      throw new BadRequestException('ID da aula ou do aluno inválido.');
+    }
+
+    const booking = await this.bookingModel.findById(bookingId).exec();
+    if (!booking) {
+      throw new NotFoundException('Aula não encontrada.');
+    }
+
+    await this.bookingModel
+      .updateOne(
+        { _id: booking._id },
+        { $pull: { waitlist: { student: new Types.ObjectId(studentId) } } },
+      )
+      .exec();
+
+    return this.findOne(bookingId, visibility);
   }
 
   async remove(id: string): Promise<{ deleted: boolean; id: string }> {
@@ -502,9 +710,9 @@ export class BookingsService {
       .sort({ startTime: 1, updatedAt: -1 });
 
     if (visibility !== 'public') {
-      bookingsQuery.populate(
-        this.getStudentPopulateOption(visibility === 'admin'),
-      );
+      bookingsQuery
+        .populate(this.getStudentPopulateOption(visibility))
+        .populate(this.getWaitlistPopulateOption(visibility));
     }
 
     const [courts, allBookings] = await Promise.all([
@@ -590,13 +798,15 @@ export class BookingsService {
 
   async getStats(date?: string, visibility: BookingVisibility = 'public') {
     const targetDate = date ?? this.getTodayDateString();
+    const isStaff = visibility === 'admin' || visibility === 'coach';
+
     const [schedule, activeStudentsCount, totalStudentsCount, courts] =
       await Promise.all([
         this.getDailySchedule(targetDate, visibility),
-        visibility === 'admin'
+        isStaff
           ? this.studentModel.countDocuments({ active: true }).exec()
           : Promise.resolve(0),
-        visibility === 'admin'
+        isStaff
           ? this.studentModel.countDocuments().exec()
           : Promise.resolve(0),
         this.courtModel.find().sort({ number: 1 }).exec(),
@@ -616,9 +826,9 @@ export class BookingsService {
       .limit(6);
 
     if (visibility !== 'public') {
-      upcomingQuery.populate(
-        this.getStudentPopulateOption(visibility === 'admin'),
-      );
+      upcomingQuery
+        .populate(this.getStudentPopulateOption(visibility))
+        .populate(this.getWaitlistPopulateOption(visibility));
     }
 
     const upcomingRaw = await upcomingQuery.exec();
@@ -650,6 +860,97 @@ export class BookingsService {
     };
   }
 
+  private async promoteFromWaitlist(
+    bookingId: string,
+  ): Promise<StudentDocument[]> {
+    const booking = await this.bookingModel
+      .findById(bookingId)
+      .populate('court')
+      .exec();
+
+    if (
+      !booking ||
+      booking.status === BookingStatus.CANCELLED ||
+      booking.status === BookingStatus.COMPLETED
+    ) {
+      return [];
+    }
+
+    const maxStudents = booking.maxStudents || MAX_STUDENTS_PER_CLASS;
+    const currentCount = booking.students?.length ?? 0;
+    const currentWaitlist = [...(booking.waitlist ?? [])].sort(
+      (a, b) => new Date(a.joinedAt).getTime() - new Date(b.joinedAt).getTime(),
+    );
+
+    if (currentCount >= maxStudents || currentWaitlist.length === 0) {
+      return [];
+    }
+
+    const promoted: StudentDocument[] = [];
+    const enrolledIds = new Set(
+      (booking.students ?? []).map((id) => id.toString()),
+    );
+    const remainingWaitlist: WaitlistEntry[] = [];
+
+    for (const entry of currentWaitlist) {
+      const candidateIdStr = entry.student.toString();
+
+      if (enrolledIds.has(candidateIdStr)) {
+        continue;
+      }
+
+      if (enrolledIds.size >= maxStudents) {
+        remainingWaitlist.push(entry);
+        continue;
+      }
+
+      const candidate = await this.studentModel.findById(entry.student).exec();
+      if (!candidate || !candidate.active) {
+        continue;
+      }
+
+      const hasConflict = await this.hasStudentConflict({
+        studentId: candidate._id,
+        date: booking.date,
+        startTime: booking.startTime,
+        endTime: booking.endTime,
+        excludeBookingId: booking._id,
+      });
+
+      if (hasConflict) {
+        // Keep candidate on waitlist in case their other class changes, skip to next eligible person
+        remainingWaitlist.push(entry);
+        continue;
+      }
+
+      enrolledIds.add(candidateIdStr);
+      booking.students.push(candidate._id);
+      promoted.push(candidate);
+    }
+
+    if (
+      promoted.length > 0 ||
+      remainingWaitlist.length !== currentWaitlist.length
+    ) {
+      booking.waitlist = remainingWaitlist;
+      await booking.save();
+    }
+
+    const court = booking.court as unknown as Court;
+    for (const student of promoted) {
+      await this.mailService.notifyPromotedFromWaitlist({
+        student: { name: student.name, email: student.email },
+        courtName: court?.name ?? 'Quadra',
+        date: booking.date,
+        startTime: booking.startTime,
+        endTime: booking.endTime,
+        classLevel: booking.classLevel,
+      });
+    }
+
+    return promoted;
+  }
+
   private serializeBookingForVisibility(
     booking: BookingDocument,
     visibility: BookingVisibility,
@@ -657,20 +958,48 @@ export class BookingsService {
     const obj = (
       typeof booking.toObject === 'function' ? booking.toObject() : booking
     ) as unknown as Record<string, unknown>;
-    const enrolledCount = Array.isArray(obj.students) ? obj.students.length : 0;
 
-    if (visibility === 'public') {
-      return {
-        ...obj,
-        students: [],
-        enrolledCount,
-      };
-    }
+    const rawStudents = Array.isArray(obj.students) ? obj.students : [];
+    const rawWaitlist = Array.isArray(obj.waitlist)
+      ? ([...obj.waitlist] as Array<{ joinedAt?: string | Date }>).sort(
+          (a, b) =>
+            new Date(a.joinedAt ?? 0).getTime() -
+            new Date(b.joinedAt ?? 0).getTime(),
+        )
+      : [];
+    const rawHistory = Array.isArray(obj.withdrawalHistory)
+      ? ([...obj.withdrawalHistory] as Array<{ removedAt?: string | Date }>).sort(
+          (a, b) =>
+            new Date(b.removedAt ?? 0).getTime() -
+            new Date(a.removedAt ?? 0).getTime(),
+        )
+      : [];
 
-    return {
+    const enrolledCount = rawStudents.length;
+    const waitlistCount = rawWaitlist.length;
+    const isStaff = visibility === 'admin' || visibility === 'coach';
+
+    const base: Record<string, unknown> = {
       ...obj,
       enrolledCount,
+      waitlistCount,
     };
+
+    // Withdrawal history is strictly visible ONLY to Admin and Coaches (Professors)
+    if (isStaff) {
+      base.withdrawalHistory = rawHistory;
+    } else {
+      delete base.withdrawalHistory;
+    }
+
+    if (visibility === 'public') {
+      base.students = [];
+      base.waitlist = [];
+      return base;
+    }
+
+    base.waitlist = rawWaitlist;
+    return base;
   }
 
   private async validateAndResolveStudents(
@@ -781,6 +1110,27 @@ export class BookingsService {
     }
   }
 
+  private async hasStudentConflict(params: {
+    studentId: Types.ObjectId;
+    date: string;
+    startTime: string;
+    endTime: string;
+    excludeBookingId?: Types.ObjectId;
+  }): Promise<boolean> {
+    const filter: Record<string, unknown> = {
+      date: params.date,
+      status: { $ne: BookingStatus.CANCELLED },
+      startTime: { $lt: params.endTime },
+      endTime: { $gt: params.startTime },
+      students: params.studentId,
+    };
+    if (params.excludeBookingId) {
+      filter._id = { $ne: params.excludeBookingId };
+    }
+    const existing = await this.bookingModel.findOne(filter).exec();
+    return Boolean(existing);
+  }
+
   private async ensureNoStudentConflict(params: {
     studentIds: Types.ObjectId[];
     date: string;
@@ -856,10 +1206,16 @@ export class BookingsService {
     return h * 60 + m;
   }
 
-  private getStudentPopulateOption(includePrivateStudentFields: boolean) {
-    return includePrivateStudentFields
+  private getStudentPopulateOption(visibility: BookingVisibility) {
+    return visibility === 'admin' || visibility === 'coach'
       ? { path: 'students' }
       : { path: 'students', select: STUDENT_PUBLIC_FIELDS };
+  }
+
+  private getWaitlistPopulateOption(visibility: BookingVisibility) {
+    return visibility === 'admin' || visibility === 'coach'
+      ? { path: 'waitlist.student' }
+      : { path: 'waitlist.student', select: STUDENT_PUBLIC_FIELDS };
   }
 
   private getTodayDateString(): string {

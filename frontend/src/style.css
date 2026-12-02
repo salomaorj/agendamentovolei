@@ -1056,6 +1056,123 @@ h4 {
   color: #14533e;
 }
 
+.class-waitlist-pill {
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: #fff;
+  background: #c87a19;
+  padding: 0.08rem 0.45rem;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.staff-section-box {
+  padding: 0.85rem 0.95rem;
+  border-radius: var(--radius-md);
+  background: var(--sand-50);
+  border: 1px solid var(--border);
+}
+
+.staff-section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+  font-size: 0.83rem;
+  font-weight: 700;
+  color: var(--ink-900);
+}
+
+.waitlist-box {
+  padding: 0.85rem 0.95rem;
+  border-radius: var(--radius-md);
+  background: #fffaf2;
+  border: 1px solid #f0cfa0;
+}
+
+.waitlist-count-pill {
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #9a4700;
+  background: #ffeed6;
+  padding: 0.12rem 0.52rem;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.waitlist-list,
+.history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+.waitlist-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.4rem 0.6rem;
+  border-radius: var(--radius-sm);
+  background: #ffffff;
+  border: 1px solid #f0e1cc;
+  font-size: 0.82rem;
+}
+
+.waitlist-row.is-me {
+  background: #eefaf6;
+  border-color: #8ccbb6;
+}
+
+.waitlist-pos {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 20px;
+  padding: 0 0.3rem;
+  border-radius: 999px;
+  background: #ffeed6;
+  color: #9a4700;
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+
+.history-box {
+  padding: 0.85rem 0.95rem;
+  border-radius: var(--radius-md);
+  background: #fff7f7;
+  border: 1px solid #f4c6c6;
+}
+
+.history-count-pill {
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #9b1c1c;
+  background: #fde8e8;
+  padding: 0.12rem 0.52rem;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.history-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.65rem;
+  padding: 0.45rem 0.65rem;
+  border-radius: var(--radius-sm);
+  background: #ffffff;
+  border: 1px solid #f4d5d5;
+}
+
 /* Responsive */
 @media (max-width: 1260px) {
   .app-header-inner {

@@ -6,6 +6,7 @@ export type UserDocument = HydratedDocument<User>;
 
 export enum UserRole {
   ADMIN = 'admin',
+  COACH = 'coach',
   STUDENT = 'student',
 }
 

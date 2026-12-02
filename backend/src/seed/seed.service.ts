@@ -182,6 +182,18 @@ export class SeedService implements OnApplicationBootstrap {
           { $set: { classLevel: ClassLevel.INICIANTE } },
         )
         .exec(),
+      this.bookingModel
+        .updateMany(
+          { waitlist: { $exists: false } },
+          { $set: { waitlist: [] } },
+        )
+        .exec(),
+      this.bookingModel
+        .updateMany(
+          { withdrawalHistory: { $exists: false } },
+          { $set: { withdrawalHistory: [] } },
+        )
+        .exec(),
     ]);
   }
 

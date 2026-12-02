@@ -13,7 +13,8 @@ import { useAuth } from './composables/useAuth';
 const route = useRoute();
 const router = useRouter();
 const { openCreate } = useBookingModal();
-const { state: authState, isAuthenticated, isAdmin, logout } = useAuth();
+const { state: authState, isAuthenticated, isAdmin, isCoach, logout } =
+  useAuth();
 
 const passwordModalVisible = ref(false);
 
@@ -22,6 +23,11 @@ const adminNavItems = [
   { to: '/agendamentos', label: 'Aulas', icon: 'pi pi-list' },
   { to: '/alunos', label: 'Alunos', icon: 'pi pi-users' },
   { to: '/quadras', label: 'Quadras (2)', icon: 'pi pi-map-marker' },
+];
+
+const coachNavItems = [
+  { to: '/', label: 'Grade das Quadras', icon: 'pi pi-calendar' },
+  { to: '/agendamentos', label: 'Aulas & Histórico', icon: 'pi pi-history' },
 ];
 
 const studentNavItems = [
@@ -35,7 +41,21 @@ const publicNavItems = [
 
 const navItems = computed(() => {
   if (!isAuthenticated.value) return publicNavItems;
-  return isAdmin.value ? adminNavItems : studentNavItems;
+  if (isAdmin.value) return adminNavItems;
+  if (isCoach.value) return coachNavItems;
+  return studentNavItems;
+});
+
+const roleLabel = computed(() => {
+  if (isAdmin.value) return 'Admin';
+  if (isCoach.value) return 'Professor';
+  return 'Aluno';
+});
+
+const roleSeverity = computed<'warn' | 'success' | 'info'>(() => {
+  if (isAdmin.value) return 'warn';
+  if (isCoach.value) return 'success';
+  return 'info';
 });
 
 const isAuthRoute = computed(() => route.name === 'auth');
@@ -116,10 +136,7 @@ async function handleLogout() {
             />
 
             <div class="user-chip">
-              <Tag
-                :value="isAdmin ? 'Admin' : 'Aluno'"
-                :severity="isAdmin ? 'warn' : 'info'"
-              />
+              <Tag :value="roleLabel" :severity="roleSeverity" />
               <span class="user-chip-name">{{ authState.user?.name }}</span>
               <Button
                 icon="pi pi-key"

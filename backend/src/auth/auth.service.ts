@@ -2,11 +2,12 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
+  NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { JwtService } from '@nestjs/jwt';
-import { Model } from 'mongoose';
+import { isValidObjectId, Model } from 'mongoose';
 import { User, UserDocument, UserRole } from './schemas/user.schema.js';
 import {
   Student,
@@ -16,6 +17,7 @@ import {
 import { LoginDto } from './dto/login.dto.js';
 import { RegisterDto } from './dto/register.dto.js';
 import { ChangePasswordDto } from './dto/change-password.dto.js';
+import { CreateCoachDto } from './dto/create-coach.dto.js';
 import { hashPassword, verifyPassword } from './password.util.js';
 import type { AuthJwtPayload } from './auth.types.js';
 
@@ -144,6 +146,63 @@ export class AuthService {
     await user.save();
 
     return { updated: true };
+  }
+
+  async listCoaches() {
+    const coaches = await this.userModel
+      .find({ role: UserRole.COACH })
+      .sort({ name: 1 })
+      .exec();
+
+    return coaches.map((coach) => ({
+      id: coach._id.toString(),
+      name: coach.name,
+      email: coach.email,
+      role: coach.role,
+      active: coach.active,
+    }));
+  }
+
+  async createCoach(dto: CreateCoachDto) {
+    const email = dto.email.trim().toLowerCase();
+    const existing = await this.userModel.findOne({ email }).exec();
+    if (existing) {
+      throw new ConflictException(
+        'Já existe uma conta cadastrada com este e-mail.',
+      );
+    }
+
+    const passwordHash = await hashPassword(dto.password);
+    const created = await new this.userModel({
+      name: dto.name.trim(),
+      email,
+      passwordHash,
+      role: UserRole.COACH,
+      student: null,
+      active: true,
+    }).save();
+
+    return {
+      id: created._id.toString(),
+      name: created.name,
+      email: created.email,
+      role: created.role,
+      active: created.active,
+    };
+  }
+
+  async removeCoach(id: string) {
+    if (!isValidObjectId(id)) {
+      throw new BadRequestException('ID do professor inválido.');
+    }
+    const coach = await this.userModel
+      .findOne({ _id: id, role: UserRole.COACH })
+      .exec();
+    if (!coach) {
+      throw new NotFoundException('Conta de professor não encontrada.');
+    }
+    await this.userModel.deleteOne({ _id: coach._id }).exec();
+    return { deleted: true, id };
   }
 
   private async buildAuthResponse(
