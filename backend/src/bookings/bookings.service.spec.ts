@@ -132,7 +132,7 @@ describe('BookingsService', () => {
     ).rejects.toThrow(BadRequestException);
   });
 
-  it('deve rejeitar aula que não seja de hora em hora (ex: 08:30 ou duração de 2h)', async () => {
+  it('deve rejeitar horário final anterior/igual ao inicial ou duração menor que 15 minutos', async () => {
     mockCourtModel.findById.mockReturnValue({
       exec: vi.fn().mockResolvedValue(mockCourt),
     });
@@ -141,8 +141,8 @@ describe('BookingsService', () => {
       service.create({
         courtId: courtId.toString(),
         date: '2026-12-05',
-        startTime: '08:30',
-        endTime: '09:30',
+        startTime: '18:00',
+        endTime: '18:00',
       }),
     ).rejects.toThrow(BadRequestException);
 
@@ -150,8 +150,17 @@ describe('BookingsService', () => {
       service.create({
         courtId: courtId.toString(),
         date: '2026-12-05',
-        startTime: '08:00',
-        endTime: '10:00',
+        startTime: '18:00',
+        endTime: '18:10',
+      }),
+    ).rejects.toThrow(BadRequestException);
+
+    await expect(
+      service.create({
+        courtId: courtId.toString(),
+        date: '2026-12-05',
+        startTime: '21:30',
+        endTime: '22:30',
       }),
     ).rejects.toThrow(BadRequestException);
   });

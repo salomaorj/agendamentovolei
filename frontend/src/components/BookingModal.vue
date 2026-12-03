@@ -34,10 +34,12 @@ import {
   formatDateISO,
   formatDateShortPtBR,
   formatDateTimePtBR,
-  generateHourlySlots,
+  formatDurationLabel,
   getClassLevelStyle,
   getStatusMeta,
+  minutesToTime,
   parseDateISO,
+  timeToMinutes,
 } from '../utils/date';
 import { useBookingModal } from '../composables/useBookingModal';
 
@@ -82,6 +84,7 @@ const form = reactive<{
   classLevel: ClassLevel;
   dateObj: Date;
   startTime: string;
+  endTime: string;
   coachName: string;
   status: BookingStatus;
   cancellationReason: string;
@@ -97,6 +100,7 @@ const form = reactive<{
   classLevel: 'Iniciante',
   dateObj: new Date(),
   startTime: '08:00',
+  endTime: '09:00',
   coachName: '',
   status: 'confirmed',
   cancellationReason: '',
@@ -119,13 +123,26 @@ const selectedCourt = computed(() =>
   courts.value.find((c) => c._id === form.courtId),
 );
 
-const hourlySlotOptions = computed(() => {
-  const open = selectedCourt.value?.openTime || '06:00';
-  const closeTime = selectedCourt.value?.closeTime || '22:00';
-  return generateHourlySlots(open, closeTime);
+const durationLabel = computed(() => {
+  if (!form.startTime || !form.endTime) return '';
+  return formatDurationLabel(form.startTime, form.endTime);
 });
 
-const computedEndTime = computed(() => addOneHour(form.startTime));
+function handleStartTimeChange(nextStart: string | undefined) {
+  const value = (nextStart ?? '').trim();
+  form.startTime = value;
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) return;
+
+  const startMins = timeToMinutes(value);
+  const closeMins = selectedCourt.value?.closeTime
+    ? timeToMinutes(selectedCourt.value.closeTime)
+    : 23 * 60 + 59;
+  const autoEndMins = Math.min(startMins + 60, closeMins);
+  form.endTime =
+    autoEndMins > startMins
+      ? minutesToTime(autoEndMins)
+      : minutesToTime(Math.min(startMins + 60, 23 * 60 + 59));
+}
 
 const selectableStudents = computed(() => {
   const enrolledIds = new Set(
@@ -229,12 +246,6 @@ async function handleRemoveFromWaitlist(studentId: string) {
   }
 }
 
-watch(hourlySlotOptions, (slots) => {
-  if (slots.length > 0 && !slots.some((s) => s.startTime === form.startTime)) {
-    form.startTime = slots[0].startTime;
-  }
-});
-
 async function loadOptions() {
   loadingOptions.value = true;
   try {
@@ -288,6 +299,7 @@ watch(
       form.classLevel = b.classLevel || 'Iniciante';
       form.dateObj = parseDateISO(b.date);
       form.startTime = b.startTime;
+      form.endTime = b.endTime || addOneHour(b.startTime);
       form.coachName = b.coachName ?? '';
       form.status = b.status;
       form.cancellationReason = b.cancellationReason ?? '';
@@ -314,6 +326,7 @@ watch(
         ? parseDateISO(state.preset.date)
         : new Date();
       form.startTime = state.preset.startTime || '08:00';
+      form.endTime = state.preset.endTime || addOneHour(form.startTime);
       form.coachName = '';
       form.status = 'confirmed';
       form.cancellationReason = '';
@@ -414,6 +427,18 @@ async function handleSubmit() {
     errorMessage.value = 'Selecione Quadra 1 ou Quadra 2.';
     return;
   }
+  if (
+    !/^([01]\d|2[0-3]):[0-5]\d$/.test(form.startTime) ||
+    !/^([01]\d|2[0-3]):[0-5]\d$/.test(form.endTime)
+  ) {
+    errorMessage.value = 'Informe horários inicial e final válidos (HH:MM).';
+    return;
+  }
+  if (timeToMinutes(form.endTime) <= timeToMinutes(form.startTime)) {
+    errorMessage.value =
+      'O horário final da aula deve ser posterior ao horário inicial.';
+    return;
+  }
   if (form.studentIds.length > MAX_STUDENTS_PER_CLASS) {
     errorMessage.value = `Cada aula permite no máximo ${MAX_STUDENTS_PER_CLASS} alunos.`;
     return;
@@ -442,7 +467,7 @@ async function handleSubmit() {
     classLevel: form.classLevel,
     date: startDateISO,
     startTime: form.startTime,
-    endTime: computedEndTime.value,
+    endTime: form.endTime,
     coachName: form.coachName.trim(),
     status: form.status,
     cancellationReason:
@@ -635,43 +660,64 @@ function handleDelete(scope: 'single' | 'future' = 'single') {
 
       <div class="form-row">
         <div class="form-field">
-          <label for="booking-slot">Horário da Aula (1h) *</label>
-          <Select
-            id="booking-slot"
-            v-model="form.startTime"
-            :options="hourlySlotOptions"
-            optionLabel="label"
-            optionValue="startTime"
-            placeholder="Escolha o horário"
+          <label for="booking-start-time">Horário Inicial *</label>
+          <InputText
+            id="booking-start-time"
+            :modelValue="form.startTime"
+            type="time"
             fluid
+            @update:modelValue="handleStartTimeChange"
           />
         </div>
 
         <div class="form-field">
-          <label for="booking-level">Nível da Turma *</label>
-          <Select
-            id="booking-level"
-            v-model="form.classLevel"
-            :options="CLASS_LEVELS"
-            placeholder="Selecione o nível"
+          <label for="booking-end-time">
+            Horário Final *
+            <span
+              v-if="durationLabel && durationLabel !== '—'"
+              class="tabular-nums"
+              style="
+                font-weight: 500;
+                color: var(--ink-500);
+                margin-left: 0.25rem;
+              "
+            >
+              ({{ durationLabel }})
+            </span>
+          </label>
+          <InputText
+            id="booking-end-time"
+            v-model="form.endTime"
+            type="time"
             fluid
-          >
-            <template #value="{ value }">
-              <span
-                v-if="value"
-                class="level-pill"
-                :style="getClassLevelStyle(value)"
-              >
-                {{ value }}
-              </span>
-            </template>
-            <template #option="{ option }">
-              <span class="level-pill" :style="getClassLevelStyle(option)">
-                {{ option }}
-              </span>
-            </template>
-          </Select>
+          />
         </div>
+      </div>
+
+      <div class="form-field">
+        <label for="booking-level">Nível da Turma *</label>
+        <Select
+          id="booking-level"
+          v-model="form.classLevel"
+          :options="CLASS_LEVELS"
+          placeholder="Selecione o nível"
+          fluid
+        >
+          <template #value="{ value }">
+            <span
+              v-if="value"
+              class="level-pill"
+              :style="getClassLevelStyle(value)"
+            >
+              {{ value }}
+            </span>
+          </template>
+          <template #option="{ option }">
+            <span class="level-pill" :style="getClassLevelStyle(option)">
+              {{ option }}
+            </span>
+          </template>
+        </Select>
       </div>
 
       <!-- Weekly Recurrence Controls (Create Mode) -->

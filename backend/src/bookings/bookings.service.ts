@@ -358,9 +358,9 @@ export class BookingsService {
     const startTime = dto.startTime ?? existing.startTime;
     const endTime =
       dto.endTime ??
-      (dto.startTime !== undefined
+      (dto.startTime !== undefined && dto.startTime !== existing.startTime
         ? this.addOneHour(startTime)
-        : this.normalizeEndTime(startTime, existing.endTime));
+        : existing.endTime);
     const status = dto.status ?? existing.status;
 
     const court = await this.courtModel.findById(courtId).exec();
@@ -1823,15 +1823,15 @@ export class BookingsService {
     const openMinutes = this.timeToMinutes(court.openTime);
     const closeMinutes = this.timeToMinutes(court.closeTime);
 
-    if (startMinutes % 60 !== 0 || endMinutes % 60 !== 0) {
+    if (endMinutes <= startMinutes) {
       throw new BadRequestException(
-        'As aulas são realizadas de hora em hora (horários cheios, ex: 08:00 às 09:00).',
+        'O horário final da aula deve ser posterior ao horário inicial.',
       );
     }
 
-    if (endMinutes - startMinutes !== 60) {
+    if (endMinutes - startMinutes < 15) {
       throw new BadRequestException(
-        'Cada aula deve ter duração fixa de 1 hora (de hora em hora).',
+        'A aula deve ter duração mínima de 15 minutos.',
       );
     }
 
@@ -1957,16 +1957,10 @@ export class BookingsService {
   }
 
   private addOneHour(time: string): string {
-    const minutes = this.timeToMinutes(time) + 60;
+    const minutes = Math.min(this.timeToMinutes(time) + 60, 23 * 60 + 59);
     const h = Math.floor(minutes / 60);
     const m = minutes % 60;
     return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
-  }
-
-  private normalizeEndTime(startTime: string, currentEndTime: string): string {
-    const diff =
-      this.timeToMinutes(currentEndTime) - this.timeToMinutes(startTime);
-    return diff === 60 ? currentEndTime : this.addOneHour(startTime);
   }
 
   private timeToMinutes(time: string): number {

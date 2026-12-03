@@ -21,7 +21,6 @@ import {
 } from '../schemas/booking.schema.js';
 
 const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
-const HOURLY_TIME_REGEX = /^([01]\d|2[0-3]):00$/;
 const TIME_HHMM_REGEX = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 export class CreateBookingDto {
@@ -59,22 +58,22 @@ export class CreateBookingDto {
   date: string;
 
   @ApiProperty({
-    example: '08:00',
-    description: 'Horário de início da aula em hora cheia (HH:00)',
+    example: '18:00',
+    description: 'Horário inicial da aula (HH:MM)',
   })
-  @Matches(HOURLY_TIME_REGEX, {
-    message: 'As aulas são de hora em hora (informe o início no formato HH:00).',
+  @Matches(TIME_HHMM_REGEX, {
+    message: 'Informe o horário inicial no formato HH:MM.',
   })
   startTime: string;
 
   @ApiPropertyOptional({
-    example: '09:00',
+    example: '19:00',
     description:
-      'Horário de término (opcional — calculado automaticamente como início + 1h)',
+      'Horário final da aula (HH:MM — se omitido, calculado automaticamente como início + 1h)',
   })
   @IsOptional()
-  @Matches(HOURLY_TIME_REGEX, {
-    message: 'O horário de término deve ser em hora cheia (formato HH:00).',
+  @Matches(TIME_HHMM_REGEX, {
+    message: 'Informe o horário final no formato HH:MM.',
   })
   endTime?: string;
 
