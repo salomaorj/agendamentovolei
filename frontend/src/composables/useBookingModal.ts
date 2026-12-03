@@ -71,7 +71,10 @@ export function useBookingModal() {
       repeatDaysOfWeek: booking.recurrenceDaysOfWeek
         ? [...booking.recurrenceDaysOfWeek]
         : [],
-      repeatEndDate: booking.recurrenceEndDate || undefined,
+      repeatEndDate:
+        booking.recurrenceEndDate && booking.recurrenceEndDate > booking.date
+          ? booking.recurrenceEndDate
+          : undefined,
       checkinOpenDaysBefore:
         booking.checkinOpenDaysBefore !== undefined &&
         booking.checkinOpenDaysBefore !== null

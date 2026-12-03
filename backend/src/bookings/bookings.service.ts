@@ -454,6 +454,11 @@ export class BookingsService {
       const preIds = studentObjectIds.map((idObj) => idObj.toString());
 
       for (const future of futureBookings) {
+        if (dto.classLevel !== undefined) future.classLevel = dto.classLevel;
+        if (dto.coachName !== undefined) {
+          future.coachName = dto.coachName.trim();
+        }
+        if (dto.notes !== undefined) future.notes = dto.notes.trim();
         future.checkinOpenDaysBefore = nextCheckinDaysBefore;
         future.checkinOpenTime = nextCheckinOpenTime;
         future.checkinOpensAt = this.computeCheckinOpensAt(

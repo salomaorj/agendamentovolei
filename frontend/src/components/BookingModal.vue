@@ -190,15 +190,13 @@ const editingRecurrenceDaysLabel = computed(() =>
   formatWeekdaysLabel(state.editingBooking?.recurrenceDaysOfWeek ?? []),
 );
 
-const recurrencePreview = computed(() => {
-  if (form.repeatDaysOfWeek.length === 0) return '';
+const recurrenceCount = computed(() => {
+  if (form.repeatDaysOfWeek.length === 0) return 0;
   const startISO = formatDateISO(form.dateObj);
   const endISO = form.repeatEndDateObj
     ? formatDateISO(form.repeatEndDateObj)
     : addDaysISO(startISO, 364);
-  if (endISO < startISO) {
-    return 'A data de término deve ser igual ou posterior à data inicial.';
-  }
+  if (endISO < startISO) return 0;
 
   const daySet = new Set(form.repeatDaysOfWeek);
   const [sy, sm, sd] = startISO.split('-').map(Number);
@@ -210,7 +208,20 @@ const recurrencePreview = computed(() => {
     if (daySet.has(cursor.getUTCDay())) count += 1;
     cursor.setUTCDate(cursor.getUTCDate() + 1);
   }
+  return count;
+});
 
+const recurrencePreview = computed(() => {
+  if (form.repeatDaysOfWeek.length === 0) return '';
+  const startISO = formatDateISO(form.dateObj);
+  const endISO = form.repeatEndDateObj
+    ? formatDateISO(form.repeatEndDateObj)
+    : addDaysISO(startISO, 364);
+  if (endISO < startISO) {
+    return 'A data de término deve ser igual ou posterior à data inicial.';
+  }
+
+  const count = recurrenceCount.value;
   const daysText = formatWeekdaysLabel(form.repeatDaysOfWeek);
   const rangeText = `${formatDateShortPtBR(startISO)} até ${formatDateShortPtBR(endISO)}`;
   return `Repete em ${daysText} (${rangeText}) — ${count} ${count === 1 ? 'aula será criada' : 'aulas serão criadas'} automaticamente.`;
@@ -315,76 +326,90 @@ function handleDuplicateCurrent() {
     severity: 'info',
     summary: 'Duplicando aula',
     detail:
-      'Campos pré-preenchidos. Ajuste data, horário ou quadra e clique em Criar Aula.',
+      'Campos pré-preenchidos. Ajuste data, horário, quadra ou repetição e salve.',
     life: 3200,
   });
 }
 
+function hydrateFormFromModalState() {
+  errorMessage.value = '';
+  showQuickAdd.value = false;
+  quickStudent.name = '';
+  quickStudent.phone = '';
+
+  if (state.editingBooking) {
+    const b = state.editingBooking;
+    form.courtId = b.court?._id ?? '';
+    form.studentIds = (b.students ?? []).map((s) => s._id);
+    form.classLevel = b.classLevel || 'Iniciante';
+    form.dateObj = parseDateISO(b.date);
+    form.startTime = b.startTime;
+    form.endTime = b.endTime || addOneHour(b.startTime);
+    form.coachName = b.coachName ?? '';
+    form.status = b.status;
+    form.cancellationReason = b.cancellationReason ?? '';
+    form.notes = b.notes ?? '';
+    form.repeatDaysOfWeek = [];
+    form.repeatEndDateObj = null;
+    form.checkinOpenDaysBefore =
+      b.checkinOpenDaysBefore !== undefined && b.checkinOpenDaysBefore !== null
+        ? b.checkinOpenDaysBefore
+        : null;
+    form.checkinOpenTime = b.checkinOpenTime || '08:00';
+    form.applyToFutureSeries = false;
+    editRecurrenceEndObj.value = b.recurrenceEndDate
+      ? parseDateISO(b.recurrenceEndDate)
+      : null;
+  } else {
+    const firstAvailableCourt =
+      courts.value.find((c) => c.status === 'available') ?? courts.value[0];
+
+    form.courtId = state.preset.courtId || firstAvailableCourt?._id || '';
+    form.studentIds = state.preset.studentIds
+      ? [...state.preset.studentIds]
+      : [];
+    form.classLevel = state.preset.classLevel || 'Iniciante';
+    form.dateObj = state.preset.date
+      ? parseDateISO(state.preset.date)
+      : new Date();
+    form.startTime = state.preset.startTime || '08:00';
+    form.endTime = state.preset.endTime || addOneHour(form.startTime);
+    form.coachName = state.preset.coachName ?? '';
+    form.status = state.preset.status || 'confirmed';
+    form.cancellationReason = '';
+    form.notes = state.preset.notes ?? '';
+    form.repeatDaysOfWeek = state.preset.repeatDaysOfWeek
+      ? [...state.preset.repeatDaysOfWeek]
+      : [];
+    form.repeatEndDateObj = state.preset.repeatEndDate
+      ? parseDateISO(state.preset.repeatEndDate)
+      : null;
+    form.checkinOpenDaysBefore =
+      state.preset.checkinOpenDaysBefore !== undefined &&
+      state.preset.checkinOpenDaysBefore !== null
+        ? state.preset.checkinOpenDaysBefore
+        : null;
+    form.checkinOpenTime = state.preset.checkinOpenTime || '08:00';
+    form.applyToFutureSeries = false;
+    editRecurrenceEndObj.value = null;
+  }
+}
+
 watch(
   () => [state.visible, state.openNonce] as const,
-  async ([isVisible]) => {
+  async ([isVisible, nonce]) => {
     if (!isVisible) return;
-    errorMessage.value = '';
-    showQuickAdd.value = false;
-    quickStudent.name = '';
-    quickStudent.phone = '';
+    // Hydrate immediately and synchronously BEFORE awaiting network options
+    // so fast clicks (e.g., selecting weekdays right after clicking Duplicar) are NEVER overwritten.
+    hydrateFormFromModalState();
+
     await loadOptions();
 
-    if (state.editingBooking) {
-      const b = state.editingBooking;
-      form.courtId = b.court?._id ?? '';
-      form.studentIds = (b.students ?? []).map((s) => s._id);
-      form.classLevel = b.classLevel || 'Iniciante';
-      form.dateObj = parseDateISO(b.date);
-      form.startTime = b.startTime;
-      form.endTime = b.endTime || addOneHour(b.startTime);
-      form.coachName = b.coachName ?? '';
-      form.status = b.status;
-      form.cancellationReason = b.cancellationReason ?? '';
-      form.notes = b.notes ?? '';
-      form.repeatDaysOfWeek = [];
-      form.repeatEndDateObj = null;
-      form.checkinOpenDaysBefore =
-        b.checkinOpenDaysBefore !== undefined && b.checkinOpenDaysBefore !== null
-          ? b.checkinOpenDaysBefore
-          : null;
-      form.checkinOpenTime = b.checkinOpenTime || '08:00';
-      form.applyToFutureSeries = false;
-      editRecurrenceEndObj.value = b.recurrenceEndDate
-        ? parseDateISO(b.recurrenceEndDate)
-        : null;
-    } else {
+    // Only fill default courtId if still empty and modal hasn't been reopened since
+    if (nonce === state.openNonce && !form.courtId && courts.value.length > 0) {
       const firstAvailableCourt =
         courts.value.find((c) => c.status === 'available') ?? courts.value[0];
-
-      form.courtId = state.preset.courtId || firstAvailableCourt?._id || '';
-      form.studentIds = state.preset.studentIds
-        ? [...state.preset.studentIds]
-        : [];
-      form.classLevel = state.preset.classLevel || 'Iniciante';
-      form.dateObj = state.preset.date
-        ? parseDateISO(state.preset.date)
-        : new Date();
-      form.startTime = state.preset.startTime || '08:00';
-      form.endTime = state.preset.endTime || addOneHour(form.startTime);
-      form.coachName = state.preset.coachName ?? '';
-      form.status = state.preset.status || 'confirmed';
-      form.cancellationReason = '';
-      form.notes = state.preset.notes ?? '';
-      form.repeatDaysOfWeek = state.preset.repeatDaysOfWeek
-        ? [...state.preset.repeatDaysOfWeek]
-        : [];
-      form.repeatEndDateObj = state.preset.repeatEndDate
-        ? parseDateISO(state.preset.repeatEndDate)
-        : null;
-      form.checkinOpenDaysBefore =
-        state.preset.checkinOpenDaysBefore !== undefined &&
-        state.preset.checkinOpenDaysBefore !== null
-          ? state.preset.checkinOpenDaysBefore
-          : null;
-      form.checkinOpenTime = state.preset.checkinOpenTime || '08:00';
-      form.applyToFutureSeries = false;
-      editRecurrenceEndObj.value = null;
+      form.courtId = firstAvailableCourt?._id || '';
     }
   },
 );
@@ -496,10 +521,11 @@ async function handleSubmit() {
   const repeatEndDateISO = form.repeatEndDateObj
     ? formatDateISO(form.repeatEndDateObj)
     : undefined;
+  const repeatDays = [...form.repeatDaysOfWeek].sort((a, b) => a - b);
 
   if (
     !isEditing.value &&
-    form.repeatDaysOfWeek.length > 0 &&
+    repeatDays.length > 0 &&
     repeatEndDateISO &&
     repeatEndDateISO < startDateISO
   ) {
@@ -511,7 +537,7 @@ async function handleSubmit() {
   saving.value = true;
   const payload = {
     courtId: form.courtId,
-    studentIds: form.studentIds,
+    studentIds: [...form.studentIds],
     classLevel: form.classLevel,
     date: startDateISO,
     startTime: form.startTime,
@@ -529,9 +555,9 @@ async function handleSubmit() {
     ...(isEditing.value && isEditingRecurring.value && form.applyToFutureSeries
       ? { applyToFutureSeries: true }
       : {}),
-    ...(!isEditing.value && form.repeatDaysOfWeek.length > 0
+    ...(!isEditing.value && repeatDays.length > 0
       ? {
-          repeatDaysOfWeek: form.repeatDaysOfWeek,
+          repeatDaysOfWeek: repeatDays,
           ...(repeatEndDateISO ? { repeatEndDate: repeatEndDateISO } : {}),
         }
       : {}),
@@ -552,16 +578,22 @@ async function handleSubmit() {
       });
     } else {
       const created = await bookingsApi.create(payload);
-      if (created.createdCount && created.createdCount > 1) {
+      const createdCount = created.createdCount ?? 1;
+      const skippedCount = created.skippedCount ?? 0;
+
+      if (repeatDays.length > 0) {
         const skippedNote =
-          created.skippedCount && created.skippedCount > 0
-            ? ` (${created.skippedCount} data(s) pulada(s) por já estarem ocupadas)`
+          skippedCount > 0
+            ? ` (${skippedCount} data(s) pulada(s) por já estarem ocupadas nesse horário/quadra ou por conflito de aluno)`
             : '';
         toast.add({
-          severity: 'success',
-          summary: `${created.createdCount} aulas recorrentes criadas`,
-          detail: `Horário ${payload.startTime}–${payload.endTime} cadastrado automaticamente até ${formatDateShortPtBR(created.recurrenceEndDate || startDateISO)}${skippedNote}.`,
-          life: 4800,
+          severity: skippedCount > 0 && createdCount <= 1 ? 'warn' : 'success',
+          summary:
+            createdCount === 1
+              ? '1 aula criada na série'
+              : `${createdCount} aulas recorrentes criadas`,
+          detail: `Horário ${payload.startTime}–${payload.endTime} até ${formatDateShortPtBR(created.recurrenceEndDate || startDateISO)}${skippedNote}.`,
+          life: 5200,
         });
       } else {
         toast.add({
@@ -1391,8 +1423,8 @@ function handleDelete(scope: 'single' | 'future' = 'single') {
                 ? form.status === 'cancelled'
                   ? 'Confirmar Cancelamento'
                   : 'Salvar Alterações'
-                : form.repeatDaysOfWeek.length > 0
-                  ? 'Criar Aulas Recorrentes'
+                : form.repeatDaysOfWeek.length > 0 && recurrenceCount > 1
+                  ? `Criar ${recurrenceCount} Aulas Recorrentes`
                   : 'Criar Aula'
             "
             :severity="form.status === 'cancelled' ? 'warn' : undefined"
