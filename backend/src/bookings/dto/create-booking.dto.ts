@@ -12,6 +12,7 @@ import {
   Max,
   MaxLength,
   Min,
+  ValidateIf,
 } from 'class-validator';
 import {
   BookingStatus,
@@ -21,6 +22,7 @@ import {
 
 const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 const HOURLY_TIME_REGEX = /^([01]\d|2[0-3]):00$/;
+const TIME_HHMM_REGEX = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 export class CreateBookingDto {
   @ApiProperty({ description: 'ID da quadra (Quadra 1 ou Quadra 2)' })
@@ -29,7 +31,7 @@ export class CreateBookingDto {
   courtId: string;
 
   @ApiPropertyOptional({
-    description: `IDs dos alunos matriculados na aula (até ${MAX_STUDENTS_PER_CLASS} alunos)`,
+    description: `IDs dos alunos pré-cadastrados/matriculados na aula (até ${MAX_STUDENTS_PER_CLASS} alunos)`,
     type: [String],
   })
   @IsOptional()
@@ -126,4 +128,29 @@ export class CreateBookingDto {
     message: 'A data de término deve estar no formato YYYY-MM-DD.',
   })
   repeatEndDate?: string;
+
+  @ApiPropertyOptional({
+    example: 1,
+    nullable: true,
+    description:
+      'Quantos dias antes da aula o check-in libera para alunos (null = imediato, 0 = mesmo dia, 1 = dia anterior)',
+  })
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @IsInt({ message: 'Dias de antecedência deve ser um número inteiro.' })
+  @Min(0, { message: 'Dias de antecedência deve ser no mínimo 0 (mesmo dia).' })
+  @Max(30, { message: 'Dias de antecedência deve ser no máximo 30 dias.' })
+  checkinOpenDaysBefore?: number | null;
+
+  @ApiPropertyOptional({
+    example: '18:00',
+    description:
+      'Horário (HH:MM, Brasília) em que o check-in é liberado no dia configurado',
+  })
+  @IsOptional()
+  @ValidateIf((_, value) => value !== '' && value !== null)
+  @Matches(TIME_HHMM_REGEX, {
+    message: 'O horário de liberação do check-in deve estar no formato HH:MM.',
+  })
+  checkinOpenTime?: string;
 }

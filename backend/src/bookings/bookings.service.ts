@@ -67,8 +67,25 @@ export class BookingsService {
       (a, b) => a - b,
     );
 
+    const checkinOpenDaysBefore =
+      dto.checkinOpenDaysBefore !== undefined &&
+      dto.checkinOpenDaysBefore !== null
+        ? dto.checkinOpenDaysBefore
+        : null;
+    const checkinOpenTime =
+      checkinOpenDaysBefore !== null
+        ? (dto.checkinOpenTime?.trim() || '08:00')
+        : '';
+
     // Non-recurring single class
     if (repeatDays.length === 0) {
+      const checkinOpensAt = this.computeCheckinOpensAt(
+        dto.date,
+        dto.startTime,
+        checkinOpenDaysBefore,
+        checkinOpenTime,
+      );
+
       if (status !== BookingStatus.CANCELLED) {
         this.validateCourtAvailabilityAndTime(court, dto.startTime, endTime);
         await this.ensureNoConflicts({
@@ -83,6 +100,7 @@ export class BookingsService {
       const created = new this.bookingModel({
         court: court._id,
         students: studentObjectIds,
+        preEnrolledStudents: studentObjectIds,
         waitlist: [],
         withdrawalHistory: [],
         maxStudents: MAX_STUDENTS_PER_CLASS,
@@ -97,6 +115,9 @@ export class BookingsService {
         recurrenceGroupId: '',
         recurrenceDaysOfWeek: [],
         recurrenceEndDate: '',
+        checkinOpenDaysBefore,
+        checkinOpenTime,
+        checkinOpensAt,
       });
 
       const saved = await created.save();
@@ -131,6 +152,14 @@ export class BookingsService {
         'Nenhuma data entre o início e o término corresponde aos dias da semana selecionados.',
       );
     }
+
+    // Validate scheduler time rule once against the first candidate date
+    this.computeCheckinOpensAt(
+      candidateDates[0],
+      dto.startTime,
+      checkinOpenDaysBefore,
+      checkinOpenTime,
+    );
 
     if (status !== BookingStatus.CANCELLED) {
       this.validateCourtAvailabilityAndTime(court, dto.startTime, endTime);
@@ -195,6 +224,7 @@ export class BookingsService {
     const docsToInsert = datesToCreate.map((date) => ({
       court: court._id,
       students: studentObjectIds,
+      preEnrolledStudents: studentObjectIds,
       waitlist: [],
       withdrawalHistory: [],
       maxStudents: MAX_STUDENTS_PER_CLASS,
@@ -209,6 +239,14 @@ export class BookingsService {
       recurrenceGroupId,
       recurrenceDaysOfWeek: repeatDays,
       recurrenceEndDate,
+      checkinOpenDaysBefore,
+      checkinOpenTime,
+      checkinOpensAt: this.computeCheckinOpensAt(
+        date,
+        dto.startTime,
+        checkinOpenDaysBefore,
+        checkinOpenTime,
+      ),
     }));
 
     const inserted = await this.bookingModel.insertMany(docsToInsert);
@@ -357,8 +395,28 @@ export class BookingsService {
       (entry) => !enrolledIdSet.has(entry.student.toString()),
     );
 
+    const nextCheckinDaysBefore =
+      dto.checkinOpenDaysBefore !== undefined
+        ? dto.checkinOpenDaysBefore
+        : (existing.checkinOpenDaysBefore ?? null);
+    const nextCheckinOpenTime =
+      nextCheckinDaysBefore !== null
+        ? (dto.checkinOpenTime !== undefined
+            ? dto.checkinOpenTime.trim() || '08:00'
+            : existing.checkinOpenTime || '08:00')
+        : '';
+    const nextCheckinOpensAt = this.computeCheckinOpensAt(
+      date,
+      startTime,
+      nextCheckinDaysBefore,
+      nextCheckinOpenTime,
+    );
+
     existing.court = court._id;
     existing.students = studentObjectIds;
+    if (dto.studentIds !== undefined) {
+      existing.preEnrolledStudents = studentObjectIds;
+    }
     existing.waitlist = filteredWaitlist;
     existing.maxStudents = MAX_STUDENTS_PER_CLASS;
     if (dto.classLevel !== undefined) existing.classLevel = dto.classLevel;
@@ -366,6 +424,9 @@ export class BookingsService {
     existing.startTime = startTime;
     existing.endTime = endTime;
     existing.status = status;
+    existing.checkinOpenDaysBefore = nextCheckinDaysBefore;
+    existing.checkinOpenTime = nextCheckinOpenTime;
+    existing.checkinOpensAt = nextCheckinOpensAt;
 
     if (status === BookingStatus.CANCELLED) {
       if (dto.cancellationReason !== undefined) {
@@ -379,6 +440,54 @@ export class BookingsService {
     if (dto.notes !== undefined) existing.notes = dto.notes.trim();
 
     await existing.save();
+
+    // Optionally propagate pre-enrolled students & check-in scheduler to future occurrences of this recurring series
+    if (dto.applyToFutureSeries && existing.recurrenceGroupId) {
+      const futureBookings = await this.bookingModel
+        .find({
+          recurrenceGroupId: existing.recurrenceGroupId,
+          date: { $gt: existing.date },
+          status: { $nin: [BookingStatus.CANCELLED, BookingStatus.COMPLETED] },
+        })
+        .exec();
+
+      const preIds = studentObjectIds.map((idObj) => idObj.toString());
+
+      for (const future of futureBookings) {
+        future.checkinOpenDaysBefore = nextCheckinDaysBefore;
+        future.checkinOpenTime = nextCheckinOpenTime;
+        future.checkinOpensAt = this.computeCheckinOpensAt(
+          future.date,
+          future.startTime,
+          nextCheckinDaysBefore,
+          nextCheckinOpenTime,
+        );
+
+        if (dto.studentIds !== undefined) {
+          future.preEnrolledStudents = studentObjectIds;
+          const currentIds = new Set(
+            (future.students ?? []).map((s) => s.toString()),
+          );
+          const mergedStudents: Types.ObjectId[] = [...(future.students ?? [])];
+          for (const pid of preIds) {
+            if (
+              !currentIds.has(pid) &&
+              mergedStudents.length <
+                (future.maxStudents || MAX_STUDENTS_PER_CLASS)
+            ) {
+              mergedStudents.push(new Types.ObjectId(pid));
+              currentIds.add(pid);
+            }
+          }
+          future.students = mergedStudents;
+          future.waitlist = (future.waitlist ?? []).filter(
+            (entry) => !currentIds.has(entry.student.toString()),
+          );
+        }
+
+        await future.save();
+      }
+    }
 
     // Send email notifications, record withdrawals, and auto-promote from waitlist
     const becameCancelled =
@@ -661,6 +770,8 @@ export class BookingsService {
       );
     }
 
+    this.ensureCheckinIsOpen(booking);
+
     const studentObjectId = student._id;
     const alreadyEnrolled = (booking.students ?? []).some(
       (id) => id.toString() === studentObjectId.toString(),
@@ -802,6 +913,8 @@ export class BookingsService {
         'Não é possível entrar na fila de espera de uma aula já concluída.',
       );
     }
+
+    this.ensureCheckinIsOpen(booking);
 
     const studentIdStr = student._id.toString();
     const alreadyEnrolled = (booking.students ?? []).some(
@@ -1185,9 +1298,13 @@ export class BookingsService {
         const datesToInsert = extraDates.filter((d) => !conflictDates.has(d));
 
         if (datesToInsert.length > 0) {
+          const preEnrolled = existing.preEnrolledStudents ?? [];
+          const checkinOpenDaysBefore = existing.checkinOpenDaysBefore ?? null;
+          const checkinOpenTime = existing.checkinOpenTime ?? '';
           const docs = datesToInsert.map((date) => ({
             court: courtId,
-            students: [],
+            students: preEnrolled,
+            preEnrolledStudents: preEnrolled,
             waitlist: [],
             withdrawalHistory: [],
             maxStudents: existing.maxStudents || MAX_STUDENTS_PER_CLASS,
@@ -1202,6 +1319,14 @@ export class BookingsService {
             recurrenceGroupId: groupId,
             recurrenceDaysOfWeek: repeatDays,
             recurrenceEndDate: repeatEndDate,
+            checkinOpenDaysBefore,
+            checkinOpenTime,
+            checkinOpensAt: this.computeCheckinOpensAt(
+              date,
+              existing.startTime,
+              checkinOpenDaysBefore,
+              checkinOpenTime,
+            ),
           }));
           await this.bookingModel.insertMany(docs);
           addedCount = docs.length;
@@ -1600,14 +1725,26 @@ export class BookingsService {
     const enrolledCount = rawStudents.length;
     const waitlistCount = rawWaitlist.length;
     const isStaff = visibility === 'admin' || visibility === 'coach';
+    const rawCheckinOpensAt = obj.checkinOpensAt;
+    const checkinOpensAtDate =
+      rawCheckinOpensAt instanceof Date
+        ? rawCheckinOpensAt
+        : typeof rawCheckinOpensAt === 'string' && rawCheckinOpensAt
+          ? new Date(rawCheckinOpensAt)
+          : null;
+    const isCheckinOpen =
+      !checkinOpensAtDate ||
+      Number.isNaN(checkinOpensAtDate.getTime()) ||
+      Date.now() >= checkinOpensAtDate.getTime();
 
     const base: Record<string, unknown> = {
       ...obj,
       enrolledCount,
       waitlistCount,
+      isCheckinOpen,
     };
 
-    // Withdrawal history is strictly visible ONLY to Admin and Coaches (Professors)
+    // Withdrawal history is strictly visible ONLY to Admin, Coaches (Professors) and Coordinators
     if (isStaff) {
       base.withdrawalHistory = rawHistory;
     } else {
@@ -1617,6 +1754,7 @@ export class BookingsService {
     if (visibility === 'public') {
       base.students = [];
       base.waitlist = [];
+      delete base.preEnrolledStudents;
       return base;
     }
 
@@ -1890,5 +2028,75 @@ export class BookingsService {
     }
 
     return dates;
+  }
+
+  private computeCheckinOpensAt(
+    classDateISO: string,
+    classStartTime: string,
+    daysBefore: number | null | undefined,
+    openTime: string | undefined,
+  ): Date | null {
+    if (daysBefore === null || daysBefore === undefined) {
+      return null;
+    }
+
+    const normalizedTime = openTime?.trim() || '08:00';
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(normalizedTime)) {
+      throw new BadRequestException(
+        'O horário de liberação do check-in deve estar no formato HH:MM.',
+      );
+    }
+
+    const releaseDateISO = this.addDaysISO(classDateISO, -daysBefore);
+    // Escolinha Bernard de Vôlei - Arena Shopping Tijuca (Rio de Janeiro / Brasília, UTC-3)
+    const releaseDate = new Date(`${releaseDateISO}T${normalizedTime}:00-03:00`);
+    const classStartDate = new Date(
+      `${classDateISO}T${classStartTime}:00-03:00`,
+    );
+
+    if (Number.isNaN(releaseDate.getTime())) {
+      throw new BadRequestException(
+        'Data ou horário de liberação do check-in inválido.',
+      );
+    }
+
+    if (
+      !Number.isNaN(classStartDate.getTime()) &&
+      releaseDate.getTime() > classStartDate.getTime()
+    ) {
+      throw new BadRequestException(
+        'O horário de liberação do check-in deve ser anterior ao início da aula.',
+      );
+    }
+
+    return releaseDate;
+  }
+
+  private ensureCheckinIsOpen(booking: {
+    checkinOpensAt?: Date | string | null;
+  }): void {
+    if (!booking.checkinOpensAt) return;
+    const opensAt =
+      booking.checkinOpensAt instanceof Date
+        ? booking.checkinOpensAt
+        : new Date(booking.checkinOpensAt);
+    if (Number.isNaN(opensAt.getTime())) return;
+
+    if (Date.now() < opensAt.getTime()) {
+      throw new BadRequestException(
+        `Check-in ainda não liberado. As inscrições abrem automaticamente em ${this.formatBrasiliaDateTime(opensAt)}.`,
+      );
+    }
+  }
+
+  private formatBrasiliaDateTime(date: Date): string {
+    return new Intl.DateTimeFormat('pt-BR', {
+      timeZone: 'America/Sao_Paulo',
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    }).format(date);
   }
 }

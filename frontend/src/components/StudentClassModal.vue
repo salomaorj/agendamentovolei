@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, onUnmounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import Dialog from 'primevue/dialog';
 import Button from 'primevue/button';
@@ -33,17 +33,35 @@ const { isAuthenticated, studentId } = useAuth();
 const localBooking = ref<Booking | null>(null);
 const submitting = ref(false);
 const errorMessage = ref('');
+const nowMs = ref(Date.now());
+let timerId: ReturnType<typeof setInterval> | null = null;
+
+function stopTimer() {
+  if (timerId !== null) {
+    clearInterval(timerId);
+    timerId = null;
+  }
+}
 
 watch(
   () => [props.visible, props.booking] as const,
   ([open, booking]) => {
+    stopTimer();
     if (open) {
       localBooking.value = booking;
       errorMessage.value = '';
+      nowMs.value = Date.now();
+      timerId = setInterval(() => {
+        nowMs.value = Date.now();
+      }, 5000);
     }
   },
   { immediate: true },
 );
+
+onUnmounted(() => {
+  stopTimer();
+});
 
 const enrolledCount = computed(
   () =>
@@ -92,6 +110,30 @@ const isCompleted = computed(
   () => localBooking.value?.status === 'completed',
 );
 const isFull = computed(() => enrolledCount.value >= maxStudents.value);
+
+const checkinOpensAtDate = computed(() => {
+  const raw = localBooking.value?.checkinOpensAt;
+  if (!raw) return null;
+  const parsed = new Date(raw);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+});
+
+const isCheckinLocked = computed(() => {
+  if (!checkinOpensAtDate.value) return false;
+  return nowMs.value < checkinOpensAtDate.value.getTime();
+});
+
+const checkinOpensAtLabel = computed(() => {
+  if (!checkinOpensAtDate.value) return '';
+  return new Intl.DateTimeFormat('pt-BR', {
+    timeZone: 'America/Sao_Paulo',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(checkinOpensAtDate.value);
+});
 
 function goToLogin() {
   emit('update:visible', false);
@@ -255,6 +297,21 @@ async function handleLeaveWaitlist() {
         :closable="false"
       >
         Você já está com vaga garantida nesta aula!
+      </Message>
+
+      <Message
+        v-else-if="isCheckinLocked && !isCompleted"
+        severity="warn"
+        :closable="false"
+      >
+        <div>
+          <strong>Check-in ainda não liberado.</strong>
+          <div style="font-size: 0.82rem; margin-top: 0.2rem">
+            As inscrições para esta aula serão liberadas automaticamente em
+            <strong class="tabular-nums">{{ checkinOpensAtLabel }}</strong>
+            (horário de Brasília).
+          </div>
+        </div>
       </Message>
 
       <Message
@@ -489,11 +546,14 @@ async function handleLeaveWaitlist() {
             <Button
               type="button"
               :label="
-                isFull
-                  ? 'Entrar para fila de espera'
-                  : 'Entrar para reservar vaga'
+                isCheckinLocked
+                  ? `Check-in abre em ${checkinOpensAtLabel}`
+                  : isFull
+                    ? 'Entrar para fila de espera'
+                    : 'Entrar para reservar vaga'
               "
-              icon="pi pi-sign-in"
+              :icon="isCheckinLocked ? 'pi pi-lock' : 'pi pi-sign-in'"
+              :disabled="isCheckinLocked"
               @click="goToLogin"
             />
           </template>
@@ -507,6 +567,14 @@ async function handleLeaveWaitlist() {
               outlined
               :loading="submitting"
               @click="handleCheckOut"
+            />
+            <Button
+              v-else-if="isCheckinLocked"
+              type="button"
+              :label="`Libera em ${checkinOpensAtLabel}`"
+              icon="pi pi-lock"
+              severity="secondary"
+              disabled
             />
             <Button
               v-else-if="isOnWaitlist"

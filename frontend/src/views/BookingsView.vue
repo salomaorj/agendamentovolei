@@ -328,13 +328,29 @@ onMounted(async () => {
 
         <Column header="Data, Horário &amp; Nível" sortable sortField="date">
           <template #body="{ data }">
-            <div style="display: flex; align-items: center; gap: 0.4rem">
+            <div style="display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap">
               <span class="tabular-nums" style="font-weight: 700">
                 {{ formatDateShortPtBR(data.date) }}
               </span>
               <span v-if="data.recurrenceGroupId" class="recurrence-pill">
                 <i class="pi pi-replay" style="font-size: 0.65rem" />
                 Recorrente
+              </span>
+              <span
+                v-if="data.checkinOpensAt && data.isCheckinOpen === false"
+                class="checkin-locked-pill tabular-nums"
+              >
+                <i class="pi pi-lock" style="font-size: 0.65rem" />
+                Libera
+                {{
+                  new Intl.DateTimeFormat('pt-BR', {
+                    timeZone: 'America/Sao_Paulo',
+                    day: '2-digit',
+                    month: '2-digit',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  }).format(new Date(data.checkinOpensAt))
+                }}
               </span>
             </div>
             <div

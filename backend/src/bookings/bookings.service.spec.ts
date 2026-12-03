@@ -753,4 +753,114 @@ describe('BookingsService', () => {
       classesCount: 1,
     });
   });
+
+  it('deve bloquear check-in do aluno antes do horário programado na scheduler', async () => {
+    const futureRelease = new Date(Date.now() + 2 * 60 * 60 * 1000);
+
+    mockBookingModel.findById.mockReturnValueOnce({
+      populate: vi.fn().mockReturnValue({
+        exec: vi.fn().mockResolvedValue({
+          _id: bookingId,
+          court: mockCourt,
+          date: '2026-12-10',
+          startTime: '18:00',
+          endTime: '19:00',
+          status: BookingStatus.CONFIRMED,
+          students: [],
+          maxStudents: MAX_STUDENTS_PER_CLASS,
+          checkinOpenDaysBefore: 1,
+          checkinOpenTime: '18:00',
+          checkinOpensAt: futureRelease,
+        }),
+      }),
+    });
+    mockStudentModel.findById.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue(mockStudent),
+    });
+
+    await expect(
+      service.checkIn(bookingId.toString(), studentId.toString()),
+    ).rejects.toThrow(/Check-in ainda não liberado/);
+  });
+
+  it('deve salvar alunos pré-cadastrados e calcular checkinOpensAt por data em aulas recorrentes', async () => {
+    mockCourtModel.findById.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue(mockCourt),
+    });
+    mockStudentModel.find.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue([mockStudent]),
+    });
+    // Court conflicts & student conflicts
+    mockBookingModel.find
+      .mockReturnValueOnce({
+        select: vi.fn().mockReturnValue({
+          exec: vi.fn().mockResolvedValue([]),
+        }),
+      })
+      .mockReturnValueOnce({
+        select: vi.fn().mockReturnValue({
+          exec: vi.fn().mockResolvedValue([]),
+        }),
+      });
+
+    const firstId = new Types.ObjectId();
+    mockBookingModel.insertMany.mockImplementationOnce(
+      async (docs: Array<Record<string, unknown>>) =>
+        docs.map((doc, idx) => ({
+          ...doc,
+          _id: idx === 0 ? firstId : new Types.ObjectId(),
+        })),
+    );
+    mockBookingModel.findById.mockReturnValueOnce(
+      mockFindByIdWith3Populates({
+        toObject: () => ({
+          _id: firstId,
+          court: mockCourt,
+          students: [mockStudent],
+          preEnrolledStudents: [studentId],
+          waitlist: [],
+          withdrawalHistory: [],
+          date: '2026-12-01',
+          startTime: '18:00',
+          endTime: '19:00',
+          classLevel: ClassLevel.INTERMEDIARIO,
+          status: BookingStatus.CONFIRMED,
+          checkinOpenDaysBefore: 1,
+          checkinOpenTime: '18:00',
+          checkinOpensAt: new Date('2026-11-30T18:00:00-03:00'),
+        }),
+      }),
+    );
+
+    await service.create({
+      courtId: courtId.toString(),
+      studentIds: [studentId.toString()],
+      date: '2026-12-01',
+      startTime: '18:00',
+      classLevel: ClassLevel.INTERMEDIARIO,
+      repeatDaysOfWeek: [2, 4],
+      repeatEndDate: '2026-12-04',
+      checkinOpenDaysBefore: 1,
+      checkinOpenTime: '18:00',
+    });
+
+    const insertedDocs = mockBookingModel.insertMany.mock.calls[0][0] as Array<{
+      date: string;
+      students: Types.ObjectId[];
+      preEnrolledStudents: Types.ObjectId[];
+      checkinOpensAt: Date;
+    }>;
+
+    expect(insertedDocs).toHaveLength(2);
+    expect(insertedDocs[0].date).toBe('2026-12-01');
+    expect(insertedDocs[0].preEnrolledStudents).toEqual([studentId]);
+    expect(insertedDocs[0].students).toEqual([studentId]);
+    expect(insertedDocs[0].checkinOpensAt.toISOString()).toBe(
+      '2026-11-30T21:00:00.000Z',
+    );
+    expect(insertedDocs[1].date).toBe('2026-12-03');
+    expect(insertedDocs[1].checkinOpensAt.toISOString()).toBe(
+      '2026-12-02T21:00:00.000Z',
+    );
+  });
 });

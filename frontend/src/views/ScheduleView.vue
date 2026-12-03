@@ -604,6 +604,25 @@ onMounted(() => {
                       Fila #{{ getStudentWaitlistPosition(booking) }}
                     </span>
                     <span
+                      v-else-if="
+                        booking.checkinOpensAt &&
+                        new Date(booking.checkinOpensAt).getTime() > Date.now()
+                      "
+                      class="checkin-locked-pill tabular-nums"
+                    >
+                      <i class="pi pi-lock" style="font-size: 0.62rem" />
+                      Abre
+                      {{
+                        new Intl.DateTimeFormat('pt-BR', {
+                          timeZone: 'America/Sao_Paulo',
+                          day: '2-digit',
+                          month: '2-digit',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        }).format(new Date(booking.checkinOpensAt))
+                      }}
+                    </span>
+                    <span
                       v-else-if="isClassFull(booking)"
                       class="class-full-pill"
                     >

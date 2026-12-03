@@ -122,6 +122,21 @@ export class Booking {
 
   @Prop({ default: '' })
   recurrenceEndDate: string; // YYYY-MM-DD
+
+  @Prop({
+    type: [{ type: Types.ObjectId, ref: Student.name }],
+    default: [],
+  })
+  preEnrolledStudents: Types.ObjectId[];
+
+  @Prop({ type: Number, default: null })
+  checkinOpenDaysBefore: number | null; // null = imediato, 0 = mesmo dia, 1 = dia anterior
+
+  @Prop({ default: '', trim: true })
+  checkinOpenTime: string; // HH:MM (horário de Brasília)
+
+  @Prop({ type: Date, default: null, index: true })
+  checkinOpensAt: Date | null;
 }
 
 export const BookingSchema = SchemaFactory.createForClass(Booking);

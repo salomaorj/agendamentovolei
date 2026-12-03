@@ -1286,6 +1286,20 @@ h4 {
   white-space: nowrap;
 }
 
+.checkin-locked-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: #6b4e16;
+  background: #fef3c7;
+  border: 1px solid #f5d68a;
+  padding: 0.08rem 0.45rem;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
 /* Responsive */
 @media (max-width: 1260px) {
   .app-header-inner {

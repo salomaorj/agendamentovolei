@@ -6,6 +6,7 @@ import MultiSelect from 'primevue/multiselect';
 import DatePicker from 'primevue/datepicker';
 import InputText from 'primevue/inputtext';
 import Textarea from 'primevue/textarea';
+import ToggleSwitch from 'primevue/toggleswitch';
 import Button from 'primevue/button';
 import Message from 'primevue/message';
 import Tag from 'primevue/tag';
@@ -66,6 +67,15 @@ const statusOptions: { label: string; value: BookingStatus }[] = [
   { label: 'Cancelada', value: 'cancelled' },
 ];
 
+const checkinReleaseDayOptions: { label: string; value: number | null }[] = [
+  { label: 'Imediato (sempre liberado)', value: null },
+  { label: 'No próprio dia da aula', value: 0 },
+  { label: 'No dia anterior (1 dia antes)', value: 1 },
+  { label: '2 dias antes', value: 2 },
+  { label: '3 dias antes', value: 3 },
+  { label: '7 dias antes', value: 7 },
+];
+
 const form = reactive<{
   courtId: string;
   studentIds: string[];
@@ -78,6 +88,9 @@ const form = reactive<{
   notes: string;
   repeatDaysOfWeek: number[];
   repeatEndDateObj: Date | null;
+  checkinOpenDaysBefore: number | null;
+  checkinOpenTime: string;
+  applyToFutureSeries: boolean;
 }>({
   courtId: '',
   studentIds: [],
@@ -90,6 +103,9 @@ const form = reactive<{
   notes: '',
   repeatDaysOfWeek: [],
   repeatEndDateObj: null,
+  checkinOpenDaysBefore: null,
+  checkinOpenTime: '08:00',
+  applyToFutureSeries: false,
 });
 
 const editRecurrenceEndObj = ref<Date | null>(null);
@@ -235,6 +251,26 @@ async function loadOptions() {
   }
 }
 
+const checkinReleasePreview = computed(() => {
+  if (form.checkinOpenDaysBefore === null) {
+    return 'Check-in liberado imediatamente assim que a aula for publicada.';
+  }
+  const classDateISO = formatDateISO(form.dateObj);
+  const releaseDateISO = addDaysISO(classDateISO, -form.checkinOpenDaysBefore);
+  const openTime = form.checkinOpenTime?.trim() || '08:00';
+  const dayLabel =
+    form.checkinOpenDaysBefore === 0
+      ? 'no próprio dia'
+      : form.checkinOpenDaysBefore === 1
+        ? 'no dia anterior'
+        : `${form.checkinOpenDaysBefore} dias antes`;
+
+  if (!isEditing.value && form.repeatDaysOfWeek.length > 0) {
+    return `Cada aula da série libera automaticamente ${dayLabel} às ${openTime} (ex: aula de ${formatDateShortPtBR(classDateISO)} libera em ${formatDateShortPtBR(releaseDateISO)} às ${openTime}).`;
+  }
+  return `O check-in para esta aula abre automaticamente em ${formatDateShortPtBR(releaseDateISO)} às ${openTime} (${dayLabel}, horário de Brasília).`;
+});
+
 watch(
   () => state.visible,
   async (isVisible) => {
@@ -258,6 +294,12 @@ watch(
       form.notes = b.notes ?? '';
       form.repeatDaysOfWeek = [];
       form.repeatEndDateObj = null;
+      form.checkinOpenDaysBefore =
+        b.checkinOpenDaysBefore !== undefined && b.checkinOpenDaysBefore !== null
+          ? b.checkinOpenDaysBefore
+          : null;
+      form.checkinOpenTime = b.checkinOpenTime || '08:00';
+      form.applyToFutureSeries = false;
       editRecurrenceEndObj.value = b.recurrenceEndDate
         ? parseDateISO(b.recurrenceEndDate)
         : null;
@@ -278,6 +320,9 @@ watch(
       form.notes = '';
       form.repeatDaysOfWeek = [];
       form.repeatEndDateObj = null;
+      form.checkinOpenDaysBefore = null;
+      form.checkinOpenTime = '08:00';
+      form.applyToFutureSeries = false;
       editRecurrenceEndObj.value = null;
     }
   },
@@ -403,6 +448,14 @@ async function handleSubmit() {
     cancellationReason:
       form.status === 'cancelled' ? form.cancellationReason.trim() : '',
     notes: form.notes.trim(),
+    checkinOpenDaysBefore: form.checkinOpenDaysBefore,
+    checkinOpenTime:
+      form.checkinOpenDaysBefore !== null
+        ? form.checkinOpenTime?.trim() || '08:00'
+        : '',
+    ...(isEditing.value && isEditingRecurring.value && form.applyToFutureSeries
+      ? { applyToFutureSeries: true }
+      : {}),
     ...(!isEditing.value && form.repeatDaysOfWeek.length > 0
       ? {
           repeatDaysOfWeek: form.repeatDaysOfWeek,
@@ -776,6 +829,80 @@ function handleDelete(scope: 'single' | 'future' = 'single') {
         </div>
       </div>
 
+      <!-- Check-in Release Scheduler (Available in Create & Edit Modes) -->
+      <div class="recurrence-box">
+        <span
+          style="
+            font-size: 0.82rem;
+            font-weight: 700;
+            color: var(--ink-900);
+            display: inline-flex;
+            align-items: center;
+            gap: 0.35rem;
+          "
+        >
+          <i class="pi pi-clock" style="color: var(--sun-500)" />
+          Scheduler de Liberação do Check-in para Alunos
+        </span>
+
+        <div class="form-row">
+          <div class="form-field">
+            <label for="booking-checkin-days">Dia de liberação</label>
+            <Select
+              id="booking-checkin-days"
+              v-model="form.checkinOpenDaysBefore"
+              :options="checkinReleaseDayOptions"
+              optionLabel="label"
+              optionValue="value"
+              fluid
+            />
+          </div>
+
+          <div v-if="form.checkinOpenDaysBefore !== null" class="form-field">
+            <label for="booking-checkin-time">
+              Horário de liberação (Brasília)
+            </label>
+            <InputText
+              id="booking-checkin-time"
+              v-model="form.checkinOpenTime"
+              type="time"
+              fluid
+            />
+          </div>
+        </div>
+
+        <div
+          style="
+            font-size: 0.78rem;
+            color: var(--ocean-600);
+            font-weight: 600;
+          "
+        >
+          <i class="pi pi-info-circle" style="margin-right: 0.3rem" />
+          {{ checkinReleasePreview }}
+        </div>
+
+        <label
+          v-if="isEditing && isEditingRecurring"
+          style="
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+            font-size: 0.8rem;
+            font-weight: 600;
+            color: var(--ink-700);
+            cursor: pointer;
+            margin-top: 0.15rem;
+          "
+        >
+          <ToggleSwitch v-model="form.applyToFutureSeries" />
+          <span>
+            Aplicar alunos pré-cadastrados e horário de liberação também nas
+            aulas futuras desta série
+          </span>
+        </label>
+      </div>
+
       <div class="form-row">
         <div class="form-field">
           <label for="booking-status">Status</label>
@@ -825,7 +952,7 @@ function handleDelete(scope: 'single' | 'future' = 'single') {
         />
       </div>
 
-      <!-- Student Selection (up to 16 per class) -->
+      <!-- Student Selection (Pre-enrolled / Enrolled up to 16 per class) -->
       <div class="form-field">
         <div
           style="
@@ -837,7 +964,7 @@ function handleDelete(scope: 'single' | 'future' = 'single') {
           "
         >
           <label for="booking-students" style="margin: 0">
-            Alunos da Aula
+            Alunos Pré-Cadastrados / Inscritos na Aula
           </label>
           <div style="display: flex; align-items: center; gap: 0.5rem">
             <span

@@ -122,6 +122,11 @@ export interface Booking {
   recurrenceGroupId?: string;
   recurrenceDaysOfWeek?: number[];
   recurrenceEndDate?: string;
+  preEnrolledStudents?: string[];
+  checkinOpenDaysBefore?: number | null;
+  checkinOpenTime?: string;
+  checkinOpensAt?: string | null;
+  isCheckinOpen?: boolean;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -139,6 +144,9 @@ export interface CreateBookingPayload {
   notes?: string;
   repeatDaysOfWeek?: number[];
   repeatEndDate?: string;
+  checkinOpenDaysBefore?: number | null;
+  checkinOpenTime?: string;
+  applyToFutureSeries?: boolean;
 }
 
 export interface CreateBookingResponse extends Booking {
