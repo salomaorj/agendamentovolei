@@ -36,7 +36,12 @@ import CoachClassModal from '../components/CoachClassModal.vue';
 
 const toast = useToast();
 const confirm = useConfirm();
-const { state: modalState, openCreate, openEdit } = useBookingModal();
+const {
+  state: modalState,
+  openCreate,
+  openEdit,
+  openDuplicate,
+} = useBookingModal();
 const { isAdmin } = useAuth();
 
 const bookings = ref<Booking[]>([]);
@@ -533,7 +538,7 @@ onMounted(async () => {
           </template>
         </Column>
 
-        <Column header="Ações" style="width: 215px">
+        <Column header="Ações" style="width: 245px">
           <template #body="{ data }">
             <div style="display: flex; align-items: center; gap: 0.25rem">
               <Button
@@ -576,6 +581,15 @@ onMounted(async () => {
                   size="small"
                   v-tooltip.top="'Editar aula / alunos'"
                   @click="openEdit(data)"
+                />
+                <Button
+                  icon="pi pi-copy"
+                  severity="secondary"
+                  text
+                  rounded
+                  size="small"
+                  v-tooltip.top="'Duplicar aula'"
+                  @click="openDuplicate(data)"
                 />
                 <Button
                   v-if="data.status !== 'cancelled'"

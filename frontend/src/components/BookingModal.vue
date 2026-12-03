@@ -45,7 +45,7 @@ import { useBookingModal } from '../composables/useBookingModal';
 
 const toast = useToast();
 const confirm = useConfirm();
-const { state, close, notifyChanged } = useBookingModal();
+const { state, close, notifyChanged, openDuplicate } = useBookingModal();
 
 const courts = ref<Court[]>([]);
 const students = ref<Student[]>([]);
@@ -282,9 +282,47 @@ const checkinReleasePreview = computed(() => {
   return `O check-in para esta aula abre automaticamente em ${formatDateShortPtBR(releaseDateISO)} às ${openTime} (${dayLabel}, horário de Brasília).`;
 });
 
+const isDuplicating = computed(
+  () => !isEditing.value && Boolean(state.preset.isDuplicate),
+);
+
+function handleDuplicateCurrent() {
+  if (!state.editingBooking) return;
+  const current = state.editingBooking;
+  const selectedCourtObj =
+    courts.value.find((c) => c._id === form.courtId) ?? current.court;
+  const studentMap = new Map(students.value.map((s) => [s._id, s]));
+  const selectedStudentObjs = form.studentIds
+    .map((id) => studentMap.get(id))
+    .filter((s): s is Student => Boolean(s));
+
+  openDuplicate({
+    ...current,
+    court: selectedCourtObj,
+    date: formatDateISO(form.dateObj),
+    startTime: form.startTime,
+    endTime: form.endTime,
+    classLevel: form.classLevel,
+    students: selectedStudentObjs,
+    coachName: form.coachName.trim(),
+    notes: form.notes.trim(),
+    status: form.status,
+    checkinOpenDaysBefore: form.checkinOpenDaysBefore,
+    checkinOpenTime: form.checkinOpenTime,
+  });
+
+  toast.add({
+    severity: 'info',
+    summary: 'Duplicando aula',
+    detail:
+      'Campos pré-preenchidos. Ajuste data, horário ou quadra e clique em Criar Aula.',
+    life: 3200,
+  });
+}
+
 watch(
-  () => state.visible,
-  async (isVisible) => {
+  () => [state.visible, state.openNonce] as const,
+  async ([isVisible]) => {
     if (!isVisible) return;
     errorMessage.value = '';
     showQuickAdd.value = false;
@@ -320,21 +358,31 @@ watch(
         courts.value.find((c) => c.status === 'available') ?? courts.value[0];
 
       form.courtId = state.preset.courtId || firstAvailableCourt?._id || '';
-      form.studentIds = [];
-      form.classLevel = 'Iniciante';
+      form.studentIds = state.preset.studentIds
+        ? [...state.preset.studentIds]
+        : [];
+      form.classLevel = state.preset.classLevel || 'Iniciante';
       form.dateObj = state.preset.date
         ? parseDateISO(state.preset.date)
         : new Date();
       form.startTime = state.preset.startTime || '08:00';
       form.endTime = state.preset.endTime || addOneHour(form.startTime);
-      form.coachName = '';
-      form.status = 'confirmed';
+      form.coachName = state.preset.coachName ?? '';
+      form.status = state.preset.status || 'confirmed';
       form.cancellationReason = '';
-      form.notes = '';
-      form.repeatDaysOfWeek = [];
-      form.repeatEndDateObj = null;
-      form.checkinOpenDaysBefore = null;
-      form.checkinOpenTime = '08:00';
+      form.notes = state.preset.notes ?? '';
+      form.repeatDaysOfWeek = state.preset.repeatDaysOfWeek
+        ? [...state.preset.repeatDaysOfWeek]
+        : [];
+      form.repeatEndDateObj = state.preset.repeatEndDate
+        ? parseDateISO(state.preset.repeatEndDate)
+        : null;
+      form.checkinOpenDaysBefore =
+        state.preset.checkinOpenDaysBefore !== undefined &&
+        state.preset.checkinOpenDaysBefore !== null
+          ? state.preset.checkinOpenDaysBefore
+          : null;
+      form.checkinOpenTime = state.preset.checkinOpenTime || '08:00';
       form.applyToFutureSeries = false;
       editRecurrenceEndObj.value = null;
     }
@@ -596,19 +644,32 @@ function handleDelete(scope: 'single' | 'future' = 'single') {
             font-size: 1.15rem;
           "
         >
-          {{ isEditing ? 'Gerenciar Aula' : 'Nova Aula' }}
+          {{
+            isEditing
+              ? 'Gerenciar Aula'
+              : isDuplicating
+                ? 'Duplicar Aula'
+                : 'Nova Aula'
+          }}
         </span>
         <Tag
           v-if="isEditing && state.editingBooking"
           :value="getStatusMeta(state.editingBooking.status).label"
           :severity="getStatusMeta(state.editingBooking.status).severity"
         />
+        <Tag v-else-if="isDuplicating" value="Nova cópia" severity="info" />
       </div>
     </template>
 
     <form id="booking-form" class="form-grid" @submit.prevent="handleSubmit">
       <Message v-if="errorMessage" severity="error" :closable="false">
         {{ errorMessage }}
+      </Message>
+
+      <Message v-if="isDuplicating" severity="info" :closable="false">
+        Campos pré-preenchidos a partir da aula anterior. Edite o que desejar
+        (data, quadra, horário, alunos ou repetição) e salve para criar uma nova
+        aula.
       </Message>
 
       <div class="form-row">
@@ -1275,6 +1336,16 @@ function handleDelete(scope: 'single' | 'future' = 'single') {
         "
       >
         <div style="display: flex; gap: 0.25rem; flex-wrap: wrap">
+          <Button
+            v-if="isEditing"
+            id="btn-modal-duplicate-booking"
+            type="button"
+            label="Duplicar"
+            icon="pi pi-copy"
+            severity="secondary"
+            text
+            @click="handleDuplicateCurrent"
+          />
           <Button
             v-if="isEditing"
             type="button"
