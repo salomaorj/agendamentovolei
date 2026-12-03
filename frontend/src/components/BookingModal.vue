@@ -13,6 +13,7 @@ import Tag from 'primevue/tag';
 import { useToast } from 'primevue/usetoast';
 import { useConfirm } from 'primevue/useconfirm';
 import {
+  authApi,
   bookingsApi,
   courtsApi,
   extractErrorMessage,
@@ -25,6 +26,7 @@ import {
   WEEKDAY_OPTIONS,
   type BookingStatus,
   type ClassLevel,
+  type CoachAccount,
   type Court,
   type Student,
 } from '../types';
@@ -49,6 +51,7 @@ const { state, close, notifyChanged, openDuplicate } = useBookingModal();
 
 const courts = ref<Court[]>([]);
 const students = ref<Student[]>([]);
+const coaches = ref<CoachAccount[]>([]);
 const loadingOptions = ref(false);
 const saving = ref(false);
 const updatingRecurrenceEnd = ref(false);
@@ -85,7 +88,7 @@ const form = reactive<{
   dateObj: Date;
   startTime: string;
   endTime: string;
-  coachName: string;
+  coachName: string | null;
   status: BookingStatus;
   cancellationReason: string;
   notes: string;
@@ -101,7 +104,7 @@ const form = reactive<{
   dateObj: new Date(),
   startTime: '08:00',
   endTime: '09:00',
-  coachName: '',
+  coachName: null,
   status: 'confirmed',
   cancellationReason: '',
   notes: '',
@@ -149,6 +152,41 @@ const selectableStudents = computed(() => {
     (state.editingBooking?.students ?? []).map((s) => s._id),
   );
   return students.value.filter((s) => s.active || enrolledIds.has(s._id));
+});
+
+interface CoachOption {
+  name: string;
+  email?: string;
+  inactive?: boolean;
+  legacy?: boolean;
+}
+
+const coachOptions = computed<CoachOption[]>(() => {
+  const currentName = (form.coachName ?? '').trim();
+  const seen = new Set<string>();
+  const options: CoachOption[] = [];
+
+  for (const coach of coaches.value) {
+    const trimmed = coach.name.trim();
+    if (!trimmed || seen.has(trimmed)) continue;
+    if (coach.active || trimmed === currentName) {
+      seen.add(trimmed);
+      options.push({
+        name: trimmed,
+        email: coach.email,
+        inactive: !coach.active,
+      });
+    }
+  }
+
+  if (currentName && !seen.has(currentName)) {
+    options.unshift({
+      name: currentName,
+      legacy: true,
+    });
+  }
+
+  return options;
 });
 
 const selectedStudentsList = computed(() => {
@@ -260,12 +298,14 @@ async function handleRemoveFromWaitlist(studentId: string) {
 async function loadOptions() {
   loadingOptions.value = true;
   try {
-    const [courtList, studentList] = await Promise.all([
+    const [courtList, studentList, coachList] = await Promise.all([
       courtsApi.list(),
       studentsApi.list(),
+      authApi.listCoaches(),
     ]);
     courts.value = courtList;
     students.value = studentList;
+    coaches.value = coachList;
   } catch (err) {
     errorMessage.value = extractErrorMessage(err);
   } finally {
@@ -315,7 +355,7 @@ function handleDuplicateCurrent() {
     endTime: form.endTime,
     classLevel: form.classLevel,
     students: selectedStudentObjs,
-    coachName: form.coachName.trim(),
+    coachName: (form.coachName ?? '').trim(),
     notes: form.notes.trim(),
     status: form.status,
     checkinOpenDaysBefore: form.checkinOpenDaysBefore,
@@ -345,7 +385,7 @@ function hydrateFormFromModalState() {
     form.dateObj = parseDateISO(b.date);
     form.startTime = b.startTime;
     form.endTime = b.endTime || addOneHour(b.startTime);
-    form.coachName = b.coachName ?? '';
+    form.coachName = b.coachName?.trim() || null;
     form.status = b.status;
     form.cancellationReason = b.cancellationReason ?? '';
     form.notes = b.notes ?? '';
@@ -374,7 +414,7 @@ function hydrateFormFromModalState() {
       : new Date();
     form.startTime = state.preset.startTime || '08:00';
     form.endTime = state.preset.endTime || addOneHour(form.startTime);
-    form.coachName = state.preset.coachName ?? '';
+    form.coachName = state.preset.coachName?.trim() || null;
     form.status = state.preset.status || 'confirmed';
     form.cancellationReason = '';
     form.notes = state.preset.notes ?? '';
@@ -542,7 +582,7 @@ async function handleSubmit() {
     date: startDateISO,
     startTime: form.startTime,
     endTime: form.endTime,
-    coachName: form.coachName.trim(),
+    coachName: (form.coachName ?? '').trim(),
     status: form.status,
     cancellationReason:
       form.status === 'cancelled' ? form.cancellationReason.trim() : '',
@@ -1057,12 +1097,53 @@ function handleDelete(scope: 'single' | 'future' = 'single') {
 
         <div class="form-field">
           <label for="booking-coach">Professor (opcional)</label>
-          <InputText
+          <Select
             id="booking-coach"
             v-model="form.coachName"
-            placeholder="Ex: Prof. Ricardo Souza"
+            :options="coachOptions"
+            optionLabel="name"
+            optionValue="name"
+            placeholder="Selecione o professor"
+            filter
+            filterPlaceholder="Buscar professor..."
+            showClear
+            :loading="loadingOptions"
+            emptyMessage="Nenhum professor cadastrado."
+            emptyFilterMessage="Nenhum professor encontrado."
             fluid
-          />
+          >
+            <template #option="{ option }">
+              <div
+                style="
+                  display: flex;
+                  align-items: center;
+                  justify-content: space-between;
+                  width: 100%;
+                  gap: 0.5rem;
+                "
+              >
+                <div style="min-width: 0">
+                  <div style="font-weight: 600">{{ option.name }}</div>
+                  <div
+                    v-if="option.email"
+                    style="font-size: 0.74rem; color: var(--ink-500)"
+                  >
+                    {{ option.email }}
+                  </div>
+                </div>
+                <Tag
+                  v-if="option.inactive"
+                  value="Inativo"
+                  severity="danger"
+                />
+                <Tag
+                  v-else-if="option.legacy"
+                  value="Atual"
+                  severity="secondary"
+                />
+              </div>
+            </template>
+          </Select>
         </div>
       </div>
 
