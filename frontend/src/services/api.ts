@@ -306,4 +306,11 @@ export const bookingsApi = {
     });
     return data;
   },
+  async removeAll(): Promise<{ deleted: boolean; deletedCount: number }> {
+    const { data } = await api.delete<{
+      deleted: boolean;
+      deletedCount: number;
+    }>('/bookings');
+    return data;
+  },
 };

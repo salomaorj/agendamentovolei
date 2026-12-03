@@ -340,6 +340,17 @@ export class BookingsController {
     return this.bookingsService.removeStudentFromBooking(id, studentId);
   }
 
+  @Delete()
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.ADMIN)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: '[Admin] Apaga todas as aulas cadastradas no sistema',
+  })
+  removeAll() {
+    return this.bookingsService.removeAll();
+  }
+
   @Delete(':id')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(UserRole.ADMIN)

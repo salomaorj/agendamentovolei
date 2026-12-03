@@ -200,6 +200,42 @@ function confirmDelete(booking: Booking) {
   });
 }
 
+function confirmDeleteAll() {
+  confirm.require({
+    message: `Deseja apagar PERMANENTEMENTE todas as aulas cadastradas no sistema (${bookings.value.length} aulas)? Esta ação não pode ser desfeita.`,
+    header: 'Apagar Todas as Aulas',
+    icon: 'pi pi-exclamation-triangle',
+    rejectProps: {
+      label: 'Cancelar',
+      severity: 'secondary',
+      outlined: true,
+    },
+    acceptProps: {
+      label: 'Apagar Todas',
+      severity: 'danger',
+    },
+    accept: async () => {
+      try {
+        const res = await bookingsApi.removeAll();
+        toast.add({
+          severity: 'info',
+          summary: 'Todas as aulas apagadas',
+          detail: `${res.deletedCount} aula(s) removida(s) do sistema.`,
+          life: 3500,
+        });
+        fetchBookings();
+      } catch (err) {
+        toast.add({
+          severity: 'error',
+          summary: 'Erro ao apagar aulas',
+          detail: extractErrorMessage(err),
+          life: 4000,
+        });
+      }
+    },
+  });
+}
+
 watch([filterCourtId, filterLevel, filterStatus, filterDate], () => {
   fetchBookings();
 });
@@ -227,13 +263,23 @@ onMounted(async () => {
           remova alunos.
         </p>
       </div>
-      <Button
-        v-if="isAdmin"
-        id="btn-bookings-new"
-        label="Nova Aula"
-        icon="pi pi-plus"
-        @click="openCreate()"
-      />
+      <div v-if="isAdmin" style="display: flex; gap: 0.5rem; flex-wrap: wrap">
+        <Button
+          v-if="bookings.length > 0"
+          id="btn-bookings-delete-all"
+          label="Apagar Todas"
+          icon="pi pi-trash"
+          severity="danger"
+          outlined
+          @click="confirmDeleteAll"
+        />
+        <Button
+          id="btn-bookings-new"
+          label="Nova Aula"
+          icon="pi pi-plus"
+          @click="openCreate()"
+        />
+      </div>
     </div>
 
     <div class="surface-card">

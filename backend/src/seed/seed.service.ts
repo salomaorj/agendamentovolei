@@ -15,7 +15,6 @@ import {
 import {
   Booking,
   BookingDocument,
-  BookingStatus,
   ClassLevel,
   MAX_STUDENTS_PER_CLASS,
 } from '../bookings/schemas/booking.schema.js';
@@ -199,10 +198,9 @@ export class SeedService implements OnApplicationBootstrap {
 
   private async seedInitialStudentsAndClasses(): Promise<void> {
     const studentCount = await this.studentModel.countDocuments().exec();
-    let students: StudentDocument[] = [];
 
     if (studentCount === 0) {
-      students = await this.studentModel.insertMany([
+      await this.studentModel.insertMany([
         {
           name: 'Lucas Andrade',
           phone: '(21) 99123-4567',
@@ -301,120 +299,7 @@ export class SeedService implements OnApplicationBootstrap {
         },
       ]);
 
-      this.logger.log(
-        `${students.length} alunos iniciais populados no MongoDB.`,
-      );
+      this.logger.log('12 alunos iniciais populados no MongoDB.');
     }
-
-    const bookingCount = await this.bookingModel.countDocuments().exec();
-    if (bookingCount > 0) {
-      return;
-    }
-
-    if (students.length === 0) {
-      students = await this.studentModel.find({ active: true }).exec();
-    }
-
-    const courts = await this.courtModel.find().sort({ number: 1 }).exec();
-    if (courts.length < 2 || students.length < 6) {
-      return;
-    }
-
-    const today = this.formatDate(new Date());
-    const tomorrowDate = new Date();
-    tomorrowDate.setDate(tomorrowDate.getDate() + 1);
-    const tomorrow = this.formatDate(tomorrowDate);
-
-    await this.bookingModel.insertMany([
-      {
-        court: courts[0]._id,
-        students: students.slice(7, 12).map((s) => s._id),
-        maxStudents: MAX_STUDENTS_PER_CLASS,
-        classLevel: ClassLevel.INICIANTE,
-        date: today,
-        startTime: '07:00',
-        endTime: '08:00',
-        coachName: 'Prof. Ricardo Souza',
-        status: BookingStatus.CONFIRMED,
-        cancellationReason: '',
-        notes: 'Fundamentos de manchete, toque e deslocamento na areia.',
-      },
-      {
-        court: courts[1]._id,
-        students: students.slice(0, 6).map((s) => s._id),
-        maxStudents: MAX_STUDENTS_PER_CLASS,
-        classLevel: ClassLevel.AVANCADO,
-        date: today,
-        startTime: '08:00',
-        endTime: '09:00',
-        coachName: 'Prof. Carla Ribeiro',
-        status: BookingStatus.CONFIRMED,
-        cancellationReason: '',
-        notes: 'Treino de saque viagem e transição defensiva.',
-      },
-      {
-        court: courts[0]._id,
-        students: students.slice(2, 8).map((s) => s._id),
-        maxStudents: MAX_STUDENTS_PER_CLASS,
-        classLevel: ClassLevel.INTERMEDIARIO,
-        date: today,
-        startTime: '10:00',
-        endTime: '11:00',
-        coachName: 'Prof. Carla Ribeiro',
-        status: BookingStatus.CONFIRMED,
-        cancellationReason: '',
-        notes: 'Preparação tática e jogo condicionado.',
-      },
-      {
-        court: courts[0]._id,
-        students: students.slice(0, 8).map((s) => s._id),
-        maxStudents: MAX_STUDENTS_PER_CLASS,
-        classLevel: ClassLevel.INTERMEDIARIO_PLUS,
-        date: today,
-        startTime: '17:00',
-        endTime: '18:00',
-        coachName: 'Prof. Ricardo Souza',
-        status: BookingStatus.CONFIRMED,
-        cancellationReason: '',
-        notes: 'Treino coletivo com rotação completa.',
-      },
-      {
-        court: courts[1]._id,
-        students: students.slice(4, 10).map((s) => s._id),
-        maxStudents: MAX_STUDENTS_PER_CLASS,
-        classLevel: ClassLevel.INICIANTE_PLUS,
-        date: today,
-        startTime: '18:00',
-        endTime: '19:00',
-        coachName: '',
-        status: BookingStatus.PENDING,
-        cancellationReason: '',
-        notes: 'Aguardando confirmação dos alunos.',
-      },
-      {
-        court: courts[0]._id,
-        students: students.slice(0, 4).map((s) => s._id),
-        maxStudents: MAX_STUDENTS_PER_CLASS,
-        classLevel: ClassLevel.AVANCADO,
-        date: tomorrow,
-        startTime: '08:00',
-        endTime: '09:00',
-        coachName: 'Prof. Carla Ribeiro',
-        status: BookingStatus.CONFIRMED,
-        cancellationReason: '',
-        notes: 'Treino físico na areia e bloqueio.',
-      },
-    ]);
-
-    this.logger.log(
-      'Dados iniciais de aulas de hora em hora populados no MongoDB.',
-    );
-  }
-
-  private formatDate(date: Date): string {
-    const year = date.getFullYear();
-    const month = String(date.getMonth() + 1).padStart(2, '0');
-    const day = String(date.getDate()).padStart(2, '0');
-    return `${year}-${month}-${day}`;
   }
 }

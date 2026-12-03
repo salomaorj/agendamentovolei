@@ -1443,6 +1443,14 @@ export class BookingsService {
     return { deleted: true, id, deletedCount: 1 };
   }
 
+  async removeAll(): Promise<{ deleted: boolean; deletedCount: number }> {
+    const result = await this.bookingModel.deleteMany({}).exec();
+    return {
+      deleted: true,
+      deletedCount: result.deletedCount ?? 0,
+    };
+  }
+
   async getDailySchedule(
     date: string,
     visibility: BookingVisibility = 'public',
