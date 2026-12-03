@@ -14,6 +14,7 @@ import {
   getClassLevelStyle,
   getStatusMeta,
 } from '../utils/date';
+import { useExportBookingModal } from '../composables/useExportBookingModal';
 
 const props = defineProps<{
   visible: boolean;
@@ -26,6 +27,7 @@ const emit = defineEmits<{
 }>();
 
 const toast = useToast();
+const { openExport } = useExportBookingModal();
 
 const localBooking = ref<Booking | null>(null);
 const allStudents = ref<Student[]>([]);
@@ -375,13 +377,42 @@ async function handleAddStudent() {
     </div>
 
     <template #footer>
-      <Button
-        type="button"
-        label="Fechar"
-        severity="secondary"
-        outlined
-        @click="emit('update:visible', false)"
-      />
+      <div
+        style="
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          width: 100%;
+          gap: 0.5rem;
+          flex-wrap: wrap;
+        "
+      >
+        <Button
+          v-if="localBooking"
+          id="btn-coach-modal-export-booking"
+          type="button"
+          label="Exportar Lista"
+          icon="pi pi-file-export"
+          severity="secondary"
+          outlined
+          @click="
+            openExport({
+              date: localBooking.date,
+              startTime: localBooking.startTime,
+              endTime: localBooking.endTime,
+              classLevel: localBooking.classLevel || 'Iniciante',
+              students: enrolledList,
+            })
+          "
+        />
+        <Button
+          type="button"
+          label="Fechar"
+          severity="secondary"
+          outlined
+          @click="emit('update:visible', false)"
+        />
+      </div>
     </template>
   </Dialog>
 </template>

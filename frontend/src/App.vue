@@ -6,6 +6,7 @@ import Tag from 'primevue/tag';
 import Toast from 'primevue/toast';
 import ConfirmDialog from 'primevue/confirmdialog';
 import BookingModal from './components/BookingModal.vue';
+import ExportBookingModal from './components/ExportBookingModal.vue';
 import ChangePasswordModal from './components/ChangePasswordModal.vue';
 import { useBookingModal } from './composables/useBookingModal';
 import { useAuth } from './composables/useAuth';
@@ -88,6 +89,9 @@ async function handleLogout() {
     <Toast position="top-right" />
     <ConfirmDialog />
     <BookingModal v-if="isAuthenticated && isAdmin" />
+    <ExportBookingModal
+      v-if="isAuthenticated && (isAdmin || isCoach || isCoordinator)"
+    />
     <ChangePasswordModal
       v-if="isAuthenticated"
       v-model:visible="passwordModalVisible"

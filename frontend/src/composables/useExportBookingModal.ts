@@ -1,0 +1,36 @@
+import { reactive } from 'vue';
+import type { ExportBookingInput } from '../utils/exportBooking';
+
+const state = reactive<{
+  visible: boolean;
+  input: ExportBookingInput | null;
+  openNonce: number;
+}>({
+  visible: false,
+  input: null,
+  openNonce: 0,
+});
+
+export function useExportBookingModal() {
+  function openExport(input: ExportBookingInput) {
+    state.input = {
+      date: input.date,
+      startTime: input.startTime,
+      endTime: input.endTime,
+      classLevel: input.classLevel,
+      students: input.students.map((s) => ({ name: s.name })),
+    };
+    state.openNonce += 1;
+    state.visible = true;
+  }
+
+  function close() {
+    state.visible = false;
+  }
+
+  return {
+    state,
+    openExport,
+    close,
+  };
+}

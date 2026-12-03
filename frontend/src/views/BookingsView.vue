@@ -30,6 +30,7 @@ import {
   getStatusMeta,
 } from '../utils/date';
 import { useBookingModal } from '../composables/useBookingModal';
+import { useExportBookingModal } from '../composables/useExportBookingModal';
 import { useAuth } from '../composables/useAuth';
 import CancelClassModal from '../components/CancelClassModal.vue';
 import CoachClassModal from '../components/CoachClassModal.vue';
@@ -42,6 +43,7 @@ const {
   openEdit,
   openDuplicate,
 } = useBookingModal();
+const { openExport } = useExportBookingModal();
 const { isAdmin } = useAuth();
 
 const bookings = ref<Booking[]>([]);
@@ -538,7 +540,7 @@ onMounted(async () => {
           </template>
         </Column>
 
-        <Column header="Ações" style="width: 245px">
+        <Column header="Ações" style="width: 280px">
           <template #body="{ data }">
             <div style="display: flex; align-items: center; gap: 0.25rem">
               <Button
@@ -549,6 +551,23 @@ onMounted(async () => {
                 size="small"
                 v-tooltip.top="'Inserir aluno, ver fila e histórico de saídas'"
                 @click="openInspectModal(data)"
+              />
+              <Button
+                icon="pi pi-file-export"
+                severity="secondary"
+                text
+                rounded
+                size="small"
+                v-tooltip.top="'Exportar lista da aula'"
+                @click="
+                  openExport({
+                    date: data.date,
+                    startTime: data.startTime,
+                    endTime: data.endTime,
+                    classLevel: data.classLevel || 'Iniciante',
+                    students: data.students ?? [],
+                  })
+                "
               />
               <template v-if="isAdmin">
                 <Button

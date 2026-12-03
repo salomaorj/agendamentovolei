@@ -44,10 +44,12 @@ import {
   timeToMinutes,
 } from '../utils/date';
 import { useBookingModal } from '../composables/useBookingModal';
+import { useExportBookingModal } from '../composables/useExportBookingModal';
 
 const toast = useToast();
 const confirm = useConfirm();
 const { state, close, notifyChanged, openDuplicate } = useBookingModal();
+const { openExport } = useExportBookingModal();
 
 const courts = ref<Court[]>([]);
 const students = ref<Student[]>([]);
@@ -368,6 +370,22 @@ function handleDuplicateCurrent() {
     detail:
       'Campos pré-preenchidos. Ajuste data, horário, quadra ou repetição e salve.',
     life: 3200,
+  });
+}
+
+function handleExportCurrent() {
+  if (!state.editingBooking) return;
+  const studentsForExport =
+    selectedStudentsList.value.length > 0 || form.studentIds.length === 0
+      ? selectedStudentsList.value
+      : (state.editingBooking.students ?? []);
+
+  openExport({
+    date: formatDateISO(form.dateObj),
+    startTime: form.startTime,
+    endTime: form.endTime,
+    classLevel: form.classLevel,
+    students: studentsForExport,
   });
 }
 
@@ -1449,6 +1467,16 @@ function handleDelete(scope: 'single' | 'future' = 'single') {
         "
       >
         <div style="display: flex; gap: 0.25rem; flex-wrap: wrap">
+          <Button
+            v-if="isEditing"
+            id="btn-modal-export-booking"
+            type="button"
+            label="Exportar"
+            icon="pi pi-file-export"
+            severity="secondary"
+            text
+            @click="handleExportCurrent"
+          />
           <Button
             v-if="isEditing"
             id="btn-modal-duplicate-booking"
