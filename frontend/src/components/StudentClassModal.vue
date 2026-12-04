@@ -276,6 +276,12 @@ async function handleLeaveWaitlist() {
             :value="getStatusMeta(localBooking.status).label"
             :severity="getStatusMeta(localBooking.status).severity"
           />
+          <span
+            v-if="isAuthenticated && isEnrolled && !isCancelled"
+            class="class-enrolled-pill"
+          >
+            Inscrito ✓
+          </span>
         </div>
       </div>
     </template>
@@ -295,15 +301,7 @@ async function handleLeaveWaitlist() {
       </Message>
 
       <Message
-        v-else-if="isAuthenticated && isEnrolled"
-        severity="success"
-        :closable="false"
-      >
-        Você já está com vaga garantida nesta aula!
-      </Message>
-
-      <Message
-        v-else-if="isCheckinLocked && !isCompleted"
+        v-else-if="!(isAuthenticated && isEnrolled) && isCheckinLocked && !isCompleted"
         severity="warn"
         :closable="false"
       >
@@ -318,7 +316,7 @@ async function handleLeaveWaitlist() {
       </Message>
 
       <Message
-        v-else-if="isAuthenticated && isOnWaitlist"
+        v-else-if="!(isAuthenticated && isEnrolled) && isAuthenticated && isOnWaitlist"
         severity="info"
         :closable="false"
       >
@@ -334,7 +332,7 @@ async function handleLeaveWaitlist() {
       </Message>
 
       <Message
-        v-else-if="isFull && !isCompleted"
+        v-else-if="!(isAuthenticated && isEnrolled) && isFull && !isCompleted"
         severity="warn"
         :closable="false"
       >
