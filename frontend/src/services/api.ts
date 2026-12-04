@@ -7,9 +7,13 @@ import type {
   ClassHistoryResponse,
   CoachAccount,
   Court,
+  CourtRental,
   CreateBookingPayload,
   CreateBookingResponse,
+  CreateRentalPayload,
+  CreateRentalResponse,
   CreateStudentPayload,
+  DailyRentalScheduleResponse,
   DailyScheduleResponse,
   LoginPayload,
   RecurrenceEndUpdateResponse,
@@ -314,3 +318,66 @@ export const bookingsApi = {
     return data;
   },
 };
+
+export const rentalsApi = {
+  async getDailySchedule(date: string): Promise<DailyRentalScheduleResponse> {
+    const { data } = await api.get<DailyRentalScheduleResponse>(
+      '/rentals/schedule',
+      {
+        params: { date },
+      },
+    );
+    return data;
+  },
+  async listMine(): Promise<CourtRental[]> {
+    const { data } = await api.get<CourtRental[]>('/rentals/mine');
+    return data;
+  },
+  async create(payload: CreateRentalPayload): Promise<CreateRentalResponse> {
+    const { data } = await api.post<CreateRentalResponse>('/rentals', payload);
+    return data;
+  },
+  async update(
+    id: string,
+    payload: Partial<CreateRentalPayload>,
+  ): Promise<CourtRental> {
+    const { data } = await api.patch<CourtRental>(`/rentals/${id}`, payload);
+    return data;
+  },
+  async updateRecurrenceEnd(
+    id: string,
+    repeatEndDate: string,
+  ): Promise<RecurrenceEndUpdateResponse> {
+    const { data } = await api.patch<RecurrenceEndUpdateResponse>(
+      `/rentals/${id}/recurrence-end`,
+      { repeatEndDate },
+    );
+    return data;
+  },
+  async reserve(id: string): Promise<CourtRental> {
+    const { data } = await api.post<CourtRental>(`/rentals/${id}/reserve`);
+    return data;
+  },
+  async cancelReservation(id: string): Promise<CourtRental> {
+    const { data } = await api.delete<CourtRental>(`/rentals/${id}/reserve`);
+    return data;
+  },
+  async releaseReservation(id: string): Promise<CourtRental> {
+    const { data } = await api.post<CourtRental>(`/rentals/${id}/release`);
+    return data;
+  },
+  async remove(
+    id: string,
+    scope: 'single' | 'future' = 'single',
+  ): Promise<{ deleted: boolean; id: string; deletedCount?: number }> {
+    const { data } = await api.delete<{
+      deleted: boolean;
+      id: string;
+      deletedCount?: number;
+    }>(`/rentals/${id}`, {
+      params: scope === 'future' ? { scope: 'future' } : undefined,
+    });
+    return data;
+  },
+};
+

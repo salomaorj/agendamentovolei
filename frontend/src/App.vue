@@ -5,15 +5,18 @@ import Button from 'primevue/button';
 import Toast from 'primevue/toast';
 import ConfirmDialog from 'primevue/confirmdialog';
 import BookingModal from './components/BookingModal.vue';
+import RentalModal from './components/RentalModal.vue';
 import ExportBookingModal from './components/ExportBookingModal.vue';
 import ChangePasswordModal from './components/ChangePasswordModal.vue';
 import UserProfileModal from './components/UserProfileModal.vue';
 import { useBookingModal } from './composables/useBookingModal';
+import { useRentalModal } from './composables/useRentalModal';
 import { useAuth } from './composables/useAuth';
 
 const route = useRoute();
 const router = useRouter();
 const { openCreate } = useBookingModal();
+const { openCreate: openCreateRental } = useRentalModal();
 const {
   state: authState,
   isAuthenticated,
@@ -28,6 +31,7 @@ const profileModalVisible = ref(false);
 
 const adminNavItems = [
   { to: '/', label: 'Grade', icon: 'pi pi-calendar' },
+  { to: '/aluguel', label: 'Aluguel', icon: 'pi pi-key' },
   { to: '/agendamentos', label: 'Aulas', icon: 'pi pi-list' },
   { to: '/historico', label: 'Histórico', icon: 'pi pi-history' },
   { to: '/alunos', label: 'Alunos & Prof.', icon: 'pi pi-users' },
@@ -36,18 +40,21 @@ const adminNavItems = [
 
 const coachNavItems = [
   { to: '/', label: 'Grade', icon: 'pi pi-calendar' },
+  { to: '/aluguel', label: 'Aluguel', icon: 'pi pi-key' },
   { to: '/agendamentos', label: 'Aulas', icon: 'pi pi-list' },
   { to: '/historico', label: 'Histórico', icon: 'pi pi-history' },
-  { to: '/alunos', label: 'Alunos & Professores', icon: 'pi pi-users' },
+  { to: '/alunos', label: 'Alunos & Prof.', icon: 'pi pi-users' },
 ];
 
 const studentNavItems = [
   { to: '/', label: 'Horários & Check-in', icon: 'pi pi-calendar' },
+  { to: '/aluguel', label: 'Aluguel', icon: 'pi pi-key' },
   { to: '/minhas-aulas', label: 'Minhas Aulas', icon: 'pi pi-check-circle' },
 ];
 
 const publicNavItems = [
   { to: '/', label: 'Grade de Horários', icon: 'pi pi-calendar' },
+  { to: '/aluguel', label: 'Aluguel', icon: 'pi pi-key' },
 ];
 
 const navItems = computed(() => {
@@ -64,6 +71,7 @@ const userFirstName = computed(() => {
 });
 
 const isAuthRoute = computed(() => route.name === 'auth');
+const isRentalsRoute = computed(() => route.name === 'rentals');
 
 watch(isAuthenticated, (loggedIn) => {
   if (!loggedIn) {
@@ -86,6 +94,7 @@ async function handleLogout() {
     <Toast position="top-right" />
     <ConfirmDialog />
     <BookingModal v-if="isAuthenticated && isAdmin" />
+    <RentalModal v-if="isAuthenticated && (isAdmin || isCoordinator)" />
     <ExportBookingModal
       v-if="isAuthenticated && (isAdmin || isCoach || isCoordinator)"
     />
@@ -142,7 +151,16 @@ async function handleLogout() {
         <div class="header-actions">
           <template v-if="isAuthenticated">
             <Button
-              v-if="isAdmin"
+              v-if="isRentalsRoute && (isAdmin || isCoordinator)"
+              id="btn-header-new-rental"
+              label="Criar Aluguel"
+              icon="pi pi-plus"
+              size="small"
+              aria-label="Criar Aluguel"
+              @click="openCreateRental()"
+            />
+            <Button
+              v-else-if="isAdmin"
               id="btn-header-new-booking"
               label="Nova Aula"
               icon="pi pi-plus"

@@ -1,4 +1,27 @@
-import type { BookingStatus } from '../types';
+import type { BookingStatus, RentalStatus } from '../types';
+
+export function formatCurrencyBRL(value: number | null | undefined): string {
+  const num = Number(value ?? 0);
+  if (!Number.isFinite(num)) return 'R$ 0,00';
+  return new Intl.NumberFormat('pt-BR', {
+    style: 'currency',
+    currency: 'BRL',
+  }).format(num);
+}
+
+export function getRentalStatusMeta(status: RentalStatus): {
+  label: string;
+  severity: 'success' | 'warn' | 'info' | 'danger';
+} {
+  switch (status) {
+    case 'available':
+      return { label: 'Disponível', severity: 'info' };
+    case 'reserved':
+      return { label: 'Reservado', severity: 'success' };
+    case 'cancelled':
+      return { label: 'Cancelado', severity: 'danger' };
+  }
+}
 
 export function formatDateISO(date: Date): string {
   const year = date.getFullYear();

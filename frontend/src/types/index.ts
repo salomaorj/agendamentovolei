@@ -273,3 +273,65 @@ export const CANCELLATION_REASON_PRESETS: string[] = [
   'Falta de alunos (quórum mínimo)',
   'Manutenção emergencial na quadra',
 ];
+
+export type RentalStatus = 'available' | 'reserved' | 'cancelled';
+
+export interface CourtRental {
+  _id: string;
+  court: Court;
+  date: string; // YYYY-MM-DD
+  startTime: string; // HH:MM
+  endTime: string; // HH:MM
+  price: number; // Valor em reais (BRL)
+  status: RentalStatus;
+  reservedByStudent: Student | null;
+  reservedAt: string | null;
+  isMine?: boolean;
+  cancellationReason: string;
+  notes: string;
+  recurrenceGroupId?: string;
+  recurrenceDaysOfWeek?: number[];
+  recurrenceEndDate?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface CreateRentalPayload {
+  courtId: string;
+  date: string;
+  startTime: string;
+  endTime?: string;
+  price: number;
+  status?: RentalStatus;
+  cancellationReason?: string;
+  notes?: string;
+  repeatDaysOfWeek?: number[];
+  repeatEndDate?: string;
+  releaseReservation?: boolean;
+  applyToFutureSeries?: boolean;
+}
+
+export interface CreateRentalResponse extends CourtRental {
+  createdCount?: number;
+  skippedCount?: number;
+  skippedDates?: string[];
+}
+
+export interface CourtDailyRentalSchedule {
+  court: Court;
+  rentals: CourtRental[];
+  availableCount: number;
+  reservedCount: number;
+  activeRentalsCount: number;
+  reservedRevenue: number;
+}
+
+export interface DailyRentalScheduleResponse {
+  date: string;
+  courts: CourtDailyRentalSchedule[];
+  totalRentals: number;
+  totalAvailable: number;
+  totalReserved: number;
+  totalReservedRevenue: number;
+}
+

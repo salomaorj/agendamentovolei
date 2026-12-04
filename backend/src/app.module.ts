@@ -8,6 +8,7 @@ import { MailModule } from './mail/mail.module.js';
 import { CourtsModule } from './courts/courts.module.js';
 import { StudentsModule } from './students/students.module.js';
 import { BookingsModule } from './bookings/bookings.module.js';
+import { RentalsModule } from './rentals/rentals.module.js';
 import { SeedModule } from './seed/seed.module.js';
 
 @Module({
@@ -29,6 +30,7 @@ import { SeedModule } from './seed/seed.module.js';
     CourtsModule,
     StudentsModule,
     BookingsModule,
+    RentalsModule,
     SeedModule,
   ],
   controllers: [AppController],

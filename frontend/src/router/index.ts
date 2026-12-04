@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router';
 import ScheduleView from '../views/ScheduleView.vue';
+import RentalsView from '../views/RentalsView.vue';
 import BookingsView from '../views/BookingsView.vue';
 import HistoryView from '../views/HistoryView.vue';
 import StudentsView from '../views/StudentsView.vue';
@@ -22,6 +23,12 @@ const router = createRouter({
       name: 'schedule',
       component: ScheduleView,
       meta: { title: 'Grade das Quadras' },
+    },
+    {
+      path: '/aluguel',
+      name: 'rentals',
+      component: RentalsView,
+      meta: { title: 'Aluguel de Quadra' },
     },
     {
       path: '/minhas-aulas',
