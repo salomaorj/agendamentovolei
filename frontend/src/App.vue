@@ -2,12 +2,12 @@
 import { computed, ref, watch } from 'vue';
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router';
 import Button from 'primevue/button';
-import Tag from 'primevue/tag';
 import Toast from 'primevue/toast';
 import ConfirmDialog from 'primevue/confirmdialog';
 import BookingModal from './components/BookingModal.vue';
 import ExportBookingModal from './components/ExportBookingModal.vue';
 import ChangePasswordModal from './components/ChangePasswordModal.vue';
+import UserProfileModal from './components/UserProfileModal.vue';
 import { useBookingModal } from './composables/useBookingModal';
 import { useAuth } from './composables/useAuth';
 
@@ -24,6 +24,7 @@ const {
 } = useAuth();
 
 const passwordModalVisible = ref(false);
+const profileModalVisible = ref(false);
 
 const adminNavItems = [
   { to: '/', label: 'Grade', icon: 'pi pi-calendar' },
@@ -56,23 +57,13 @@ const navItems = computed(() => {
   return studentNavItems;
 });
 
-const roleLabel = computed(() => {
-  if (isAdmin.value) return 'Admin';
-  if (isCoach.value) return 'Professor';
-  if (isCoordinator.value) return 'Coordenador';
-  return 'Aluno';
-});
-
-const roleSeverity = computed<'warn' | 'success' | 'info' | 'contrast'>(() => {
-  if (isAdmin.value) return 'warn';
-  if (isCoach.value) return 'success';
-  if (isCoordinator.value) return 'contrast';
-  return 'info';
-});
-
 const isAuthRoute = computed(() => route.name === 'auth');
 
 watch(isAuthenticated, (loggedIn) => {
+  if (!loggedIn) {
+    profileModalVisible.value = false;
+    passwordModalVisible.value = false;
+  }
   if (!loggedIn && route.meta.requiresAuth) {
     router.replace({ name: 'auth' });
   }
@@ -95,6 +86,13 @@ async function handleLogout() {
     <ChangePasswordModal
       v-if="isAuthenticated"
       v-model:visible="passwordModalVisible"
+    />
+    <UserProfileModal
+      v-if="isAuthenticated"
+      v-model:visible="profileModalVisible"
+      :user="authState.user"
+      @change-password="passwordModalVisible = true"
+      @logout="handleLogout"
     />
 
     <header v-if="!isAuthRoute" class="app-header">
@@ -147,8 +145,16 @@ async function handleLogout() {
             />
 
             <div class="user-chip">
-              <Tag :value="roleLabel" :severity="roleSeverity" />
-              <span class="user-chip-name">{{ authState.user?.name }}</span>
+              <button
+                id="btn-user-profile"
+                type="button"
+                class="user-chip-trigger"
+                v-tooltip.bottom="'Ver meu perfil'"
+                @click="profileModalVisible = true"
+              >
+                <i class="pi pi-user" style="font-size: 0.78rem; color: var(--sun-600)" />
+                <span class="user-chip-name">{{ authState.user?.name }}</span>
+              </button>
               <Button
                 icon="pi pi-key"
                 severity="secondary"
