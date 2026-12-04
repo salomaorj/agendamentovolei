@@ -1,5 +1,10 @@
 import { reactive } from 'vue';
-import type { Booking, BookingStatus, ClassLevel } from '../types';
+import type {
+  Booking,
+  BookingStatus,
+  ClassLevel,
+  ClassType,
+} from '../types';
 
 export interface BookingModalPreset {
   courtId?: string;
@@ -7,6 +12,7 @@ export interface BookingModalPreset {
   startTime?: string;
   endTime?: string;
   classLevel?: ClassLevel;
+  classType?: ClassType;
   studentIds?: string[];
   coachName?: string;
   notes?: string;
@@ -64,6 +70,7 @@ export function useBookingModal() {
       startTime: booking.startTime,
       endTime: booking.endTime,
       classLevel: booking.classLevel || 'Iniciante',
+      classType: booking.classType || 'Aula',
       studentIds: activeStudentIds,
       coachName: booking.coachName ?? '',
       notes: booking.notes ?? '',

@@ -28,6 +28,7 @@ import {
   formatDateISO,
   formatDateShortPtBR,
   getClassLevelStyle,
+  getClassTypeStyle,
   getStatusMeta,
 } from '../utils/date';
 import CoachClassModal from '../components/CoachClassModal.vue';
@@ -85,6 +86,7 @@ const filteredClasses = computed(() => {
       (b.coachName ?? '').toLowerCase().includes(q) ||
       (b.court?.name ?? '').toLowerCase().includes(q) ||
       (b.classLevel ?? '').toLowerCase().includes(q) ||
+      (b.classType || 'Aula').toLowerCase().includes(q) ||
       (b.notes ?? '').toLowerCase().includes(q) ||
       (b.cancellationReason ?? '').toLowerCase().includes(q)
     );
@@ -430,6 +432,12 @@ onMounted(async () => {
                 style="font-size: 0.8rem; color: var(--ink-500)"
               >
                 {{ data.startTime }} – {{ data.endTime }}
+              </span>
+              <span
+                class="level-pill"
+                :style="getClassTypeStyle(data.classType || 'Aula')"
+              >
+                {{ data.classType || 'Aula' }}
               </span>
               <span
                 class="level-pill"

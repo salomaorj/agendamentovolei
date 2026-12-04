@@ -169,6 +169,28 @@ export function getClassLevelStyle(level?: string): {
   }
 }
 
+export function getClassTypeStyle(classType?: string): {
+  backgroundColor: string;
+  color: string;
+  borderColor: string;
+} {
+  switch (classType) {
+    case 'Bate-bola':
+      return {
+        backgroundColor: '#fef3c7',
+        color: '#92400e',
+        borderColor: '#f5c68a',
+      };
+    case 'Aula':
+    default:
+      return {
+        backgroundColor: '#eef4f8',
+        color: '#1e4266',
+        borderColor: '#c3d6e8',
+      };
+  }
+}
+
 export function hexToRgba(hex: string, alpha: number): string {
   const clean = hex.replace('#', '');
   if (clean.length !== 6) return `rgba(217, 98, 43, ${alpha})`;

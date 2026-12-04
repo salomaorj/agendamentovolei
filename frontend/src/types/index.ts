@@ -64,6 +64,8 @@ export type ClassLevel =
   | 'Intermediário Plus'
   | 'Avançado';
 
+export type ClassType = 'Aula' | 'Bate-bola';
+
 export type StudentLevel = ClassLevel;
 
 export interface Student {
@@ -112,6 +114,7 @@ export interface Booking {
   waitlistCount?: number;
   maxStudents: number;
   classLevel: ClassLevel;
+  classType?: ClassType;
   date: string; // YYYY-MM-DD
   startTime: string; // HH:00
   endTime: string; // HH:00
@@ -135,6 +138,7 @@ export interface CreateBookingPayload {
   courtId: string;
   studentIds: string[];
   classLevel: ClassLevel;
+  classType?: ClassType;
   date: string;
   startTime: string;
   endTime?: string;
@@ -248,6 +252,8 @@ export const CLASS_LEVELS: ClassLevel[] = [
   'Intermediário Plus',
   'Avançado',
 ];
+
+export const CLASS_TYPES: ClassType[] = ['Aula', 'Bate-bola'];
 
 export const STUDENT_LEVELS: StudentLevel[] = CLASS_LEVELS;
 

@@ -15,6 +15,11 @@ export enum ClassLevel {
   AVANCADO = 'Avançado',
 }
 
+export enum ClassType {
+  AULA = 'Aula',
+  BATE_BOLA = 'Bate-bola',
+}
+
 export enum BookingStatus {
   CONFIRMED = 'confirmed',
   PENDING = 'pending',
@@ -87,6 +92,14 @@ export class Booking {
     index: true,
   })
   classLevel: ClassLevel;
+
+  @Prop({
+    type: String,
+    enum: Object.values(ClassType),
+    default: ClassType.AULA,
+    index: true,
+  })
+  classType: ClassType;
 
   @Prop({ required: true, index: true })
   date: string; // YYYY-MM-DD

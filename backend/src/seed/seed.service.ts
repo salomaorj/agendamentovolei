@@ -16,6 +16,7 @@ import {
   Booking,
   BookingDocument,
   ClassLevel,
+  ClassType,
   MAX_STUDENTS_PER_CLASS,
 } from '../bookings/schemas/booking.schema.js';
 import {
@@ -179,6 +180,12 @@ export class SeedService implements OnApplicationBootstrap {
         .updateMany(
           { classLevel: { $exists: false } },
           { $set: { classLevel: ClassLevel.INICIANTE } },
+        )
+        .exec(),
+      this.bookingModel
+        .updateMany(
+          { classType: { $exists: false } },
+          { $set: { classType: ClassType.AULA } },
         )
         .exec(),
       this.bookingModel

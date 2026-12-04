@@ -12,6 +12,7 @@ import {
   formatDateLongPtBR,
   formatDateTimePtBR,
   getClassLevelStyle,
+  getClassTypeStyle,
   getStatusMeta,
 } from '../utils/date';
 import { useExportBookingModal } from '../composables/useExportBookingModal';
@@ -138,6 +139,12 @@ async function handleAddStudent() {
           <span class="tabular-nums">
             {{ localBooking.startTime }} – {{ localBooking.endTime }}
           </span>
+        </span>
+        <span
+          class="level-pill"
+          :style="getClassTypeStyle(localBooking.classType || 'Aula')"
+        >
+          {{ localBooking.classType || 'Aula' }}
         </span>
         <span
           class="level-pill"

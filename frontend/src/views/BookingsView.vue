@@ -27,6 +27,7 @@ import {
   formatDateShortPtBR,
   formatDurationLabel,
   getClassLevelStyle,
+  getClassTypeStyle,
   getStatusMeta,
 } from '../utils/date';
 import { useBookingModal } from '../composables/useBookingModal';
@@ -82,6 +83,7 @@ const filteredBookings = computed(() => {
     const notes = b.notes?.toLowerCase() ?? '';
     const reason = b.cancellationReason?.toLowerCase() ?? '';
     const level = b.classLevel?.toLowerCase() ?? '';
+    const classType = (b.classType || 'Aula').toLowerCase();
     const studentMatch = (b.students ?? []).some((s) =>
       s.name.toLowerCase().includes(q),
     );
@@ -90,7 +92,8 @@ const filteredBookings = computed(() => {
       coach.includes(q) ||
       notes.includes(q) ||
       reason.includes(q) ||
-      level.includes(q)
+      level.includes(q) ||
+      classType.includes(q)
     );
   });
 });
@@ -422,6 +425,12 @@ onMounted(async () => {
                 {{ data.startTime }} – {{ data.endTime }} ({{
                   formatDurationLabel(data.startTime, data.endTime)
                 }})
+              </span>
+              <span
+                class="level-pill"
+                :style="getClassTypeStyle(data.classType || 'Aula')"
+              >
+                {{ data.classType || 'Aula' }}
               </span>
               <span
                 class="level-pill"

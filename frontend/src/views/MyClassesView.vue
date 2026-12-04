@@ -13,6 +13,7 @@ import {
   formatDateLongPtBR,
   formatDateTimePtBR,
   getClassLevelStyle,
+  getClassTypeStyle,
   getStatusMeta,
 } from '../utils/date';
 
@@ -201,6 +202,12 @@ onMounted(() => {
                     </h3>
                     <span
                       class="level-pill"
+                      :style="getClassTypeStyle(item.classType || 'Aula')"
+                    >
+                      {{ item.classType || 'Aula' }}
+                    </span>
+                    <span
+                      class="level-pill"
                       :style="getClassLevelStyle(item.classLevel || 'Iniciante')"
                     >
                       {{ item.classLevel || 'Iniciante' }}
@@ -318,6 +325,12 @@ onMounted(() => {
                         {{ item.startTime }} – {{ item.endTime }}
                       </span>
                     </h3>
+                    <span
+                      class="level-pill"
+                      :style="getClassTypeStyle(item.classType || 'Aula')"
+                    >
+                      {{ item.classType || 'Aula' }}
+                    </span>
                     <span
                       class="level-pill"
                       :style="getClassLevelStyle(item.classLevel || 'Iniciante')"

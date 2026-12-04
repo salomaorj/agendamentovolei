@@ -17,6 +17,7 @@ import {
 import {
   BookingStatus,
   ClassLevel,
+  ClassType,
   MAX_STUDENTS_PER_CLASS,
 } from '../schemas/booking.schema.js';
 
@@ -52,6 +53,17 @@ export class CreateBookingDto {
       'Nível inválido. Use: Iniciante, Iniciante Plus, Intermediário, Intermediário Plus ou Avançado.',
   })
   classLevel?: ClassLevel;
+
+  @ApiPropertyOptional({
+    enum: ClassType,
+    default: ClassType.AULA,
+    description: 'Classificação da aula: Aula ou Bate-bola',
+  })
+  @IsOptional()
+  @IsEnum(ClassType, {
+    message: 'Classificação inválida. Use: Aula ou Bate-bola.',
+  })
+  classType?: ClassType;
 
   @ApiProperty({ example: '2026-12-02' })
   @Matches(DATE_REGEX, { message: 'A data deve estar no formato YYYY-MM-DD.' })

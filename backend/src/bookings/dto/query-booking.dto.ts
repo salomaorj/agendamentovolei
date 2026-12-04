@@ -8,7 +8,11 @@ import {
   Matches,
   MaxLength,
 } from 'class-validator';
-import { BookingStatus, ClassLevel } from '../schemas/booking.schema.js';
+import {
+  BookingStatus,
+  ClassLevel,
+  ClassType,
+} from '../schemas/booking.schema.js';
 
 const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -42,6 +46,11 @@ export class QueryBookingDto {
   @IsOptional()
   @IsEnum(ClassLevel)
   classLevel?: ClassLevel;
+
+  @ApiPropertyOptional({ enum: ClassType })
+  @IsOptional()
+  @IsEnum(ClassType)
+  classType?: ClassType;
 
   @ApiPropertyOptional({ enum: BookingStatus })
   @IsOptional()

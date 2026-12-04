@@ -24,6 +24,7 @@ import {
   formatDateLongPtBR,
   formatDateTimePtBR,
   getClassLevelStyle,
+  getClassTypeStyle,
   getStatusMeta,
   hexToRgba,
   minutesToTime,
@@ -457,19 +458,9 @@ onMounted(() => {
 
 <template>
   <section>
-    <div class="page-header" style="justify-content: flex-end">
+    <div v-if="isAdmin" class="page-header" style="justify-content: flex-end">
       <div style="display: flex; gap: 0.5rem">
         <Button
-          id="btn-refresh-schedule"
-          icon="pi pi-refresh"
-          severity="secondary"
-          outlined
-          aria-label="Atualizar grade"
-          v-tooltip.bottom="'Atualizar grade'"
-          @click="fetchData"
-        />
-        <Button
-          v-if="isAdmin"
           id="btn-schedule-new-booking"
           label="Nova Aula"
           icon="pi pi-plus"
@@ -625,6 +616,12 @@ onMounted(() => {
                   </h3>
                   <span
                     class="level-pill"
+                    :style="getClassTypeStyle(item.classType || 'Aula')"
+                  >
+                    {{ item.classType || 'Aula' }}
+                  </span>
+                  <span
+                    class="level-pill"
                     :style="getClassLevelStyle(item.classLevel || 'Iniciante')"
                   >
                     {{ item.classLevel || 'Iniciante' }}
@@ -743,6 +740,12 @@ onMounted(() => {
                   </h3>
                   <span
                     class="level-pill"
+                    :style="getClassTypeStyle(item.classType || 'Aula')"
+                  >
+                    {{ item.classType || 'Aula' }}
+                  </span>
+                  <span
+                    class="level-pill"
                     :style="getClassLevelStyle(item.classLevel || 'Iniciante')"
                   >
                     {{ item.classLevel || 'Iniciante' }}
@@ -852,37 +855,56 @@ onMounted(() => {
           <span class="date-heading">{{ formattedLongDate }}</span>
         </div>
 
-        <div
-          style="
-            display: flex;
-            align-items: center;
-            gap: 0.85rem;
-            font-size: 0.78rem;
-            color: var(--ink-500);
-            flex-wrap: wrap;
-          "
-        >
-          <span style="display: inline-flex; align-items: center; gap: 0.35rem">
+        <div class="schedule-toolbar-end">
+          <div
+            style="
+              display: flex;
+              align-items: center;
+              gap: 0.85rem;
+              font-size: 0.78rem;
+              color: var(--ink-500);
+              flex-wrap: wrap;
+            "
+          >
             <span
-              class="booking-status-dot"
-              style="background: #1f7a5c"
-            />
-            Confirmada
-          </span>
-          <span style="display: inline-flex; align-items: center; gap: 0.35rem">
+              style="display: inline-flex; align-items: center; gap: 0.35rem"
+            >
+              <span
+                class="booking-status-dot"
+                style="background: #1f7a5c"
+              />
+              Confirmada
+            </span>
             <span
-              class="booking-status-dot"
-              style="background: #c87a19"
-            />
-            Pendente
-          </span>
-          <span style="display: inline-flex; align-items: center; gap: 0.35rem">
+              style="display: inline-flex; align-items: center; gap: 0.35rem"
+            >
+              <span
+                class="booking-status-dot"
+                style="background: #c87a19"
+              />
+              Pendente
+            </span>
             <span
-              class="booking-status-dot"
-              style="background: #c23b3b"
-            />
-            Cancelada / Lotada
-          </span>
+              style="display: inline-flex; align-items: center; gap: 0.35rem"
+            >
+              <span
+                class="booking-status-dot"
+                style="background: #c23b3b"
+              />
+              Cancelada / Lotada
+            </span>
+          </div>
+
+          <Button
+            id="btn-refresh-schedule"
+            icon="pi pi-refresh"
+            severity="secondary"
+            outlined
+            size="small"
+            aria-label="Atualizar grade"
+            v-tooltip.bottom="'Atualizar grade'"
+            @click="fetchData"
+          />
         </div>
       </div>
 
@@ -1206,6 +1228,12 @@ onMounted(() => {
                   </template>
                 </div>
                 <div class="booking-time-group">
+                  <span
+                    class="level-pill"
+                    :style="getClassTypeStyle(booking.classType || 'Aula')"
+                  >
+                    {{ booking.classType || 'Aula' }}
+                  </span>
                   <span
                     class="level-pill"
                     :style="getClassLevelStyle(booking.classLevel || 'Iniciante')"

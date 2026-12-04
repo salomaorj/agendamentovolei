@@ -22,10 +22,12 @@ import {
 import {
   CANCELLATION_REASON_PRESETS,
   CLASS_LEVELS,
+  CLASS_TYPES,
   MAX_STUDENTS_PER_CLASS,
   WEEKDAY_OPTIONS,
   type BookingStatus,
   type ClassLevel,
+  type ClassType,
   type CoachAccount,
   type Court,
   type Student,
@@ -38,6 +40,7 @@ import {
   formatDateTimePtBR,
   formatDurationLabel,
   getClassLevelStyle,
+  getClassTypeStyle,
   getStatusMeta,
   minutesToTime,
   parseDateISO,
@@ -87,6 +90,7 @@ const form = reactive<{
   courtId: string;
   studentIds: string[];
   classLevel: ClassLevel;
+  classType: ClassType;
   dateObj: Date;
   startTime: string;
   endTime: string;
@@ -103,6 +107,7 @@ const form = reactive<{
   courtId: '',
   studentIds: [],
   classLevel: 'Iniciante',
+  classType: 'Aula',
   dateObj: new Date(),
   startTime: '08:00',
   endTime: '09:00',
@@ -356,6 +361,7 @@ function handleDuplicateCurrent() {
     startTime: form.startTime,
     endTime: form.endTime,
     classLevel: form.classLevel,
+    classType: form.classType,
     students: selectedStudentObjs,
     coachName: (form.coachName ?? '').trim(),
     notes: form.notes.trim(),
@@ -400,6 +406,7 @@ function hydrateFormFromModalState() {
     form.courtId = b.court?._id ?? '';
     form.studentIds = (b.students ?? []).map((s) => s._id);
     form.classLevel = b.classLevel || 'Iniciante';
+    form.classType = b.classType || 'Aula';
     form.dateObj = parseDateISO(b.date);
     form.startTime = b.startTime;
     form.endTime = b.endTime || addOneHour(b.startTime);
@@ -427,6 +434,7 @@ function hydrateFormFromModalState() {
       ? [...state.preset.studentIds]
       : [];
     form.classLevel = state.preset.classLevel || 'Iniciante';
+    form.classType = state.preset.classType || 'Aula';
     form.dateObj = state.preset.date
       ? parseDateISO(state.preset.date)
       : new Date();
@@ -597,6 +605,7 @@ async function handleSubmit() {
     courtId: form.courtId,
     studentIds: [...form.studentIds],
     classLevel: form.classLevel,
+    classType: form.classType,
     date: startDateISO,
     startTime: form.startTime,
     endTime: form.endTime,
@@ -845,30 +854,58 @@ function handleDelete(scope: 'single' | 'future' = 'single') {
         </div>
       </div>
 
-      <div class="form-field">
-        <label for="booking-level">Nível da Turma *</label>
-        <Select
-          id="booking-level"
-          v-model="form.classLevel"
-          :options="CLASS_LEVELS"
-          placeholder="Selecione o nível"
-          fluid
-        >
-          <template #value="{ value }">
-            <span
-              v-if="value"
-              class="level-pill"
-              :style="getClassLevelStyle(value)"
-            >
-              {{ value }}
-            </span>
-          </template>
-          <template #option="{ option }">
-            <span class="level-pill" :style="getClassLevelStyle(option)">
-              {{ option }}
-            </span>
-          </template>
-        </Select>
+      <div class="form-row">
+        <div class="form-field">
+          <label for="booking-type">Classificação *</label>
+          <Select
+            id="booking-type"
+            v-model="form.classType"
+            :options="CLASS_TYPES"
+            placeholder="Selecione o tipo"
+            fluid
+          >
+            <template #value="{ value }">
+              <span
+                v-if="value"
+                class="level-pill"
+                :style="getClassTypeStyle(value)"
+              >
+                {{ value }}
+              </span>
+            </template>
+            <template #option="{ option }">
+              <span class="level-pill" :style="getClassTypeStyle(option)">
+                {{ option }}
+              </span>
+            </template>
+          </Select>
+        </div>
+
+        <div class="form-field">
+          <label for="booking-level">Nível da Turma *</label>
+          <Select
+            id="booking-level"
+            v-model="form.classLevel"
+            :options="CLASS_LEVELS"
+            placeholder="Selecione o nível"
+            fluid
+          >
+            <template #value="{ value }">
+              <span
+                v-if="value"
+                class="level-pill"
+                :style="getClassLevelStyle(value)"
+              >
+                {{ value }}
+              </span>
+            </template>
+            <template #option="{ option }">
+              <span class="level-pill" :style="getClassLevelStyle(option)">
+                {{ option }}
+              </span>
+            </template>
+          </Select>
+        </div>
       </div>
 
       <!-- Weekly Recurrence Controls (Create Mode) -->

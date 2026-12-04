@@ -11,6 +11,7 @@ import {
   BookingDocument,
   BookingStatus,
   ClassLevel,
+  ClassType,
   MAX_STUDENTS_PER_CLASS,
   type WaitlistEntry,
   type WithdrawalRecord,
@@ -105,6 +106,7 @@ export class BookingsService {
         withdrawalHistory: [],
         maxStudents: MAX_STUDENTS_PER_CLASS,
         classLevel: dto.classLevel ?? ClassLevel.INICIANTE,
+        classType: dto.classType ?? ClassType.AULA,
         date: dto.date,
         startTime: dto.startTime,
         endTime,
@@ -218,6 +220,7 @@ export class BookingsService {
 
     const recurrenceGroupId = new Types.ObjectId().toString();
     const classLevel = dto.classLevel ?? ClassLevel.INICIANTE;
+    const classType = dto.classType ?? ClassType.AULA;
     const coachName = dto.coachName?.trim() ?? '';
     const notes = dto.notes?.trim() ?? '';
 
@@ -229,6 +232,7 @@ export class BookingsService {
       withdrawalHistory: [],
       maxStudents: MAX_STUDENTS_PER_CLASS,
       classLevel,
+      classType,
       date,
       startTime: dto.startTime,
       endTime,
@@ -288,6 +292,9 @@ export class BookingsService {
     }
     if (queryDto.classLevel) {
       filter.classLevel = queryDto.classLevel;
+    }
+    if (queryDto.classType) {
+      filter.classType = queryDto.classType;
     }
     if (queryDto.status) {
       filter.status = queryDto.status;
@@ -420,6 +427,7 @@ export class BookingsService {
     existing.waitlist = filteredWaitlist;
     existing.maxStudents = MAX_STUDENTS_PER_CLASS;
     if (dto.classLevel !== undefined) existing.classLevel = dto.classLevel;
+    if (dto.classType !== undefined) existing.classType = dto.classType;
     existing.date = date;
     existing.startTime = startTime;
     existing.endTime = endTime;
@@ -455,6 +463,7 @@ export class BookingsService {
 
       for (const future of futureBookings) {
         if (dto.classLevel !== undefined) future.classLevel = dto.classLevel;
+        if (dto.classType !== undefined) future.classType = dto.classType;
         if (dto.coachName !== undefined) {
           future.coachName = dto.coachName.trim();
         }
@@ -1024,6 +1033,9 @@ export class BookingsService {
     if (queryDto.classLevel) {
       filter.classLevel = queryDto.classLevel;
     }
+    if (queryDto.classType) {
+      filter.classType = queryDto.classType;
+    }
     if (queryDto.status) {
       filter.status = queryDto.status;
     }
@@ -1314,6 +1326,7 @@ export class BookingsService {
             withdrawalHistory: [],
             maxStudents: existing.maxStudents || MAX_STUDENTS_PER_CLASS,
             classLevel: existing.classLevel,
+            classType: existing.classType ?? ClassType.AULA,
             date,
             startTime: existing.startTime,
             endTime: existing.endTime,
@@ -1752,6 +1765,7 @@ export class BookingsService {
 
     const base: Record<string, unknown> = {
       ...obj,
+      classType: obj.classType || ClassType.AULA,
       enrolledCount,
       waitlistCount,
       isCheckinOpen,
