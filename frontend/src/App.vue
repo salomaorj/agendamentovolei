@@ -31,8 +31,8 @@ const profileModalVisible = ref(false);
 
 const adminNavItems = [
   { to: '/', label: 'Grade', icon: 'pi pi-calendar' },
-  { to: '/aluguel', label: 'Aluguel', icon: 'pi pi-key' },
   { to: '/agendamentos', label: 'Aulas', icon: 'pi pi-list' },
+  { to: '/aluguel', label: 'Aluguel', icon: 'pi pi-key' },
   { to: '/historico', label: 'Histórico', icon: 'pi pi-history' },
   { to: '/alunos', label: 'Alunos & Prof.', icon: 'pi pi-users' },
   { to: '/quadras', label: 'Quadras', icon: 'pi pi-map-marker' },
@@ -40,16 +40,16 @@ const adminNavItems = [
 
 const coachNavItems = [
   { to: '/', label: 'Grade', icon: 'pi pi-calendar' },
-  { to: '/aluguel', label: 'Aluguel', icon: 'pi pi-key' },
   { to: '/agendamentos', label: 'Aulas', icon: 'pi pi-list' },
+  { to: '/aluguel', label: 'Aluguel', icon: 'pi pi-key' },
   { to: '/historico', label: 'Histórico', icon: 'pi pi-history' },
   { to: '/alunos', label: 'Alunos & Prof.', icon: 'pi pi-users' },
 ];
 
 const studentNavItems = [
   { to: '/', label: 'Horários & Check-in', icon: 'pi pi-calendar' },
-  { to: '/aluguel', label: 'Aluguel', icon: 'pi pi-key' },
   { to: '/minhas-aulas', label: 'Minhas Aulas', icon: 'pi pi-check-circle' },
+  { to: '/aluguel', label: 'Aluguel', icon: 'pi pi-key' },
 ];
 
 const publicNavItems = [

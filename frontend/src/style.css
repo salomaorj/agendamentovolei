@@ -1802,6 +1802,69 @@ h4 {
   gap: 0.4rem;
 }
 
+.rental-cards-body {
+  padding: 1.25rem;
+}
+
+.rental-slot-card {
+  cursor: pointer;
+}
+
+.rental-slot-card.is-available-card {
+  border-color: #b9dfdf;
+  background: linear-gradient(180deg, #ffffff 0%, #f6fbfb 100%);
+}
+
+.rental-slot-card.is-reserved-card {
+  border-color: #f5c68a;
+  background: #fffdf9;
+}
+
+.rental-card-price-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  padding: 0.65rem 0.85rem;
+  border-radius: var(--radius-sm);
+  background: var(--sand-50);
+  border: 1px solid var(--border);
+}
+
+.rental-card-price-label {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--ink-500);
+}
+
+.rental-card-price-value {
+  font-family: var(--font-display);
+  font-size: 1.22rem;
+  font-weight: 800;
+  color: var(--ink-900);
+  line-height: 1.2;
+}
+
+.rental-empty-state {
+  padding: 2.5rem 1.5rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.rental-empty-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  background: var(--ocean-100);
+  color: var(--ocean-600);
+  display: grid;
+  place-items: center;
+  font-size: 1.25rem;
+  margin-bottom: 0.75rem;
+}
+
 @media (max-width: 1260px) {
   .app-header-inner {
     flex-wrap: wrap;

@@ -62,7 +62,7 @@ const form = reactive<{
   dateObj: new Date(),
   startTime: '14:00',
   endTime: '15:00',
-  price: 150,
+  price: 100,
   status: 'available',
   cancellationReason: '',
   notes: '',
@@ -221,7 +221,7 @@ function hydrateFormFromModalState() {
       : new Date();
     form.startTime = state.preset.startTime || '14:00';
     form.endTime = state.preset.endTime || addOneHour(form.startTime);
-    form.price = state.preset.price !== undefined ? state.preset.price : 150;
+    form.price = state.preset.price !== undefined ? state.preset.price : 100;
     form.status = state.preset.status || 'available';
     form.cancellationReason = '';
     form.notes = state.preset.notes ?? '';
