@@ -311,14 +311,127 @@ h4 {
   margin-left: 0.35rem;
 }
 
-/* 2-Court Schedule Grid */
+/* Court Tabs & Level Filter Bar */
+.schedule-controls-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.85rem;
+  padding: 0.75rem 1.25rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  flex-wrap: wrap;
+}
+
+.court-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  background: var(--sand-100);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 0.25rem;
+  flex-wrap: wrap;
+}
+
+.court-tab {
+  border: none;
+  background: transparent;
+  padding: 0.45rem 0.85rem;
+  border-radius: 9px;
+  font-family: var(--font-sans);
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--ink-700);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  transition: all 0.16s ease;
+  white-space: nowrap;
+}
+
+.court-tab:hover {
+  color: var(--ink-900);
+  background: rgba(255, 255, 255, 0.55);
+}
+
+.court-tab.active {
+  background: var(--surface);
+  color: var(--ink-900);
+  box-shadow: var(--shadow-sm);
+}
+
+.court-tab-badge {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  font-size: 0.74rem;
+  flex-shrink: 0;
+}
+
+.court-tab-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 20px;
+  padding: 0 0.42rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  background: rgba(20, 45, 76, 0.08);
+  color: var(--ink-700);
+}
+
+.court-tab.active .court-tab-count {
+  background: rgba(217, 98, 43, 0.14);
+  color: var(--sun-600);
+}
+
+.court-tab.active.is-court-2 .court-tab-count {
+  background: rgba(25, 123, 125, 0.14);
+  color: var(--ocean-600);
+}
+
+.level-filter-group {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  flex-wrap: wrap;
+}
+
+.level-filter-label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--ink-500);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  white-space: nowrap;
+}
+
+.schedule-filter-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  padding: 0.65rem 1.25rem;
+  background: var(--sand-50);
+  border-bottom: 1px solid var(--border);
+  font-size: 0.83rem;
+  color: var(--ink-700);
+}
+
+/* Single-Court Schedule Grid */
 .schedule-grid-wrapper {
   overflow-x: auto;
 }
 
 .schedule-grid-header {
   display: grid;
-  grid-template-columns: 76px minmax(260px, 1fr) minmax(260px, 1fr);
+  grid-template-columns: 76px minmax(0, 1fr);
   border-bottom: 1px solid var(--border);
   background: var(--sand-50);
 }
@@ -382,7 +495,7 @@ h4 {
 
 .schedule-body {
   display: grid;
-  grid-template-columns: 76px minmax(260px, 1fr) minmax(260px, 1fr);
+  grid-template-columns: 76px minmax(0, 1fr);
   position: relative;
 }
 
@@ -1351,5 +1464,31 @@ h4 {
 
   .court-specs-grid {
     grid-template-columns: 1fr;
+  }
+
+  .schedule-controls-bar {
+    padding: 0.75rem 0.9rem;
+  }
+
+  .court-tabs {
+    width: 100%;
+  }
+
+  .court-tab {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+
+  .level-filter-group {
+    width: 100%;
+  }
+
+  .level-filter-group .p-select {
+    flex: 1;
+  }
+
+  .schedule-grid-header,
+  .schedule-body {
+    grid-template-columns: 60px minmax(0, 1fr);
   }
 }

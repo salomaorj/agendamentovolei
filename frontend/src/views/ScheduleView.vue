@@ -2,13 +2,16 @@
 import { computed, onMounted, ref, watch } from 'vue';
 import Button from 'primevue/button';
 import DatePicker from 'primevue/datepicker';
+import Select from 'primevue/select';
 import Tag from 'primevue/tag';
 import Skeleton from 'primevue/skeleton';
 import { useToast } from 'primevue/usetoast';
 import { bookingsApi, extractErrorMessage } from '../services/api';
 import {
+  CLASS_LEVELS,
   MAX_STUDENTS_PER_CLASS,
   type Booking,
+  type ClassLevel,
   type CourtDailySchedule,
   type DailyScheduleResponse,
   type StatsResponse,
@@ -64,6 +67,9 @@ const schedule = ref<DailyScheduleResponse | null>(null);
 const stats = ref<StatsResponse | null>(null);
 const loading = ref(true);
 
+const selectedCourtId = ref<string | null>(null);
+const selectedLevel = ref<ClassLevel | null>(null);
+
 const studentModalVisible = ref(false);
 const selectedStudentBooking = ref<Booking | null>(null);
 
@@ -78,12 +84,43 @@ const isToday = computed(
   () => selectedDateISO.value === formatDateISO(new Date()),
 );
 
+const courtsList = computed<CourtDailySchedule[]>(
+  () => schedule.value?.courts ?? [],
+);
+
+const activeCourtSchedule = computed<CourtDailySchedule | null>(() => {
+  if (courtsList.value.length === 0) return null;
+  if (selectedCourtId.value) {
+    const found = courtsList.value.find(
+      (c) => c.court._id === selectedCourtId.value,
+    );
+    if (found) return found;
+  }
+  return courtsList.value[0];
+});
+
+function getFilteredBookings(courtItem: CourtDailySchedule): Booking[] {
+  if (!selectedLevel.value) {
+    return courtItem.bookings;
+  }
+  return courtItem.bookings.filter(
+    (booking) => (booking.classLevel || 'Iniciante') === selectedLevel.value,
+  );
+}
+
+const activeCourtBookings = computed<Booking[]>(() => {
+  if (!activeCourtSchedule.value) return [];
+  return getFilteredBookings(activeCourtSchedule.value);
+});
+
 async function fetchData() {
   loading.value = true;
   try {
     const [scheduleData, statsData] = await Promise.all([
       bookingsApi.getDailySchedule(selectedDateISO.value),
-      bookingsApi.getStats(selectedDateISO.value),
+      isStaff.value
+        ? bookingsApi.getStats(selectedDateISO.value)
+        : Promise.resolve(null),
     ]);
     schedule.value = scheduleData;
     stats.value = statsData;
@@ -136,6 +173,7 @@ function handleSlotClick(courtSchedule: CourtDailySchedule, hour: number) {
     date: selectedDateISO.value,
     startTime,
     endTime,
+    ...(selectedLevel.value ? { classLevel: selectedLevel.value } : {}),
   });
 }
 
@@ -262,7 +300,22 @@ function getStatusDotColor(status: Booking['status']): string {
   }
 }
 
-watch([selectedDateISO, isAuthenticated], () => {
+watch(
+  courtsList,
+  (courts) => {
+    if (courts.length === 0) {
+      selectedCourtId.value = null;
+      return;
+    }
+    const exists = courts.some((c) => c.court._id === selectedCourtId.value);
+    if (!exists) {
+      selectedCourtId.value = courts[0].court._id;
+    }
+  },
+  { immediate: true },
+);
+
+watch([selectedDateISO, isAuthenticated, isStaff], () => {
   fetchData();
 });
 
@@ -296,13 +349,21 @@ onMounted(() => {
           id="btn-schedule-new-booking"
           label="Nova Aula"
           icon="pi pi-plus"
-          @click="openCreate({ date: selectedDateISO })"
+          @click="
+            openCreate({
+              date: selectedDateISO,
+              ...(activeCourtSchedule
+                ? { courtId: activeCourtSchedule.court._id }
+                : {}),
+              ...(selectedLevel ? { classLevel: selectedLevel } : {}),
+            })
+          "
         />
       </div>
     </div>
 
-    <!-- Occupancy Summary Strip -->
-    <div class="occupancy-strip">
+    <!-- Occupancy Summary Strip (Visible only to Admin, Coaches & Coordinators) -->
+    <div v-if="isStaff" class="occupancy-strip">
       <div
         v-for="item in schedule?.courts ?? []"
         :key="item.court._id"
@@ -366,7 +427,7 @@ onMounted(() => {
       </div>
     </div>
 
-    <!-- Main 2-Court Schedule Surface -->
+    <!-- Main Single-Court Schedule Surface -->
     <div class="surface-card">
       <div class="schedule-toolbar">
         <div class="date-nav-group">
@@ -441,6 +502,81 @@ onMounted(() => {
         </div>
       </div>
 
+      <!-- Court Tabs & Class Level Filter -->
+      <div v-if="courtsList.length > 0" class="schedule-controls-bar">
+        <div
+          class="court-tabs"
+          role="tablist"
+          aria-label="Selecionar quadra"
+        >
+          <button
+            v-for="courtItem in courtsList"
+            :key="`tab-${courtItem.court._id}`"
+            :id="`tab-court-${courtItem.court.number}`"
+            type="button"
+            role="tab"
+            class="court-tab"
+            :class="[
+              { active: activeCourtSchedule?.court._id === courtItem.court._id },
+              `is-court-${courtItem.court.number}`,
+            ]"
+            :aria-selected="
+              activeCourtSchedule?.court._id === courtItem.court._id
+            "
+            @click="selectedCourtId = courtItem.court._id"
+          >
+            <span
+              class="court-badge-num court-tab-badge"
+              :class="`court-${courtItem.court.number}`"
+            >
+              Q{{ courtItem.court.number }}
+            </span>
+            <span>{{ courtItem.court.name }}</span>
+            <i
+              v-if="courtItem.court.status === 'maintenance'"
+              class="pi pi-wrench"
+              style="font-size: 0.74rem; color: #c87a19"
+              v-tooltip.top="'Quadra em manutenção'"
+            />
+            <span class="court-tab-count tabular-nums">
+              {{ getFilteredBookings(courtItem).length }}
+            </span>
+          </button>
+        </div>
+
+        <div class="level-filter-group">
+          <label for="schedule-filter-level" class="level-filter-label">
+            <i class="pi pi-filter" style="font-size: 0.78rem" />
+            <span>Nível da turma</span>
+          </label>
+          <Select
+            id="schedule-filter-level"
+            v-model="selectedLevel"
+            :options="CLASS_LEVELS"
+            placeholder="Todos os níveis"
+            showClear
+            size="small"
+            style="min-width: 195px"
+          >
+            <template #value="{ value, placeholder }">
+              <span
+                v-if="value"
+                class="level-pill"
+                :style="getClassLevelStyle(value)"
+              >
+                {{ value }}
+              </span>
+              <span v-else>{{ placeholder }}</span>
+            </template>
+            <template #option="{ option }">
+              <span class="level-pill" :style="getClassLevelStyle(option)">
+                {{ option }}
+              </span>
+            </template>
+          </Select>
+        </div>
+      </div>
+
       <div v-if="loading" style="padding: 1.5rem">
         <div style="display: grid; gap: 0.75rem">
           <Skeleton height="3rem" borderRadius="10px" />
@@ -448,38 +584,85 @@ onMounted(() => {
         </div>
       </div>
 
-      <div v-else-if="schedule" class="schedule-grid-wrapper">
-        <!-- Court Headers -->
+      <div
+        v-else-if="schedule && activeCourtSchedule"
+        class="schedule-grid-wrapper"
+        role="tabpanel"
+      >
+        <div
+          v-if="selectedLevel && activeCourtBookings.length === 0"
+          class="schedule-filter-banner"
+        >
+          <div
+            style="
+              display: flex;
+              align-items: center;
+              gap: 0.5rem;
+              flex-wrap: wrap;
+            "
+          >
+            <i class="pi pi-info-circle" style="color: var(--ink-500)" />
+            <span>
+              Nenhuma aula de
+              <span
+                class="level-pill"
+                :style="getClassLevelStyle(selectedLevel)"
+              >
+                {{ selectedLevel }}
+              </span>
+              na <strong>{{ activeCourtSchedule.court.name }}</strong> neste
+              dia.
+            </span>
+          </div>
+          <Button
+            id="btn-clear-level-filter"
+            label="Mostrar todos os níveis"
+            icon="pi pi-filter-slash"
+            severity="secondary"
+            text
+            size="small"
+            @click="selectedLevel = null"
+          />
+        </div>
+
+        <!-- Active Court Header -->
         <div class="schedule-grid-header">
           <div class="schedule-corner">Hora</div>
-          <div
-            v-for="courtItem in schedule.courts"
-            :key="courtItem.court._id"
-            class="court-col-header"
-          >
+          <div class="court-col-header">
             <div class="court-col-title">
               <div
                 class="court-badge-num"
-                :class="`court-${courtItem.court.number}`"
+                :class="`court-${activeCourtSchedule.court.number}`"
               >
-                Q{{ courtItem.court.number }}
+                Q{{ activeCourtSchedule.court.number }}
               </div>
               <div>
                 <div style="font-weight: 700; font-size: 0.94rem">
-                  {{ courtItem.court.name }}
+                  {{ activeCourtSchedule.court.name }}
                 </div>
                 <div class="court-col-sub">
-                  {{ courtItem.court.surface }} ·
-                  {{ courtItem.court.openTime }}–{{ courtItem.court.closeTime }}
+                  {{ activeCourtSchedule.court.surface }} ·
+                  {{ activeCourtSchedule.court.openTime }}–{{
+                    activeCourtSchedule.court.closeTime
+                  }}
                 </div>
               </div>
             </div>
-            <Tag
-              :value="
-                courtItem.court.isCovered ? 'Coberta' : 'Ao ar livre'
-              "
-              severity="secondary"
-            />
+            <div style="display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap">
+              <Tag
+                v-if="activeCourtSchedule.court.status === 'maintenance'"
+                value="Manutenção"
+                severity="warn"
+              />
+              <Tag
+                :value="
+                  activeCourtSchedule.court.isCovered
+                    ? 'Coberta'
+                    : 'Ao ar livre'
+                "
+                severity="secondary"
+              />
+            </div>
           </div>
         </div>
 
@@ -496,23 +679,25 @@ onMounted(() => {
           </div>
 
           <div
-            v-for="courtItem in schedule.courts"
-            :key="`lane-${courtItem.court._id}`"
+            :key="`lane-${activeCourtSchedule.court._id}`"
             class="court-lane"
             :class="{
-              'is-maintenance': courtItem.court.status === 'maintenance',
+              'is-maintenance':
+                activeCourtSchedule.court.status === 'maintenance',
             }"
           >
             <!-- Background 1-hour slots -->
             <div
               v-for="hour in hours"
-              :key="`slot-${courtItem.court._id}-${hour}`"
+              :key="`slot-${activeCourtSchedule.court._id}-${hour}`"
               class="slot-cell"
               :class="{ 'is-readonly': !isAdmin }"
-              @click="handleSlotClick(courtItem, hour)"
+              @click="handleSlotClick(activeCourtSchedule, hour)"
             >
               <span
-                v-if="isAdmin && courtItem.court.status === 'available'"
+                v-if="
+                  isAdmin && activeCourtSchedule.court.status === 'available'
+                "
                 class="slot-hint tabular-nums"
               >
                 <i class="pi pi-plus-circle" />
@@ -523,7 +708,7 @@ onMounted(() => {
 
             <!-- Maintenance banner if blocked -->
             <div
-              v-if="courtItem.court.status === 'maintenance'"
+              v-if="activeCourtSchedule.court.status === 'maintenance'"
               class="maintenance-overlay"
             >
               <i
@@ -531,7 +716,7 @@ onMounted(() => {
                 style="font-size: 1.5rem; color: #c87a19; margin-bottom: 0.4rem"
               />
               <div style="font-weight: 700; color: var(--ink-900)">
-                {{ courtItem.court.name }} em Manutenção
+                {{ activeCourtSchedule.court.name }} em Manutenção
               </div>
               <div
                 style="
@@ -541,7 +726,7 @@ onMounted(() => {
                 "
               >
                 {{
-                  courtItem.court.maintenanceNote ||
+                  activeCourtSchedule.court.maintenanceNote ||
                   'Indisponível temporariamente para aulas.'
                 }}
               </div>
@@ -549,11 +734,13 @@ onMounted(() => {
 
             <!-- Positioned Hourly Class Blocks -->
             <div
-              v-for="booking in courtItem.bookings"
+              v-for="booking in activeCourtBookings"
               :key="booking._id"
               class="booking-block"
               :class="{ 'is-cancelled-block': booking.status === 'cancelled' }"
-              :style="getBookingStyle(booking, courtItem.court.number)"
+              :style="
+                getBookingStyle(booking, activeCourtSchedule.court.number)
+              "
               @click.stop="handleBookingClick(booking)"
             >
               <div class="booking-block-top">
