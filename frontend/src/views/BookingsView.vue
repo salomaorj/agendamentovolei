@@ -574,6 +574,11 @@ onMounted(async () => {
                     endTime: data.endTime,
                     classLevel: data.classLevel || 'Iniciante',
                     students: data.students ?? [],
+                    waitlist: (data.waitlist ?? [])
+                      .map((entry: { student?: { name?: string } }) => ({
+                        name: entry.student?.name ?? '',
+                      }))
+                      .filter((w: { name: string }) => w.name.trim().length > 0),
                   })
                 "
               />

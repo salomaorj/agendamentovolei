@@ -6,6 +6,7 @@ export interface ExportBookingInput {
   endTime: string;
   classLevel: string;
   students: Array<{ name: string }>;
+  waitlist?: Array<{ name: string }>;
 }
 
 export function getWeekdayPtBR(isoDate: string): string {
@@ -39,7 +40,18 @@ export function formatBookingExportText(
       ? input.students.map((student, index) => `${index + 1}. ${student.name}`)
       : ['Nenhum aluno inscrito'];
 
-  return [dateLine, detailsLine, ...studentLines].join('\n');
+  const lines = [dateLine, detailsLine, ...studentLines];
+
+  const waitlist = (input.waitlist ?? []).filter((w) => w.name?.trim());
+  if (waitlist.length > 0) {
+    lines.push(
+      '',
+      'Lista de espera:',
+      ...waitlist.map((student, index) => `${index + 1}. ${student.name}`),
+    );
+  }
+
+  return lines.join('\n');
 }
 
 export async function copyTextToClipboard(text: string): Promise<boolean> {

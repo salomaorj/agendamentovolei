@@ -126,6 +126,12 @@ function handleDownload() {
           {{ state.input.students.length }}
           {{ state.input.students.length === 1 ? 'aluno' : 'alunos' }}
         </span>
+        <span
+          v-if="(state.input.waitlist?.length ?? 0) > 0"
+          class="waitlist-count-pill tabular-nums"
+        >
+          {{ state.input.waitlist?.length }} na fila
+        </span>
       </div>
 
       <div class="form-field">

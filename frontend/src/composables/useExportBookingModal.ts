@@ -19,6 +19,9 @@ export function useExportBookingModal() {
       endTime: input.endTime,
       classLevel: input.classLevel,
       students: input.students.map((s) => ({ name: s.name })),
+      waitlist: (input.waitlist ?? [])
+        .map((w) => ({ name: w.name?.trim() ?? '' }))
+        .filter((w) => w.name.length > 0),
     };
     state.openNonce += 1;
     state.visible = true;

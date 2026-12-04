@@ -392,6 +392,9 @@ function handleExportCurrent() {
     endTime: form.endTime,
     classLevel: form.classLevel,
     students: studentsForExport,
+    waitlist: waitlistEntries.value
+      .map((entry) => ({ name: entry.student?.name ?? '' }))
+      .filter((w) => w.name.trim().length > 0),
   });
 }
 

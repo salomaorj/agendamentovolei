@@ -406,6 +406,9 @@ async function handleAddStudent() {
               endTime: localBooking.endTime,
               classLevel: localBooking.classLevel || 'Iniciante',
               students: enrolledList,
+              waitlist: waitlistEntries
+                .map((entry) => ({ name: entry.student?.name ?? '' }))
+                .filter((w) => w.name.trim().length > 0),
             })
           "
         />
