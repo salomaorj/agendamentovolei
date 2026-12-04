@@ -5,7 +5,6 @@ import Button from 'primevue/button';
 import Tag from 'primevue/tag';
 import Skeleton from 'primevue/skeleton';
 import { useToast } from 'primevue/usetoast';
-import { useConfirm } from 'primevue/useconfirm';
 import { bookingsApi, extractErrorMessage } from '../services/api';
 import { useAuth } from '../composables/useAuth';
 import { MAX_STUDENTS_PER_CLASS, type Booking } from '../types';
@@ -16,13 +15,21 @@ import {
   getClassTypeStyle,
   getStatusMeta,
 } from '../utils/date';
+import StudentClassModal from '../components/StudentClassModal.vue';
 
 const toast = useToast();
-const confirm = useConfirm();
 const { studentId } = useAuth();
 
 const classes = ref<Booking[]>([]);
 const loading = ref(true);
+
+const studentModalVisible = ref(false);
+const selectedBooking = ref<Booking | null>(null);
+
+function openClassModal(booking: Booking) {
+  selectedBooking.value = booking;
+  studentModalVisible.value = true;
+}
 
 const enrolledClasses = computed(() =>
   classes.value.filter((b) =>
@@ -62,42 +69,6 @@ async function fetchMyClasses() {
   } finally {
     loading.value = false;
   }
-}
-
-function confirmCheckOut(booking: Booking) {
-  confirm.require({
-    message: `Deseja cancelar sua vaga na aula da ${booking.court?.name} (${booking.startTime}–${booking.endTime})? Se houver alguém na fila de espera, a vaga será repassada automaticamente.`,
-    header: 'Cancelar Vaga',
-    icon: 'pi pi-exclamation-triangle',
-    rejectProps: {
-      label: 'Manter vaga',
-      severity: 'secondary',
-      outlined: true,
-    },
-    acceptProps: {
-      label: 'Cancelar vaga',
-      severity: 'danger',
-    },
-    accept: async () => {
-      try {
-        await bookingsApi.checkOut(booking._id);
-        toast.add({
-          severity: 'info',
-          summary: 'Vaga liberada',
-          detail: 'Você saiu desta aula.',
-          life: 3000,
-        });
-        fetchMyClasses();
-      } catch (err) {
-        toast.add({
-          severity: 'error',
-          summary: 'Erro ao cancelar vaga',
-          detail: extractErrorMessage(err),
-          life: 4000,
-        });
-      }
-    },
-  });
 }
 
 async function handleLeaveWaitlist(booking: Booking) {
@@ -174,8 +145,9 @@ onMounted(() => {
           <article
             v-for="item in enrolledClasses"
             :key="item._id"
-            class="team-card"
+            class="team-card student-day-card"
             :class="{ 'is-cancelled-card': item.status === 'cancelled' }"
+            @click="openClassModal(item)"
           >
             <div class="team-card-header">
               <div class="class-card-identity">
@@ -274,13 +246,12 @@ onMounted(() => {
                 Duração: 1h
               </span>
               <Button
-                v-if="item.status === 'confirmed' || item.status === 'pending'"
-                label="Cancelar vaga"
-                icon="pi pi-times"
-                severity="danger"
-                outlined
+                label="Ver detalhes"
+                icon="pi pi-eye"
+                severity="secondary"
+                text
                 size="small"
-                @click="confirmCheckOut(item)"
+                @click.stop="openClassModal(item)"
               />
             </div>
           </article>
@@ -296,8 +267,9 @@ onMounted(() => {
           <article
             v-for="item in waitlistedClasses"
             :key="`wl-${item._id}`"
-            class="team-card"
+            class="team-card student-day-card"
             style="border-color: #f5c68a; background: #fffdf9"
+            @click="openClassModal(item)"
           >
             <div class="team-card-header">
               <div class="class-card-identity">
@@ -365,22 +337,32 @@ onMounted(() => {
             </div>
 
             <div class="team-card-footer">
-              <span class="tabular-nums" style="font-size: 0.78rem; color: var(--ink-500)">
-                {{ item.students?.length ?? 0 }} /
-                {{ item.maxStudents || MAX_STUDENTS_PER_CLASS }} inscritos
-              </span>
+              <Button
+                label="Ver detalhes"
+                icon="pi pi-eye"
+                severity="secondary"
+                text
+                size="small"
+                @click.stop="openClassModal(item)"
+              />
               <Button
                 label="Sair da fila"
                 icon="pi pi-times"
                 severity="warn"
                 outlined
                 size="small"
-                @click="handleLeaveWaitlist(item)"
+                @click.stop="handleLeaveWaitlist(item)"
               />
             </div>
           </article>
         </div>
       </div>
     </div>
+
+    <StudentClassModal
+      v-model:visible="studentModalVisible"
+      :booking="selectedBooking"
+      @updated="fetchMyClasses"
+    />
   </section>
 </template>
