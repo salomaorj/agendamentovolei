@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue';
+import { RouterLink } from 'vue-router';
 import Button from 'primevue/button';
 import DatePicker from 'primevue/datepicker';
 import Select from 'primevue/select';
 import Tag from 'primevue/tag';
 import Skeleton from 'primevue/skeleton';
 import { useToast } from 'primevue/usetoast';
+import { useConfirm } from 'primevue/useconfirm';
 import { bookingsApi, extractErrorMessage } from '../services/api';
 import {
   CLASS_LEVELS,
@@ -20,6 +22,7 @@ import {
   addDaysISO,
   formatDateISO,
   formatDateLongPtBR,
+  formatDateTimePtBR,
   getClassLevelStyle,
   getStatusMeta,
   hexToRgba,
@@ -32,7 +35,34 @@ import { useAuth } from '../composables/useAuth';
 import StudentClassModal from '../components/StudentClassModal.vue';
 import CoachClassModal from '../components/CoachClassModal.vue';
 
+const SCHEDULE_LEVEL_FILTER_KEY = 'escolinha_bernard_schedule_level_filter';
+
+function loadSavedLevelFilter(): ClassLevel | null {
+  try {
+    const saved = localStorage.getItem(SCHEDULE_LEVEL_FILTER_KEY);
+    if (saved && (CLASS_LEVELS as readonly string[]).includes(saved)) {
+      return saved as ClassLevel;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return null;
+}
+
+function saveLevelFilter(level: ClassLevel | null) {
+  try {
+    if (level) {
+      localStorage.setItem(SCHEDULE_LEVEL_FILTER_KEY, level);
+    } else {
+      localStorage.removeItem(SCHEDULE_LEVEL_FILTER_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
 const toast = useToast();
+const confirm = useConfirm();
 const { state: modalState, openCreate, openEdit } = useBookingModal();
 const {
   isAuthenticated,
@@ -68,7 +98,7 @@ const stats = ref<StatsResponse | null>(null);
 const loading = ref(true);
 
 const selectedCourtId = ref<string | null>(null);
-const selectedLevel = ref<ClassLevel | null>(null);
+const selectedLevel = ref<ClassLevel | null>(loadSavedLevelFilter());
 
 const studentModalVisible = ref(false);
 const selectedStudentBooking = ref<Booking | null>(null);
@@ -112,6 +142,96 @@ const activeCourtBookings = computed<Booking[]>(() => {
   if (!activeCourtSchedule.value) return [];
   return getFilteredBookings(activeCourtSchedule.value);
 });
+
+const allDayBookings = computed<Booking[]>(() =>
+  courtsList.value
+    .flatMap((courtItem) => courtItem.bookings)
+    .sort((a, b) => {
+      const timeCmp = a.startTime.localeCompare(b.startTime);
+      if (timeCmp !== 0) return timeCmp;
+      return (a.court?.number ?? 0) - (b.court?.number ?? 0);
+    }),
+);
+
+const myDayEnrolledClasses = computed<Booking[]>(() => {
+  if (!isStudent.value || !studentId.value) return [];
+  return allDayBookings.value.filter((booking) => isStudentEnrolled(booking));
+});
+
+const myDayWaitlistedClasses = computed<Booking[]>(() => {
+  if (!isStudent.value || !studentId.value) return [];
+  return allDayBookings.value.filter(
+    (booking) =>
+      !isStudentEnrolled(booking) && getStudentWaitlistPosition(booking) > 0,
+  );
+});
+
+function getMyWaitlistEntry(booking: Booking) {
+  if (!studentId.value) return null;
+  const list = booking.waitlist ?? [];
+  const index = list.findIndex((w) => w.student?._id === studentId.value);
+  if (index < 0) return null;
+  return {
+    position: index + 1,
+    joinedAt: list[index].joinedAt,
+  };
+}
+
+function confirmCheckOut(booking: Booking) {
+  confirm.require({
+    message: `Deseja cancelar sua vaga na aula da ${booking.court?.name} (${booking.startTime}–${booking.endTime})? Se houver alguém na fila de espera, a vaga será repassada automaticamente.`,
+    header: 'Cancelar Vaga',
+    icon: 'pi pi-exclamation-triangle',
+    rejectProps: {
+      label: 'Manter vaga',
+      severity: 'secondary',
+      outlined: true,
+    },
+    acceptProps: {
+      label: 'Cancelar vaga',
+      severity: 'danger',
+    },
+    accept: async () => {
+      try {
+        await bookingsApi.checkOut(booking._id);
+        toast.add({
+          severity: 'info',
+          summary: 'Vaga liberada',
+          detail: 'Você saiu desta aula.',
+          life: 3000,
+        });
+        fetchData();
+      } catch (err) {
+        toast.add({
+          severity: 'error',
+          summary: 'Erro ao cancelar vaga',
+          detail: extractErrorMessage(err),
+          life: 4000,
+        });
+      }
+    },
+  });
+}
+
+async function handleLeaveWaitlist(booking: Booking) {
+  try {
+    await bookingsApi.leaveWaitlist(booking._id);
+    toast.add({
+      severity: 'info',
+      summary: 'Removido da fila',
+      detail: 'Você saiu da fila de espera desta aula.',
+      life: 3000,
+    });
+    fetchData();
+  } catch (err) {
+    toast.add({
+      severity: 'error',
+      summary: 'Erro ao sair da fila',
+      detail: extractErrorMessage(err),
+      life: 4000,
+    });
+  }
+}
 
 async function fetchData() {
   loading.value = true;
@@ -300,6 +420,10 @@ function getStatusDotColor(status: Booking['status']): string {
   }
 }
 
+watch(selectedLevel, (val) => {
+  saveLevelFilter(val);
+});
+
 watch(
   courtsList,
   (courts) => {
@@ -424,6 +548,266 @@ onMounted(() => {
           Aulas de 1h (06:00 às 22:00) · Limite de
           {{ MAX_STUDENTS_PER_CLASS }} alunos/aula
         </div>
+      </div>
+    </div>
+
+    <!-- Student's Enrolled / Waitlisted Classes of the Selected Day -->
+    <div
+      v-if="
+        isStudent &&
+        (myDayEnrolledClasses.length > 0 || myDayWaitlistedClasses.length > 0)
+      "
+      class="student-day-classes"
+    >
+      <div class="student-day-classes-header">
+        <div
+          style="
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            flex-wrap: wrap;
+          "
+        >
+          <h2 style="font-size: 1.05rem; font-weight: 800">
+            Minhas Aulas do Dia
+          </h2>
+          <Tag
+            :value="`${myDayEnrolledClasses.length + myDayWaitlistedClasses.length}`"
+            severity="success"
+          />
+          <span style="font-size: 0.8rem; color: var(--ink-500)">
+            · {{ formattedLongDate }}
+          </span>
+        </div>
+        <RouterLink to="/minhas-aulas" style="text-decoration: none">
+          <Button
+            label="Ver todas em Minhas Aulas"
+            icon="pi pi-arrow-right"
+            iconPos="right"
+            severity="secondary"
+            text
+            size="small"
+          />
+        </RouterLink>
+      </div>
+
+      <div class="teams-grid">
+        <!-- Enrolled Classes (same card model as MyClassesView) -->
+        <article
+          v-for="item in myDayEnrolledClasses"
+          :key="`my-day-${item._id}`"
+          class="team-card student-day-card"
+          :class="{ 'is-cancelled-card': item.status === 'cancelled' }"
+          @click="handleBookingClick(item)"
+        >
+          <div class="team-card-header">
+            <div style="display: flex; align-items: center; gap: 0.65rem">
+              <span
+                class="court-badge-num"
+                :class="`court-${item.court?.number ?? 1}`"
+              >
+                Q{{ item.court?.number }}
+              </span>
+              <div>
+                <div
+                  style="
+                    display: flex;
+                    align-items: center;
+                    gap: 0.45rem;
+                    flex-wrap: wrap;
+                  "
+                >
+                  <h3 style="font-size: 1rem; font-weight: 800">
+                    {{ item.court?.name }} ·
+                    <span class="tabular-nums">
+                      {{ item.startTime }} – {{ item.endTime }}
+                    </span>
+                  </h3>
+                  <span
+                    class="level-pill"
+                    :style="getClassLevelStyle(item.classLevel || 'Iniciante')"
+                  >
+                    {{ item.classLevel || 'Iniciante' }}
+                  </span>
+                </div>
+                <div style="font-size: 0.78rem; color: var(--ink-500)">
+                  {{ formatDateLongPtBR(item.date) }}
+                </div>
+              </div>
+            </div>
+
+            <Tag
+              :value="getStatusMeta(item.status).label"
+              :severity="getStatusMeta(item.status).severity"
+            />
+          </div>
+
+          <div
+            v-if="item.status === 'cancelled'"
+            class="cancel-reason-banner"
+          >
+            <i class="pi pi-ban" />
+            <span>
+              <strong>Aula cancelada</strong>
+              <template v-if="item.cancellationReason">
+                — {{ item.cancellationReason }}
+              </template>
+            </span>
+          </div>
+
+          <div
+            style="
+              display: flex;
+              flex-direction: column;
+              gap: 0.35rem;
+              font-size: 0.84rem;
+              color: var(--ink-700);
+            "
+          >
+            <div style="display: flex; align-items: center; gap: 0.5rem">
+              <i class="pi pi-users" style="color: var(--ocean-500)" />
+              <span class="tabular-nums">
+                <strong>
+                  {{ getEnrolledCount(item) }} /
+                  {{ item.maxStudents || MAX_STUDENTS_PER_CLASS }}
+                </strong>
+                alunos inscritos
+              </span>
+            </div>
+            <div
+              v-if="item.coachName"
+              style="display: flex; align-items: center; gap: 0.5rem"
+            >
+              <i class="pi pi-user" style="color: var(--ink-400)" />
+              <span>{{ item.coachName }}</span>
+            </div>
+            <div
+              v-if="item.notes"
+              style="font-size: 0.8rem; color: var(--ink-500)"
+            >
+              {{ item.notes }}
+            </div>
+          </div>
+
+          <div class="team-card-footer">
+            <Button
+              label="Ver detalhes"
+              icon="pi pi-eye"
+              severity="secondary"
+              text
+              size="small"
+              @click.stop="handleBookingClick(item)"
+            />
+            <Button
+              v-if="item.status === 'confirmed' || item.status === 'pending'"
+              label="Cancelar vaga"
+              icon="pi pi-times"
+              severity="danger"
+              outlined
+              size="small"
+              @click.stop="confirmCheckOut(item)"
+            />
+          </div>
+        </article>
+
+        <!-- Waitlisted Classes (same card model as MyClassesView) -->
+        <article
+          v-for="item in myDayWaitlistedClasses"
+          :key="`my-day-wl-${item._id}`"
+          class="team-card student-day-card"
+          style="border-color: #f5c68a; background: #fffdf9"
+          @click="handleBookingClick(item)"
+        >
+          <div class="team-card-header">
+            <div style="display: flex; align-items: center; gap: 0.65rem">
+              <span
+                class="court-badge-num"
+                :class="`court-${item.court?.number ?? 1}`"
+              >
+                Q{{ item.court?.number }}
+              </span>
+              <div>
+                <div
+                  style="
+                    display: flex;
+                    align-items: center;
+                    gap: 0.45rem;
+                    flex-wrap: wrap;
+                  "
+                >
+                  <h3 style="font-size: 1rem; font-weight: 800">
+                    {{ item.court?.name }} ·
+                    <span class="tabular-nums">
+                      {{ item.startTime }} – {{ item.endTime }}
+                    </span>
+                  </h3>
+                  <span
+                    class="level-pill"
+                    :style="getClassLevelStyle(item.classLevel || 'Iniciante')"
+                  >
+                    {{ item.classLevel || 'Iniciante' }}
+                  </span>
+                </div>
+                <div style="font-size: 0.78rem; color: var(--ink-500)">
+                  {{ formatDateLongPtBR(item.date) }}
+                </div>
+              </div>
+            </div>
+
+            <span
+              v-if="getMyWaitlistEntry(item)"
+              class="waitlist-count-pill tabular-nums"
+            >
+              {{ getMyWaitlistEntry(item)?.position }}º na fila
+            </span>
+          </div>
+
+          <div style="font-size: 0.82rem; color: var(--ink-700)">
+            <div>
+              <i
+                class="pi pi-clock"
+                style="color: #b55200; margin-right: 0.35rem"
+              />
+              Aplicação registrada em
+              <strong class="tabular-nums">
+                {{
+                  getMyWaitlistEntry(item)
+                    ? formatDateTimePtBR(getMyWaitlistEntry(item)!.joinedAt)
+                    : '—'
+                }}
+              </strong>
+            </div>
+            <div
+              style="
+                font-size: 0.78rem;
+                color: var(--ink-500);
+                margin-top: 0.25rem;
+              "
+            >
+              Se abrir uma vaga, você entra automaticamente e recebe um e-mail
+              de confirmação.
+            </div>
+          </div>
+
+          <div class="team-card-footer">
+            <Button
+              label="Ver detalhes"
+              icon="pi pi-eye"
+              severity="secondary"
+              text
+              size="small"
+              @click.stop="handleBookingClick(item)"
+            />
+            <Button
+              label="Sair da fila"
+              icon="pi pi-times"
+              severity="warn"
+              outlined
+              size="small"
+              @click.stop="handleLeaveWaitlist(item)"
+            />
+          </div>
+        </article>
       </div>
     </div>
 
