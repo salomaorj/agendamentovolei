@@ -12,6 +12,8 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { AuthService } from './auth.service.js';
 import { LoginDto } from './dto/login.dto.js';
 import { RegisterDto } from './dto/register.dto.js';
+import { GoogleLoginDto } from './dto/google-login.dto.js';
+import { GoogleRegisterDto } from './dto/google-register.dto.js';
 import { ChangePasswordDto } from './dto/change-password.dto.js';
 import { CreateCoachDto } from './dto/create-coach.dto.js';
 import { CreateCoordinatorDto } from './dto/create-coordinator.dto.js';
@@ -26,6 +28,33 @@ import type { AuthJwtPayload } from './auth.types.js';
 @Controller('auth')
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
+
+  @Get('google/config')
+  @ApiOperation({
+    summary:
+      'Informa se o login com Google está habilitado e retorna o Client ID público',
+  })
+  getGoogleConfig() {
+    return this.authService.getGoogleConfig();
+  }
+
+  @Post('google')
+  @ApiOperation({
+    summary:
+      'Autentica com conta Google (ou solicita telefone e nível para novos alunos)',
+  })
+  loginWithGoogle(@Body() dto: GoogleLoginDto) {
+    return this.authService.loginWithGoogle(dto.idToken);
+  }
+
+  @Post('google/complete')
+  @ApiOperation({
+    summary:
+      'Conclui o cadastro de novo aluno via Google informando telefone e nível obrigatórios',
+  })
+  completeGoogleRegistration(@Body() dto: GoogleRegisterDto) {
+    return this.authService.completeGoogleRegistration(dto);
+  }
 
   @Post('register')
   @ApiOperation({

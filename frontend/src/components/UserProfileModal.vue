@@ -182,6 +182,7 @@ function handleLogout() {
       >
         <div style="display: flex; align-items: center; gap: 0.35rem; flex-wrap: wrap">
           <Button
+            v-if="user?.hasPassword !== false"
             type="button"
             label="Alterar senha"
             icon="pi pi-key"

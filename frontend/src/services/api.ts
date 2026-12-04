@@ -6,6 +6,7 @@ import type {
   BookingStatus,
   ClassHistoryResponse,
   CoachAccount,
+  CompleteGoogleRegistrationPayload,
   Court,
   CourtRental,
   CreateBookingPayload,
@@ -15,6 +16,8 @@ import type {
   CreateStudentPayload,
   DailyRentalScheduleResponse,
   DailyScheduleResponse,
+  GoogleAuthConfig,
+  GoogleLoginResponse,
   LoginPayload,
   RecurrenceEndUpdateResponse,
   RegisterPayload,
@@ -49,7 +52,8 @@ api.interceptors.response.use(
     const requestUrl = error.config?.url ?? '';
     const isAuthEndpoint =
       requestUrl.includes('/auth/login') ||
-      requestUrl.includes('/auth/register');
+      requestUrl.includes('/auth/register') ||
+      requestUrl.includes('/auth/google');
 
     if (error.response?.status === 401 && !isAuthEndpoint) {
       onUnauthorizedHandler?.();
@@ -79,6 +83,25 @@ export function extractErrorMessage(
 }
 
 export const authApi = {
+  async getGoogleConfig(): Promise<GoogleAuthConfig> {
+    const { data } = await api.get<GoogleAuthConfig>('/auth/google/config');
+    return data;
+  },
+  async loginWithGoogle(idToken: string): Promise<GoogleLoginResponse> {
+    const { data } = await api.post<GoogleLoginResponse>('/auth/google', {
+      idToken,
+    });
+    return data;
+  },
+  async completeGoogleRegistration(
+    payload: CompleteGoogleRegistrationPayload,
+  ): Promise<AuthResponse> {
+    const { data } = await api.post<AuthResponse>(
+      '/auth/google/complete',
+      payload,
+    );
+    return data;
+  },
   async login(payload: LoginPayload): Promise<AuthResponse> {
     const { data } = await api.post<AuthResponse>('/auth/login', payload);
     return data;

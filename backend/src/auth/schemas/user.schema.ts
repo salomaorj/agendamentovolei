@@ -19,8 +19,14 @@ export class User {
   @Prop({ required: true, unique: true, lowercase: true, trim: true })
   email: string;
 
-  @Prop({ required: true, select: false })
-  passwordHash: string;
+  @Prop({ type: String, required: false, default: null, select: false })
+  passwordHash: string | null;
+
+  @Prop({ default: true })
+  hasPassword: boolean;
+
+  @Prop({ type: String, default: undefined, trim: true })
+  googleId?: string;
 
   @Prop({
     type: String,
@@ -39,3 +45,4 @@ export class User {
 
 export const UserSchema = SchemaFactory.createForClass(User);
 UserSchema.index({ email: 1 }, { unique: true });
+UserSchema.index({ googleId: 1 }, { unique: true, sparse: true });

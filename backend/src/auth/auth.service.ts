@@ -3,10 +3,13 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { JwtService } from '@nestjs/jwt';
+import { OAuth2Client } from 'google-auth-library';
 import { isValidObjectId, Model } from 'mongoose';
 import { User, UserDocument, UserRole } from './schemas/user.schema.js';
 import {
@@ -19,17 +22,197 @@ import { RegisterDto } from './dto/register.dto.js';
 import { ChangePasswordDto } from './dto/change-password.dto.js';
 import { CreateCoachDto } from './dto/create-coach.dto.js';
 import { CreateCoordinatorDto } from './dto/create-coordinator.dto.js';
+import { GoogleRegisterDto } from './dto/google-register.dto.js';
 import { hashPassword, verifyPassword } from './password.util.js';
 import type { AuthJwtPayload } from './auth.types.js';
 
+interface GoogleRegistrationTokenPayload {
+  purpose: 'google-registration';
+  googleId: string;
+  email: string;
+  name: string;
+}
+
 @Injectable()
 export class AuthService {
+  private readonly googleOAuthClient = new OAuth2Client();
+
   constructor(
     @InjectModel(User.name) private readonly userModel: Model<UserDocument>,
     @InjectModel(Student.name)
     private readonly studentModel: Model<StudentDocument>,
     private readonly jwtService: JwtService,
+    private readonly configService: ConfigService,
   ) {}
+
+  getGoogleConfig() {
+    const clientId = (
+      this.configService.get<string>('GOOGLE_CLIENT_ID') ?? ''
+    ).trim();
+    return {
+      enabled: clientId.length > 0,
+      clientId,
+    };
+  }
+
+  async loginWithGoogle(idToken: string) {
+    const { enabled, clientId } = this.getGoogleConfig();
+    if (!enabled) {
+      throw new ServiceUnavailableException(
+        'Login com Google não está configurado neste ambiente.',
+      );
+    }
+
+    const googleProfile = await this.verifyGoogleIdToken(idToken, clientId);
+
+    const user = await this.userModel
+      .findOne({
+        $or: [
+          { googleId: googleProfile.googleId },
+          { email: googleProfile.email },
+        ],
+      })
+      .exec();
+
+    if (user) {
+      if (!user.active) {
+        throw new UnauthorizedException(
+          'Sua conta está desativada. Entre em contato com a escolinha.',
+        );
+      }
+
+      if (!user.googleId) {
+        user.googleId = googleProfile.googleId;
+        await user.save();
+      }
+
+      let student: StudentDocument | null = null;
+      if (user.role === UserRole.STUDENT && user.student) {
+        student = await this.studentModel.findById(user.student).exec();
+        if (student && !student.active) {
+          throw new UnauthorizedException(
+            'Sua matrícula de aluno está inativa. Procure a administração.',
+          );
+        }
+      }
+
+      const authResponse = await this.buildAuthResponse(user, student);
+      return {
+        status: 'authenticated' as const,
+        ...authResponse,
+      };
+    }
+
+    // New user via Google — require mandatory phone & level before creating Student + User
+    const existingStudent = await this.studentModel
+      .findOne({
+        email: new RegExp(`^${this.escapeRegex(googleProfile.email)}$`, 'i'),
+      })
+      .exec();
+
+    const registrationPayload: GoogleRegistrationTokenPayload = {
+      purpose: 'google-registration',
+      googleId: googleProfile.googleId,
+      email: googleProfile.email,
+      name: googleProfile.name,
+    };
+
+    const registrationToken = await this.jwtService.signAsync(
+      registrationPayload,
+      { expiresIn: '15m' },
+    );
+
+    return {
+      status: 'needs_registration' as const,
+      registrationToken,
+      profile: {
+        name: existingStudent?.name || googleProfile.name,
+        email: googleProfile.email,
+        phone: existingStudent?.phone ?? '',
+        level: existingStudent?.level ?? StudentLevel.INICIANTE,
+      },
+    };
+  }
+
+  async completeGoogleRegistration(dto: GoogleRegisterDto) {
+    let payload: GoogleRegistrationTokenPayload;
+    try {
+      payload = await this.jwtService.verifyAsync<GoogleRegistrationTokenPayload>(
+        dto.registrationToken,
+      );
+    } catch {
+      throw new UnauthorizedException(
+        'Sessão de cadastro com Google expirada. Clique em "Continuar com o Google" novamente.',
+      );
+    }
+
+    if (
+      payload?.purpose !== 'google-registration' ||
+      !payload.googleId ||
+      !payload.email
+    ) {
+      throw new UnauthorizedException(
+        'Token de cadastro com Google inválido.',
+      );
+    }
+
+    const email = payload.email.trim().toLowerCase();
+    const name = dto.name.trim();
+    const phone = dto.phone.trim();
+
+    if (!name) {
+      throw new BadRequestException('Informe seu nome completo.');
+    }
+    if (!phone) {
+      throw new BadRequestException('Informe seu telefone / WhatsApp.');
+    }
+
+    const existingUser = await this.userModel
+      .findOne({ $or: [{ googleId: payload.googleId }, { email }] })
+      .exec();
+
+    if (existingUser) {
+      throw new ConflictException(
+        'Já existe uma conta cadastrada com este e-mail. Tente entrar novamente com o Google.',
+      );
+    }
+
+    // Reuse an existing student profile if admin already pre-registered this email
+    let student = await this.studentModel
+      .findOne({ email: new RegExp(`^${this.escapeRegex(email)}$`, 'i') })
+      .exec();
+
+    if (student) {
+      student.name = name;
+      student.phone = phone;
+      student.email = email;
+      student.level = dto.level;
+      student.active = true;
+      await student.save();
+    } else {
+      student = await new this.studentModel({
+        name,
+        phone,
+        email,
+        level: dto.level,
+        notes: '',
+        active: true,
+      }).save();
+    }
+
+    const user = await new this.userModel({
+      name,
+      email,
+      passwordHash: null,
+      hasPassword: false,
+      googleId: payload.googleId,
+      role: UserRole.STUDENT,
+      student: student._id,
+      active: true,
+    }).save();
+
+    return this.buildAuthResponse(user, student);
+  }
 
   async registerStudent(dto: RegisterDto) {
     const email = dto.email.trim().toLowerCase();
@@ -71,6 +254,7 @@ export class AuthService {
       name,
       email,
       passwordHash,
+      hasPassword: true,
       role: UserRole.STUDENT,
       student: student._id,
       active: true,
@@ -88,6 +272,12 @@ export class AuthService {
 
     if (!user) {
       throw new UnauthorizedException('E-mail ou senha inválidos.');
+    }
+
+    if (!user.passwordHash) {
+      throw new UnauthorizedException(
+        'Esta conta foi criada com o Google. Clique em "Continuar com o Google" para entrar.',
+      );
     }
 
     const valid = await verifyPassword(dto.password, user.passwordHash);
@@ -138,12 +328,19 @@ export class AuthService {
       throw new UnauthorizedException('Usuário não encontrado.');
     }
 
+    if (!user.passwordHash) {
+      throw new BadRequestException(
+        'Sua conta utiliza login com Google e não possui senha local cadastrada.',
+      );
+    }
+
     const valid = await verifyPassword(dto.currentPassword, user.passwordHash);
     if (!valid) {
       throw new BadRequestException('A senha atual está incorreta.');
     }
 
     user.passwordHash = await hashPassword(dto.newPassword);
+    user.hasPassword = true;
     await user.save();
 
     return { updated: true };
@@ -297,6 +494,7 @@ export class AuthService {
       name: student?.name ?? user.name,
       email: user.email,
       role: user.role,
+      hasPassword: user.hasPassword !== false,
       studentId,
       student: student
         ? {
@@ -308,6 +506,53 @@ export class AuthService {
             active: student.active,
           }
         : null,
+    };
+  }
+
+  protected async verifyGoogleIdToken(
+    idToken: string,
+    clientId: string,
+  ): Promise<{ googleId: string; email: string; name: string }> {
+    let payload:
+      | {
+          sub?: string;
+          email?: string;
+          email_verified?: boolean;
+          name?: string;
+        }
+      | undefined;
+
+    try {
+      const ticket = await this.googleOAuthClient.verifyIdToken({
+        idToken,
+        audience: clientId,
+      });
+      payload = ticket.getPayload();
+    } catch {
+      throw new UnauthorizedException(
+        'Não foi possível validar sua conta Google. Tente novamente.',
+      );
+    }
+
+    if (!payload?.sub || !payload.email) {
+      throw new UnauthorizedException(
+        'A conta Google não retornou os dados necessários para login.',
+      );
+    }
+
+    if (payload.email_verified !== true) {
+      throw new UnauthorizedException(
+        'O e-mail da sua conta Google precisa estar verificado para entrar.',
+      );
+    }
+
+    const email = payload.email.trim().toLowerCase();
+    const fallbackName = email.split('@')[0] || 'Aluno';
+
+    return {
+      googleId: payload.sub,
+      email,
+      name: payload.name?.trim() || fallbackName,
     };
   }
 

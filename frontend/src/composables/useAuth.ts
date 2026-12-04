@@ -4,7 +4,13 @@ import {
   authApi,
   setUnauthorizedHandler,
 } from '../services/api';
-import type { AuthUser, LoginPayload, RegisterPayload } from '../types';
+import type {
+  AuthUser,
+  CompleteGoogleRegistrationPayload,
+  GoogleLoginResponse,
+  LoginPayload,
+  RegisterPayload,
+} from '../types';
 
 const state = reactive<{
   user: AuthUser | null;
@@ -86,6 +92,30 @@ export function useAuth() {
     return res.user;
   }
 
+  async function loginWithGoogle(
+    idToken: string,
+  ): Promise<GoogleLoginResponse> {
+    const res = await authApi.loginWithGoogle(idToken);
+    if (res.status === 'authenticated') {
+      localStorage.setItem(AUTH_TOKEN_KEY, res.accessToken);
+      state.token = res.accessToken;
+      state.user = res.user;
+      state.initialized = true;
+    }
+    return res;
+  }
+
+  async function completeGoogleRegistration(
+    payload: CompleteGoogleRegistrationPayload,
+  ): Promise<AuthUser> {
+    const res = await authApi.completeGoogleRegistration(payload);
+    localStorage.setItem(AUTH_TOKEN_KEY, res.accessToken);
+    state.token = res.accessToken;
+    state.user = res.user;
+    state.initialized = true;
+    return res.user;
+  }
+
   function logout() {
     clearSession();
   }
@@ -102,6 +132,8 @@ export function useAuth() {
     init,
     login,
     register,
+    loginWithGoogle,
+    completeGoogleRegistration,
     logout,
   };
 }

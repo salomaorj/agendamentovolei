@@ -1,0 +1,307 @@
+import {
+  BadRequestException,
+  ServiceUnavailableException,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { JwtService } from '@nestjs/jwt';
+import { getModelToken } from '@nestjs/mongoose';
+import { Test, TestingModule } from '@nestjs/testing';
+import { Types } from 'mongoose';
+import { vi } from 'vitest';
+import { AuthService } from './auth.service.js';
+import { User, UserRole } from './schemas/user.schema.js';
+import { Student, StudentLevel } from '../students/schemas/student.schema.js';
+
+describe('AuthService (Google OAuth)', () => {
+  let service: AuthService;
+
+  const userId = new Types.ObjectId();
+  const studentId = new Types.ObjectId();
+
+  const savedUserDocs: Array<Record<string, unknown>> = [];
+  const savedStudentDocs: Array<Record<string, unknown>> = [];
+
+  class MockUserModel {
+    static findOne = vi.fn();
+    static findById = vi.fn();
+
+    _id = userId;
+    name: string;
+    email: string;
+    passwordHash: string | null;
+    hasPassword: boolean;
+    googleId?: string;
+    role: UserRole;
+    student: Types.ObjectId | null;
+    active: boolean;
+
+    constructor(data: Record<string, unknown>) {
+      this.name = typeof data.name === 'string' ? data.name : '';
+      this.email = typeof data.email === 'string' ? data.email : '';
+      this.passwordHash = (data.passwordHash as string | null) ?? null;
+      this.hasPassword = data.hasPassword !== false;
+      this.googleId = data.googleId as string | undefined;
+      this.role = (data.role as UserRole) ?? UserRole.STUDENT;
+      this.student = (data.student as Types.ObjectId | null) ?? null;
+      this.active = data.active !== false;
+    }
+
+    save = vi.fn().mockImplementation(async () => {
+      savedUserDocs.push({
+        _id: this._id,
+        name: this.name,
+        email: this.email,
+        passwordHash: this.passwordHash,
+        hasPassword: this.hasPassword,
+        googleId: this.googleId,
+        role: this.role,
+        student: this.student,
+        active: this.active,
+      });
+      return this;
+    });
+  }
+
+  class MockStudentModel {
+    static findOne = vi.fn();
+    static findById = vi.fn();
+
+    _id = studentId;
+    name: string;
+    phone: string;
+    email: string;
+    level: StudentLevel;
+    active: boolean;
+
+    constructor(data: Record<string, unknown>) {
+      this.name = typeof data.name === 'string' ? data.name : '';
+      this.phone = typeof data.phone === 'string' ? data.phone : '';
+      this.email = typeof data.email === 'string' ? data.email : '';
+      this.level = (data.level as StudentLevel) ?? StudentLevel.INICIANTE;
+      this.active = data.active !== false;
+    }
+
+    save = vi.fn().mockImplementation(async () => {
+      savedStudentDocs.push({
+        _id: this._id,
+        name: this.name,
+        phone: this.phone,
+        email: this.email,
+        level: this.level,
+        active: this.active,
+      });
+      return this;
+    });
+  }
+
+  const mockJwtService = {
+    signAsync: vi.fn(),
+    verifyAsync: vi.fn(),
+  };
+
+  const mockConfigService = {
+    get: vi.fn(),
+  };
+
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    savedUserDocs.length = 0;
+    savedStudentDocs.length = 0;
+
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        AuthService,
+        { provide: getModelToken(User.name), useValue: MockUserModel },
+        { provide: getModelToken(Student.name), useValue: MockStudentModel },
+        { provide: JwtService, useValue: mockJwtService },
+        { provide: ConfigService, useValue: mockConfigService },
+      ],
+    }).compile();
+
+    service = module.get<AuthService>(AuthService);
+  });
+
+  it('deve retornar enabled=false quando GOOGLE_CLIENT_ID não estiver configurado', async () => {
+    mockConfigService.get.mockReturnValue('');
+    expect(service.getGoogleConfig()).toEqual({ enabled: false, clientId: '' });
+
+    await expect(service.loginWithGoogle('fake-token')).rejects.toThrow(
+      ServiceUnavailableException,
+    );
+  });
+
+  it('deve autenticar usuário existente via Google e vincular googleId', async () => {
+    mockConfigService.get.mockReturnValue('client-id.apps.googleusercontent.com');
+    vi.spyOn(
+      service as unknown as {
+        verifyGoogleIdToken: (
+          token: string,
+          clientId: string,
+        ) => Promise<{ googleId: string; email: string; name: string }>;
+      },
+      'verifyGoogleIdToken',
+    ).mockResolvedValue({
+      googleId: 'google-sub-123',
+      email: 'ana@gmail.com',
+      name: 'Ana Silva',
+    });
+
+    const existingUser = {
+      _id: userId,
+      name: 'Ana Silva',
+      email: 'ana@gmail.com',
+      role: UserRole.STUDENT,
+      student: studentId,
+      active: true,
+      hasPassword: true,
+      googleId: undefined as string | undefined,
+      save: vi.fn().mockResolvedValue(undefined),
+    };
+
+    const existingStudent = {
+      _id: studentId,
+      name: 'Ana Silva',
+      phone: '(21) 99999-8888',
+      email: 'ana@gmail.com',
+      level: StudentLevel.INTERMEDIARIO,
+      active: true,
+    };
+
+    MockUserModel.findOne.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue(existingUser),
+    });
+    MockStudentModel.findById.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue(existingStudent),
+    });
+    mockJwtService.signAsync.mockResolvedValueOnce('jwt-access-token');
+
+    const result = await service.loginWithGoogle('valid-google-token');
+
+    expect(existingUser.googleId).toBe('google-sub-123');
+    expect(existingUser.save).toHaveBeenCalledTimes(1);
+    expect(result.status).toBe('authenticated');
+    if (result.status === 'authenticated') {
+      expect(result.accessToken).toBe('jwt-access-token');
+      expect(result.user.email).toBe('ana@gmail.com');
+    }
+  });
+
+  it('deve exigir telefone e nível (needs_registration) para novo aluno via Google', async () => {
+    mockConfigService.get.mockReturnValue('client-id.apps.googleusercontent.com');
+    vi.spyOn(
+      service as unknown as {
+        verifyGoogleIdToken: (
+          token: string,
+          clientId: string,
+        ) => Promise<{ googleId: string; email: string; name: string }>;
+      },
+      'verifyGoogleIdToken',
+    ).mockResolvedValue({
+      googleId: 'google-sub-new',
+      email: 'novo@gmail.com',
+      name: 'Carlos Pereira',
+    });
+
+    MockUserModel.findOne.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue(null),
+    });
+    MockStudentModel.findOne.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue(null),
+    });
+    mockJwtService.signAsync.mockResolvedValueOnce('temp-reg-token');
+
+    const result = await service.loginWithGoogle('valid-google-token');
+
+    expect(result).toEqual({
+      status: 'needs_registration',
+      registrationToken: 'temp-reg-token',
+      profile: {
+        name: 'Carlos Pereira',
+        email: 'novo@gmail.com',
+        phone: '',
+        level: StudentLevel.INICIANTE,
+      },
+    });
+  });
+
+  it('deve concluir cadastro de novo aluno via Google salvando telefone e nível obrigatórios', async () => {
+    mockJwtService.verifyAsync.mockResolvedValueOnce({
+      purpose: 'google-registration',
+      googleId: 'google-sub-new',
+      email: 'novo@gmail.com',
+      name: 'Carlos Pereira',
+    });
+    MockUserModel.findOne.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue(null),
+    });
+    MockStudentModel.findOne.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue(null),
+    });
+    mockJwtService.signAsync.mockResolvedValueOnce('jwt-new-student');
+
+    const res = await service.completeGoogleRegistration({
+      registrationToken: 'temp-reg-token',
+      name: 'Carlos Pereira',
+      phone: '(21) 98888-7777',
+      level: StudentLevel.INTERMEDIARIO_PLUS,
+    });
+
+    expect(savedStudentDocs).toHaveLength(1);
+    expect(savedStudentDocs[0]).toMatchObject({
+      name: 'Carlos Pereira',
+      phone: '(21) 98888-7777',
+      email: 'novo@gmail.com',
+      level: StudentLevel.INTERMEDIARIO_PLUS,
+    });
+    expect(savedUserDocs).toHaveLength(1);
+    expect(savedUserDocs[0]).toMatchObject({
+      email: 'novo@gmail.com',
+      googleId: 'google-sub-new',
+      passwordHash: null,
+      hasPassword: false,
+      role: UserRole.STUDENT,
+    });
+    expect(res.accessToken).toBe('jwt-new-student');
+    expect(res.user.hasPassword).toBe(false);
+  });
+
+  it('deve rejeitar login por senha em conta criada apenas com Google', async () => {
+    MockUserModel.findOne.mockReturnValueOnce({
+      select: vi.fn().mockReturnValue({
+        exec: vi.fn().mockResolvedValue({
+          _id: userId,
+          email: 'googleonly@gmail.com',
+          passwordHash: null,
+          hasPassword: false,
+          active: true,
+        }),
+      }),
+    });
+
+    await expect(
+      service.login({
+        email: 'googleonly@gmail.com',
+        password: 'any-password',
+      }),
+    ).rejects.toThrow(UnauthorizedException);
+  });
+
+  it('deve rejeitar cadastro Google sem telefone preenchido', async () => {
+    mockJwtService.verifyAsync.mockResolvedValueOnce({
+      purpose: 'google-registration',
+      googleId: 'google-sub-new',
+      email: 'novo@gmail.com',
+      name: 'Carlos Pereira',
+    });
+
+    await expect(
+      service.completeGoogleRegistration({
+        registrationToken: 'temp-reg-token',
+        name: 'Carlos Pereira',
+        phone: '   ',
+        level: StudentLevel.INICIANTE,
+      }),
+    ).rejects.toThrow(BadRequestException);
+  });
+});

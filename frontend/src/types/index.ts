@@ -19,6 +19,7 @@ export interface AuthUser {
   name: string;
   email: string;
   role: UserRole;
+  hasPassword?: boolean;
   studentId: string | null;
   student?: Pick<Student, '_id' | 'name' | 'phone' | 'email' | 'level' | 'active'> | null;
 }
@@ -26,6 +27,33 @@ export interface AuthUser {
 export interface AuthResponse {
   accessToken: string;
   user: AuthUser;
+}
+
+export interface GoogleAuthConfig {
+  enabled: boolean;
+  clientId: string;
+}
+
+export interface GooglePendingProfile {
+  name: string;
+  email: string;
+  phone: string;
+  level: StudentLevel;
+}
+
+export type GoogleLoginResponse =
+  | ({ status: 'authenticated' } & AuthResponse)
+  | {
+      status: 'needs_registration';
+      registrationToken: string;
+      profile: GooglePendingProfile;
+    };
+
+export interface CompleteGoogleRegistrationPayload {
+  registrationToken: string;
+  name: string;
+  phone: string;
+  level: StudentLevel;
 }
 
 export interface LoginPayload {

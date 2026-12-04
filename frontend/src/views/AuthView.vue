@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { reactive, ref } from 'vue';
+import { nextTick, onMounted, reactive, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import InputText from 'primevue/inputtext';
 import Password from 'primevue/password';
@@ -7,17 +7,104 @@ import Select from 'primevue/select';
 import Button from 'primevue/button';
 import Message from 'primevue/message';
 import { useToast } from 'primevue/usetoast';
-import { extractErrorMessage } from '../services/api';
+import { authApi, extractErrorMessage } from '../services/api';
 import { useAuth } from '../composables/useAuth';
 import { STUDENT_LEVELS, type StudentLevel } from '../types';
+import { getClassLevelStyle } from '../utils/date';
+
+interface GoogleAccountsId {
+  initialize: (config: {
+    client_id: string;
+    callback: (response: { credential?: string }) => void;
+    cancel_on_tap_outside?: boolean;
+  }) => void;
+  renderButton: (
+    parent: HTMLElement,
+    options: {
+      type?: 'standard' | 'icon';
+      theme?: 'outline' | 'filled_blue' | 'filled_black';
+      size?: 'large' | 'medium' | 'small';
+      text?: 'signin_with' | 'signup_with' | 'continue_with' | 'signin';
+      shape?: 'rectangular' | 'pill' | 'circle' | 'square';
+      logo_alignment?: 'left' | 'center';
+      width?: number;
+      locale?: string;
+    },
+  ) => void;
+}
+
+declare global {
+  interface Window {
+    google?: {
+      accounts?: {
+        id?: GoogleAccountsId;
+      };
+    };
+  }
+}
+
+let googleScriptPromise: Promise<void> | null = null;
+
+function loadGoogleIdentityScript(): Promise<void> {
+  if (typeof window === 'undefined') return Promise.resolve();
+  if (window.google?.accounts?.id) return Promise.resolve();
+  if (googleScriptPromise) return googleScriptPromise;
+
+  googleScriptPromise = new Promise<void>((resolve, reject) => {
+    const existing = document.querySelector<HTMLScriptElement>(
+      'script[src="https://accounts.google.com/gsi/client"]',
+    );
+    if (existing) {
+      existing.addEventListener('load', () => resolve(), { once: true });
+      existing.addEventListener(
+        'error',
+        () => reject(new Error('Falha ao carregar login do Google.')),
+        { once: true },
+      );
+      return;
+    }
+
+    const script = document.createElement('script');
+    script.src = 'https://accounts.google.com/gsi/client';
+    script.async = true;
+    script.defer = true;
+    script.onload = () => resolve();
+    script.onerror = () =>
+      reject(new Error('Falha ao carregar login do Google.'));
+    document.head.appendChild(script);
+  });
+
+  return googleScriptPromise;
+}
 
 const router = useRouter();
 const toast = useToast();
-const { login, register } = useAuth();
+const { login, register, loginWithGoogle, completeGoogleRegistration } =
+  useAuth();
 
 const activeTab = ref<'login' | 'register'>('login');
 const loading = ref(false);
+const googleLoading = ref(false);
 const errorMessage = ref('');
+
+const googleEnabled = ref(false);
+const googleClientId = ref('');
+const googleBtnContainer = ref<HTMLElement | null>(null);
+
+const googlePending = ref<{
+  registrationToken: string;
+  email: string;
+} | null>(null);
+
+const googleCompleteForm = reactive<{
+  name: string;
+  phone: string;
+  level: StudentLevel | null;
+}>({
+  name: '',
+  phone: '',
+  level: 'Iniciante',
+});
 
 const loginForm = reactive({
   email: '',
@@ -45,6 +132,145 @@ function switchTab(tab: 'login' | 'register') {
   errorMessage.value = '';
 }
 
+function showWelcomeToast(user: { name: string; role: string }) {
+  toast.add({
+    severity: 'success',
+    summary: 'Bem-vindo(a)!',
+    detail:
+      user.role === 'admin'
+        ? 'Acesso administrativo liberado.'
+        : user.role === 'coach'
+          ? `Olá, ${user.name}! Acesso de professor liberado.`
+          : user.role === 'coordinator'
+            ? `Olá, ${user.name}! Acesso de coordenador liberado.`
+            : `Olá, ${user.name}! Escolha uma aula para fazer check-in.`,
+    life: 3000,
+  });
+}
+
+async function renderGoogleButton() {
+  if (!googleEnabled.value || !googleClientId.value || googlePending.value) {
+    return;
+  }
+
+  await nextTick();
+  const container = googleBtnContainer.value;
+  const gis = window.google?.accounts?.id;
+  if (!container || !gis) return;
+
+  container.innerHTML = '';
+  const width = Math.min(Math.max(container.clientWidth || 340, 220), 400);
+
+  gis.initialize({
+    client_id: googleClientId.value,
+    callback: (response) => {
+      if (response.credential) {
+        void handleGoogleCredential(response.credential);
+      } else {
+        errorMessage.value =
+          'Não foi possível obter a credencial do Google. Tente novamente.';
+      }
+    },
+  });
+
+  gis.renderButton(container, {
+    type: 'standard',
+    theme: 'outline',
+    size: 'large',
+    text: 'continue_with',
+    shape: 'rectangular',
+    logo_alignment: 'left',
+    locale: 'pt-BR',
+    width,
+  });
+}
+
+async function initGoogleAuth() {
+  try {
+    const config = await authApi.getGoogleConfig();
+    if (!config.enabled || !config.clientId) {
+      googleEnabled.value = false;
+      return;
+    }
+
+    googleClientId.value = config.clientId;
+    googleEnabled.value = true;
+
+    await loadGoogleIdentityScript();
+    await renderGoogleButton();
+  } catch {
+    // Keep email/password auth fully functional if Google script fails to load
+    googleEnabled.value = false;
+  }
+}
+
+async function handleGoogleCredential(idToken: string) {
+  errorMessage.value = '';
+  googleLoading.value = true;
+  try {
+    const result = await loginWithGoogle(idToken);
+    if (result.status === 'authenticated') {
+      showWelcomeToast(result.user);
+      await router.replace('/');
+      return;
+    }
+
+    googlePending.value = {
+      registrationToken: result.registrationToken,
+      email: result.profile.email,
+    };
+    googleCompleteForm.name = result.profile.name;
+    googleCompleteForm.phone = result.profile.phone;
+    googleCompleteForm.level = result.profile.level || 'Iniciante';
+  } catch (err) {
+    errorMessage.value = extractErrorMessage(err);
+  } finally {
+    googleLoading.value = false;
+  }
+}
+
+async function handleCompleteGoogleRegistration() {
+  if (!googlePending.value) return;
+  errorMessage.value = '';
+
+  const name = googleCompleteForm.name.trim();
+  const phone = googleCompleteForm.phone.trim();
+  const level = googleCompleteForm.level;
+
+  if (!name || !phone || !level) {
+    errorMessage.value =
+      'Informe seu nome completo, WhatsApp/telefone e nível para concluir o cadastro.';
+    return;
+  }
+
+  loading.value = true;
+  try {
+    const user = await completeGoogleRegistration({
+      registrationToken: googlePending.value.registrationToken,
+      name,
+      phone,
+      level,
+    });
+    toast.add({
+      severity: 'success',
+      summary: 'Conta criada com sucesso!',
+      detail: `Bem-vindo(a), ${user.name}! Você já pode reservar sua vaga nas aulas.`,
+      life: 3500,
+    });
+    await router.replace('/');
+  } catch (err) {
+    errorMessage.value = extractErrorMessage(err);
+  } finally {
+    loading.value = false;
+  }
+}
+
+function cancelGoogleRegistration() {
+  googlePending.value = null;
+  errorMessage.value = '';
+  void renderGoogleButton();
+}
+
 async function handleLogin() {
   errorMessage.value = '';
   if (!loginForm.email.trim() || !loginForm.password) {
@@ -58,17 +284,7 @@ async function handleLogin() {
       email: loginForm.email.trim(),
       password: loginForm.password,
     });
-    toast.add({
-      severity: 'success',
-      summary: 'Bem-vindo(a)!',
-      detail:
-        user.role === 'admin'
-          ? 'Acesso administrativo liberado.'
-          : user.role === 'coach'
-            ? `Olá, ${user.name}! Acesso de professor liberado.`
-            : `Olá, ${user.name}! Escolha uma aula para fazer check-in.`,
-      life: 3000,
-    });
+    showWelcomeToast(user);
     await router.replace('/');
   } catch (err) {
     errorMessage.value = extractErrorMessage(err);
@@ -83,6 +299,7 @@ async function handleRegister() {
     !registerForm.name.trim() ||
     !registerForm.email.trim() ||
     !registerForm.phone.trim() ||
+    !registerForm.level ||
     !registerForm.password
   ) {
     errorMessage.value = 'Preencha todos os campos obrigatórios.';
@@ -119,6 +336,16 @@ async function handleRegister() {
     loading.value = false;
   }
 }
+
+watch(googlePending, (pending) => {
+  if (!pending && googleEnabled.value) {
+    void renderGoogleButton();
+  }
+});
+
+onMounted(() => {
+  void initGoogleAuth();
+});
 </script>
 
 <template>
@@ -150,172 +377,298 @@ async function handleRegister() {
         </p>
       </div>
 
-      <div class="auth-tabs" role="tablist">
-        <button
-          type="button"
-          role="tab"
-          class="auth-tab"
-          :class="{ active: activeTab === 'login' }"
-          :aria-selected="activeTab === 'login'"
-          @click="switchTab('login')"
+      <!-- Step 2 for First-Time Google Students: Mandatory Phone & Level -->
+      <template v-if="googlePending">
+        <div class="google-linked-banner">
+          <div style="display: flex; align-items: center; gap: 0.5rem">
+            <i class="pi pi-google" style="color: var(--ocean-600)" />
+            <strong style="font-size: 0.88rem; color: var(--ink-900)">
+              Complete seu cadastro de aluno
+            </strong>
+          </div>
+          <div style="font-size: 0.8rem; color: var(--ink-500)">
+            Conta Google vinculada:
+            <strong style="color: var(--ink-700)">
+              {{ googlePending.email }}
+            </strong>
+          </div>
+        </div>
+
+        <Message
+          v-if="errorMessage"
+          severity="error"
+          :closable="false"
+          style="margin-bottom: 1rem"
         >
-          <i class="pi pi-sign-in" />
-          Entrar
-        </button>
-        <button
-          type="button"
-          role="tab"
-          class="auth-tab"
-          :class="{ active: activeTab === 'register' }"
-          :aria-selected="activeTab === 'register'"
-          @click="switchTab('register')"
-        >
-          <i class="pi pi-user-plus" />
-          Sou Aluno (Criar Conta)
-        </button>
-      </div>
+          {{ errorMessage }}
+        </Message>
 
-      <Message
-        v-if="errorMessage"
-        severity="error"
-        :closable="false"
-        style="margin-bottom: 1rem"
-      >
-        {{ errorMessage }}
-      </Message>
-
-      <!-- Login Form (Admin or Student) -->
-      <form
-        v-if="activeTab === 'login'"
-        class="form-grid"
-        @submit.prevent="handleLogin"
-      >
-        <div class="form-field">
-          <label for="login-email">E-mail</label>
-          <InputText
-            id="login-email"
-            v-model="loginForm.email"
-            type="email"
-            autocomplete="email"
-            placeholder="seu@email.com.br"
-            fluid
-          />
-        </div>
-
-        <div class="form-field">
-          <label for="login-password">Senha</label>
-          <Password
-            id="login-password"
-            v-model="loginForm.password"
-            :feedback="false"
-            toggleMask
-            placeholder="Digite sua senha"
-            :inputProps="{ autocomplete: 'current-password' }"
-            fluid
-          />
-        </div>
-
-        <Button
-          type="submit"
-          label="Entrar"
-          icon="pi pi-arrow-right"
-          iconPos="right"
-          :loading="loading"
-          fluid
-          style="margin-top: 0.35rem"
-        />
-
-        <p class="auth-hint">
-          Administradores e alunos cadastrados entram com o mesmo formulário
-          usando e-mail e senha.
-        </p>
-      </form>
-
-      <!-- Student Registration Form -->
-      <form v-else class="form-grid" @submit.prevent="handleRegister">
-        <div class="form-field">
-          <label for="reg-name">Nome Completo *</label>
-          <InputText
-            id="reg-name"
-            v-model="registerForm.name"
-            autocomplete="name"
-            placeholder="Ex: Ana Clara Silva"
-            fluid
-          />
-        </div>
-
-        <div class="form-row">
+        <form class="form-grid" @submit.prevent="handleCompleteGoogleRegistration">
           <div class="form-field">
-            <label for="reg-email">E-mail *</label>
+            <label for="google-reg-name">Nome Completo *</label>
             <InputText
-              id="reg-email"
-              v-model="registerForm.email"
-              type="email"
-              autocomplete="email"
-              placeholder="voce@email.com.br"
+              id="google-reg-name"
+              v-model="googleCompleteForm.name"
+              autocomplete="name"
+              placeholder="Ex: Ana Clara Silva"
               fluid
             />
           </div>
 
           <div class="form-field">
-            <label for="reg-phone">WhatsApp / Telefone *</label>
+            <label for="google-reg-phone">WhatsApp / Telefone *</label>
             <InputText
-              id="reg-phone"
-              v-model="registerForm.phone"
+              id="google-reg-phone"
+              v-model="googleCompleteForm.phone"
               autocomplete="tel"
               placeholder="(21) 99999-9999"
               fluid
             />
           </div>
+
+          <div class="form-field">
+            <label for="google-reg-level">Nível *</label>
+            <Select
+              id="google-reg-level"
+              v-model="googleCompleteForm.level"
+              :options="STUDENT_LEVELS"
+              placeholder="Selecione seu nível"
+              fluid
+            >
+              <template #value="{ value, placeholder }">
+                <span
+                  v-if="value"
+                  class="level-pill"
+                  :style="getClassLevelStyle(value)"
+                >
+                  {{ value }}
+                </span>
+                <span v-else>{{ placeholder }}</span>
+              </template>
+              <template #option="{ option }">
+                <span class="level-pill" :style="getClassLevelStyle(option)">
+                  {{ option }}
+                </span>
+              </template>
+            </Select>
+          </div>
+
+          <div style="display: flex; flex-direction: column; gap: 0.5rem; margin-top: 0.35rem">
+            <Button
+              id="btn-complete-google-register"
+              type="submit"
+              label="Concluir Cadastro"
+              icon="pi pi-check"
+              :loading="loading"
+              fluid
+            />
+            <Button
+              type="button"
+              label="Voltar e usar outra conta"
+              severity="secondary"
+              text
+              size="small"
+              :disabled="loading"
+              @click="cancelGoogleRegistration"
+            />
+          </div>
+        </form>
+      </template>
+
+      <!-- Standard Login / Register Flow -->
+      <template v-else>
+        <div class="auth-tabs" role="tablist">
+          <button
+            type="button"
+            role="tab"
+            class="auth-tab"
+            :class="{ active: activeTab === 'login' }"
+            :aria-selected="activeTab === 'login'"
+            @click="switchTab('login')"
+          >
+            <i class="pi pi-sign-in" />
+            Entrar
+          </button>
+          <button
+            type="button"
+            role="tab"
+            class="auth-tab"
+            :class="{ active: activeTab === 'register' }"
+            :aria-selected="activeTab === 'register'"
+            @click="switchTab('register')"
+          >
+            <i class="pi pi-user-plus" />
+            Sou Aluno (Criar Conta)
+          </button>
         </div>
 
-        <div class="form-field">
-          <label for="reg-level">Nível</label>
-          <Select
-            id="reg-level"
-            v-model="registerForm.level"
-            :options="STUDENT_LEVELS"
-            fluid
+        <Message
+          v-if="errorMessage"
+          severity="error"
+          :closable="false"
+          style="margin-bottom: 1rem"
+        >
+          {{ errorMessage }}
+        </Message>
+
+        <!-- Google Sign-In Section (shown automatically when GOOGLE_CLIENT_ID is configured) -->
+        <div v-if="googleEnabled" class="google-auth-section">
+          <div
+            ref="googleBtnContainer"
+            class="google-btn-host"
+            :class="{ 'is-loading': googleLoading }"
           />
+          <div
+            v-if="googleLoading"
+            style="
+              font-size: 0.78rem;
+              color: var(--ink-500);
+              text-align: center;
+              margin-top: 0.35rem;
+            "
+          >
+            <i class="pi pi-spin pi-spinner" style="margin-right: 0.3rem" />
+            Validando sua conta Google...
+          </div>
+
+          <div class="auth-divider" aria-hidden="true">
+            <span>ou continue com e-mail e senha</span>
+          </div>
         </div>
 
-        <div class="form-row">
+        <!-- Login Form (Admin or Student) -->
+        <form
+          v-if="activeTab === 'login'"
+          class="form-grid"
+          @submit.prevent="handleLogin"
+        >
           <div class="form-field">
-            <label for="reg-password">Senha *</label>
-            <Password
-              id="reg-password"
-              v-model="registerForm.password"
-              :feedback="false"
-              toggleMask
-              placeholder="Mínimo 6 caracteres"
-              :inputProps="{ autocomplete: 'new-password' }"
+            <label for="login-email">E-mail</label>
+            <InputText
+              id="login-email"
+              v-model="loginForm.email"
+              type="email"
+              autocomplete="email"
+              placeholder="seu@email.com.br"
               fluid
             />
           </div>
 
           <div class="form-field">
-            <label for="reg-confirm">Confirmar Senha *</label>
+            <label for="login-password">Senha</label>
             <Password
-              id="reg-confirm"
-              v-model="registerForm.confirmPassword"
+              id="login-password"
+              v-model="loginForm.password"
               :feedback="false"
               toggleMask
-              placeholder="Repita a senha"
-              :inputProps="{ autocomplete: 'new-password' }"
+              placeholder="Digite sua senha"
+              :inputProps="{ autocomplete: 'current-password' }"
               fluid
             />
           </div>
-        </div>
 
-        <Button
-          type="submit"
-          label="Criar Conta de Aluno"
-          icon="pi pi-check"
-          :loading="loading"
-          fluid
-          style="margin-top: 0.35rem"
-        />
-      </form>
+          <Button
+            type="submit"
+            label="Entrar"
+            icon="pi pi-arrow-right"
+            iconPos="right"
+            :loading="loading"
+            fluid
+            style="margin-top: 0.35rem"
+          />
+
+          <p class="auth-hint">
+            Administradores e alunos cadastrados entram com o mesmo formulário
+            usando e-mail e senha.
+          </p>
+        </form>
+
+        <!-- Student Registration Form -->
+        <form v-else class="form-grid" @submit.prevent="handleRegister">
+          <div class="form-field">
+            <label for="reg-name">Nome Completo *</label>
+            <InputText
+              id="reg-name"
+              v-model="registerForm.name"
+              autocomplete="name"
+              placeholder="Ex: Ana Clara Silva"
+              fluid
+            />
+          </div>
+
+          <div class="form-row">
+            <div class="form-field">
+              <label for="reg-email">E-mail *</label>
+              <InputText
+                id="reg-email"
+                v-model="registerForm.email"
+                type="email"
+                autocomplete="email"
+                placeholder="voce@email.com.br"
+                fluid
+              />
+            </div>
+
+            <div class="form-field">
+              <label for="reg-phone">WhatsApp / Telefone *</label>
+              <InputText
+                id="reg-phone"
+                v-model="registerForm.phone"
+                autocomplete="tel"
+                placeholder="(21) 99999-9999"
+                fluid
+              />
+            </div>
+          </div>
+
+          <div class="form-field">
+            <label for="reg-level">Nível *</label>
+            <Select
+              id="reg-level"
+              v-model="registerForm.level"
+              :options="STUDENT_LEVELS"
+              fluid
+            />
+          </div>
+
+          <div class="form-row">
+            <div class="form-field">
+              <label for="reg-password">Senha *</label>
+              <Password
+                id="reg-password"
+                v-model="registerForm.password"
+                :feedback="false"
+                toggleMask
+                placeholder="Mínimo 6 caracteres"
+                :inputProps="{ autocomplete: 'new-password' }"
+                fluid
+              />
+            </div>
+
+            <div class="form-field">
+              <label for="reg-confirm">Confirmar Senha *</label>
+              <Password
+                id="reg-confirm"
+                v-model="registerForm.confirmPassword"
+                :feedback="false"
+                toggleMask
+                placeholder="Repita a senha"
+                :inputProps="{ autocomplete: 'new-password' }"
+                fluid
+              />
+            </div>
+          </div>
+
+          <Button
+            type="submit"
+            label="Criar Conta de Aluno"
+            icon="pi pi-check"
+            :loading="loading"
+            fluid
+            style="margin-top: 0.35rem"
+          />
+        </form>
+      </template>
 
       <div style="text-align: center; margin-top: 1.15rem">
         <router-link
