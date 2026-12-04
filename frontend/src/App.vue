@@ -118,12 +118,8 @@ async function handleLogout() {
             </svg>
           </div>
           <div class="brand-text">
-            <span class="brand-name">
-              Escolinha Bernard de Vôlei - Arena Shopping Tijuca
-            </span>
-            <span class="brand-sub">
-              Aulas de Hora em Hora · Quadra 1 e Quadra 2
-            </span>
+            <span class="brand-name">Escolinha Bernard de Vôlei</span>
+            <span class="brand-sub">Arena Shopping Tijuca</span>
           </div>
         </RouterLink>
 
@@ -179,7 +175,7 @@ async function handleLogout() {
           <RouterLink v-else to="/entrar" style="text-decoration: none">
             <Button
               id="btn-header-login"
-              label="Entrar / Criar Conta"
+              label="Entrar"
               icon="pi pi-sign-in"
               size="small"
             />
