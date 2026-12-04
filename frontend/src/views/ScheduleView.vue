@@ -783,7 +783,9 @@ onMounted(() => {
             dateFormat="dd/mm/yy"
             showIcon
             iconDisplay="input"
-            :inputStyle="{ width: '132px', fontWeight: 600 }"
+            size="small"
+            class="compact-datepicker is-small"
+            :inputStyle="{ fontWeight: 600 }"
           />
           <Button
             id="btn-next-day"

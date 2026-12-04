@@ -319,7 +319,7 @@ onMounted(async () => {
           showIcon
           iconDisplay="input"
           showButtonBar
-          :inputStyle="{ width: '132px' }"
+          class="compact-datepicker"
         />
 
         <DatePicker
@@ -330,7 +330,7 @@ onMounted(async () => {
           showIcon
           iconDisplay="input"
           showButtonBar
-          :inputStyle="{ width: '132px' }"
+          class="compact-datepicker"
         />
 
         <Select

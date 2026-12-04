@@ -771,7 +771,7 @@ function handleDelete(scope: 'single' | 'future' = 'single') {
         aula.
       </Message>
 
-      <div class="form-row">
+      <div class="form-row-court-date">
         <div class="form-field">
           <label for="booking-court">Quadra *</label>
           <Select
@@ -813,7 +813,7 @@ function handleDelete(scope: 'single' | 'future' = 'single') {
             dateFormat="dd/mm/yy"
             showIcon
             iconDisplay="input"
-            fluid
+            class="compact-datepicker"
           />
         </div>
       </div>
