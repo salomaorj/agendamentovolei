@@ -57,6 +57,12 @@ const navItems = computed(() => {
   return studentNavItems;
 });
 
+const userFirstName = computed(() => {
+  const fullName = authState.user?.name?.trim() ?? '';
+  if (!fullName) return '';
+  return fullName.split(/\s+/)[0] ?? fullName;
+});
+
 const isAuthRoute = computed(() => route.name === 'auth');
 
 watch(isAuthenticated, (loggedIn) => {
@@ -141,6 +147,7 @@ async function handleLogout() {
               label="Nova Aula"
               icon="pi pi-plus"
               size="small"
+              aria-label="Nova Aula"
               @click="openCreate()"
             />
 
@@ -152,19 +159,12 @@ async function handleLogout() {
                 v-tooltip.bottom="'Ver meu perfil'"
                 @click="profileModalVisible = true"
               >
-                <i class="pi pi-user" style="font-size: 0.78rem; color: var(--sun-600)" />
-                <span class="user-chip-name">{{ authState.user?.name }}</span>
+                <i
+                  class="pi pi-user"
+                  style="font-size: 0.78rem; color: var(--sun-600)"
+                />
+                <span class="user-chip-name">{{ userFirstName }}</span>
               </button>
-              <Button
-                icon="pi pi-key"
-                severity="secondary"
-                text
-                rounded
-                size="small"
-                aria-label="Alterar senha"
-                v-tooltip.bottom="'Alterar senha'"
-                @click="passwordModalVisible = true"
-              />
               <Button
                 icon="pi pi-sign-out"
                 severity="secondary"
