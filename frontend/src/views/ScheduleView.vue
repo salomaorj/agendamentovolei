@@ -77,7 +77,7 @@ const {
 
 const START_HOUR = 6;
 const END_HOUR = 22;
-const HOUR_HEIGHT = 68; // matches .time-axis-cell & .slot-cell height in style.css
+const HOUR_HEIGHT = 84; // matches .time-axis-cell & .slot-cell height in style.css
 
 const hours = Array.from(
   { length: END_HOUR - START_HOUR },
@@ -344,7 +344,7 @@ function getBookingStyle(booking: Booking, courtNumber: number) {
   const baseMins = START_HOUR * 60;
 
   const topPx = ((startMins - baseMins) / 60) * HOUR_HEIGHT + 3;
-  const heightPx = Math.max(((endMins - startMins) / 60) * HOUR_HEIGHT - 6, 56);
+  const heightPx = Math.max(((endMins - startMins) / 60) * HOUR_HEIGHT - 6, 74);
 
   if (booking.status === 'cancelled') {
     return {
@@ -592,41 +592,22 @@ onMounted(() => {
           @click="handleBookingClick(item)"
         >
           <div class="team-card-header">
-            <div style="display: flex; align-items: center; gap: 0.65rem">
+            <div class="class-card-identity">
               <span
                 class="court-badge-num"
                 :class="`court-${item.court?.number ?? 1}`"
+                style="flex-shrink: 0"
               >
                 Q{{ item.court?.number }}
               </span>
-              <div>
-                <div
-                  style="
-                    display: flex;
-                    align-items: center;
-                    gap: 0.45rem;
-                    flex-wrap: wrap;
-                  "
-                >
-                  <h3 style="font-size: 1rem; font-weight: 800">
-                    {{ item.court?.name }} ·
-                    <span class="tabular-nums">
-                      {{ item.startTime }} – {{ item.endTime }}
-                    </span>
-                  </h3>
-                  <span
-                    class="level-pill"
-                    :style="getClassTypeStyle(item.classType || 'Aula')"
-                  >
-                    {{ item.classType || 'Aula' }}
+              <div style="min-width: 0">
+                <h3 class="class-card-title-row">
+                  <span>{{ item.court?.name }}</span>
+                  <span style="color: var(--ink-400)">·</span>
+                  <span class="time-range-nowrap">
+                    {{ item.startTime }} – {{ item.endTime }}
                   </span>
-                  <span
-                    class="level-pill"
-                    :style="getClassLevelStyle(item.classLevel || 'Iniciante')"
-                  >
-                    {{ item.classLevel || 'Iniciante' }}
-                  </span>
-                </div>
+                </h3>
                 <div style="font-size: 0.78rem; color: var(--ink-500)">
                   {{ formatDateLongPtBR(item.date) }}
                 </div>
@@ -636,7 +617,23 @@ onMounted(() => {
             <Tag
               :value="getStatusMeta(item.status).label"
               :severity="getStatusMeta(item.status).severity"
+              style="flex-shrink: 0"
             />
+          </div>
+
+          <div class="class-card-pills">
+            <span
+              class="level-pill"
+              :style="getClassTypeStyle(item.classType || 'Aula')"
+            >
+              {{ item.classType || 'Aula' }}
+            </span>
+            <span
+              class="level-pill"
+              :style="getClassLevelStyle(item.classLevel || 'Iniciante')"
+            >
+              {{ item.classLevel || 'Iniciante' }}
+            </span>
           </div>
 
           <div
@@ -716,41 +713,22 @@ onMounted(() => {
           @click="handleBookingClick(item)"
         >
           <div class="team-card-header">
-            <div style="display: flex; align-items: center; gap: 0.65rem">
+            <div class="class-card-identity">
               <span
                 class="court-badge-num"
                 :class="`court-${item.court?.number ?? 1}`"
+                style="flex-shrink: 0"
               >
                 Q{{ item.court?.number }}
               </span>
-              <div>
-                <div
-                  style="
-                    display: flex;
-                    align-items: center;
-                    gap: 0.45rem;
-                    flex-wrap: wrap;
-                  "
-                >
-                  <h3 style="font-size: 1rem; font-weight: 800">
-                    {{ item.court?.name }} ·
-                    <span class="tabular-nums">
-                      {{ item.startTime }} – {{ item.endTime }}
-                    </span>
-                  </h3>
-                  <span
-                    class="level-pill"
-                    :style="getClassTypeStyle(item.classType || 'Aula')"
-                  >
-                    {{ item.classType || 'Aula' }}
+              <div style="min-width: 0">
+                <h3 class="class-card-title-row">
+                  <span>{{ item.court?.name }}</span>
+                  <span style="color: var(--ink-400)">·</span>
+                  <span class="time-range-nowrap">
+                    {{ item.startTime }} – {{ item.endTime }}
                   </span>
-                  <span
-                    class="level-pill"
-                    :style="getClassLevelStyle(item.classLevel || 'Iniciante')"
-                  >
-                    {{ item.classLevel || 'Iniciante' }}
-                  </span>
-                </div>
+                </h3>
                 <div style="font-size: 0.78rem; color: var(--ink-500)">
                   {{ formatDateLongPtBR(item.date) }}
                 </div>
@@ -760,8 +738,24 @@ onMounted(() => {
             <span
               v-if="getMyWaitlistEntry(item)"
               class="waitlist-count-pill tabular-nums"
+              style="flex-shrink: 0"
             >
               {{ getMyWaitlistEntry(item)?.position }}º na fila
+            </span>
+          </div>
+
+          <div class="class-card-pills">
+            <span
+              class="level-pill"
+              :style="getClassTypeStyle(item.classType || 'Aula')"
+            >
+              {{ item.classType || 'Aula' }}
+            </span>
+            <span
+              class="level-pill"
+              :style="getClassLevelStyle(item.classLevel || 'Iniciante')"
+            >
+              {{ item.classLevel || 'Iniciante' }}
             </span>
           </div>
 
@@ -1150,14 +1144,7 @@ onMounted(() => {
               @click.stop="handleBookingClick(booking)"
             >
               <div class="booking-block-top">
-                <div
-                  style="
-                    display: flex;
-                    align-items: center;
-                    gap: 0.45rem;
-                    min-width: 0;
-                  "
-                >
+                <div class="booking-block-primary">
                   <span
                     class="booking-status-dot"
                     :style="{ background: getStatusDotColor(booking.status) }"
@@ -1168,7 +1155,7 @@ onMounted(() => {
                     <span class="booking-team-name" style="color: #a92626">
                       <i
                         class="pi pi-ban"
-                        style="font-size: 0.76rem; margin-right: 0.2rem"
+                        style="font-size: 0.74rem; margin-right: 0.2rem"
                       />
                       Aula Cancelada
                     </span>
@@ -1177,73 +1164,77 @@ onMounted(() => {
                     <span class="booking-team-name tabular-nums">
                       <i
                         class="pi pi-users"
-                        style="font-size: 0.78rem; margin-right: 0.2rem"
+                        style="font-size: 0.74rem; margin-right: 0.2rem"
                       />
                       {{ getEnrolledCount(booking) }} /
                       {{ booking.maxStudents || MAX_STUDENTS_PER_CLASS }} alunos
                     </span>
-                    <span
-                      v-if="isStudent && isStudentEnrolled(booking)"
-                      class="class-enrolled-pill"
-                    >
-                      Inscrito ✓
-                    </span>
-                    <span
-                      v-else-if="
-                        isStudent && getStudentWaitlistPosition(booking) > 0
-                      "
-                      class="class-waitlist-pill tabular-nums"
-                    >
-                      Fila #{{ getStudentWaitlistPosition(booking) }}
-                    </span>
-                    <span
-                      v-else-if="
-                        booking.checkinOpensAt &&
-                        new Date(booking.checkinOpensAt).getTime() > Date.now()
-                      "
-                      class="checkin-locked-pill tabular-nums"
-                    >
-                      <i class="pi pi-lock" style="font-size: 0.62rem" />
-                      Abre
-                      {{
-                        new Intl.DateTimeFormat('pt-BR', {
-                          timeZone: 'America/Sao_Paulo',
-                          day: '2-digit',
-                          month: '2-digit',
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        }).format(new Date(booking.checkinOpensAt))
-                      }}
-                    </span>
-                    <span
-                      v-else-if="isClassFull(booking)"
-                      class="class-full-pill"
-                    >
-                      {{
-                        getWaitlistCount(booking) > 0
-                          ? `Lotada · +${getWaitlistCount(booking)} fila`
-                          : 'Lotada · Fila'
-                      }}
-                    </span>
                   </template>
                 </div>
-                <div class="booking-time-group">
+
+                <span class="booking-time-pill time-range-nowrap">
+                  {{ booking.startTime }} – {{ booking.endTime }}
+                </span>
+              </div>
+
+              <div class="booking-badges-row">
+                <span
+                  class="level-pill"
+                  :style="getClassTypeStyle(booking.classType || 'Aula')"
+                >
+                  {{ booking.classType || 'Aula' }}
+                </span>
+                <span
+                  class="level-pill"
+                  :style="getClassLevelStyle(booking.classLevel || 'Iniciante')"
+                >
+                  {{ booking.classLevel || 'Iniciante' }}
+                </span>
+                <template v-if="booking.status !== 'cancelled'">
                   <span
-                    class="level-pill"
-                    :style="getClassTypeStyle(booking.classType || 'Aula')"
+                    v-if="isStudent && isStudentEnrolled(booking)"
+                    class="class-enrolled-pill"
                   >
-                    {{ booking.classType || 'Aula' }}
+                    Inscrito ✓
                   </span>
                   <span
-                    class="level-pill"
-                    :style="getClassLevelStyle(booking.classLevel || 'Iniciante')"
+                    v-else-if="
+                      isStudent && getStudentWaitlistPosition(booking) > 0
+                    "
+                    class="class-waitlist-pill tabular-nums"
                   >
-                    {{ booking.classLevel || 'Iniciante' }}
+                    Fila #{{ getStudentWaitlistPosition(booking) }}
                   </span>
-                  <span class="booking-time-pill">
-                    {{ booking.startTime }} – {{ booking.endTime }}
+                  <span
+                    v-else-if="
+                      booking.checkinOpensAt &&
+                      new Date(booking.checkinOpensAt).getTime() > Date.now()
+                    "
+                    class="checkin-locked-pill tabular-nums"
+                  >
+                    <i class="pi pi-lock" style="font-size: 0.62rem" />
+                    Abre
+                    {{
+                      new Intl.DateTimeFormat('pt-BR', {
+                        timeZone: 'America/Sao_Paulo',
+                        day: '2-digit',
+                        month: '2-digit',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      }).format(new Date(booking.checkinOpensAt))
+                    }}
                   </span>
-                </div>
+                  <span
+                    v-else-if="isClassFull(booking)"
+                    class="class-full-pill"
+                  >
+                    {{
+                      getWaitlistCount(booking) > 0
+                        ? `Lotada · +${getWaitlistCount(booking)} fila`
+                        : 'Lotada · Fila'
+                    }}
+                  </span>
+                </template>
               </div>
 
               <div class="booking-block-meta">
@@ -1254,8 +1245,8 @@ onMounted(() => {
                   v-if="
                     isStaff && (booking.withdrawalHistory?.length ?? 0) > 0
                   "
-                  class="tabular-nums"
-                  style="flex-shrink: 0; color: #9b1c1c; font-weight: 600"
+                  class="booking-meta-extra tabular-nums"
+                  style="color: #9b1c1c; font-weight: 600"
                 >
                   · {{ booking.withdrawalHistory?.length }}
                   {{
@@ -1266,9 +1257,9 @@ onMounted(() => {
                 </span>
                 <span
                   v-if="booking.status !== 'cancelled' && booking.coachName"
-                  style="flex-shrink: 0"
+                  class="booking-meta-extra"
                 >
-                  · <i class="pi pi-user" style="font-size: 0.7rem" />
+                  · <i class="pi pi-user" style="font-size: 0.68rem" />
                   {{ booking.coachName }}
                 </span>
               </div>

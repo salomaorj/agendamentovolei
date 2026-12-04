@@ -818,7 +818,7 @@ function handleDelete(scope: 'single' | 'future' = 'single') {
         </div>
       </div>
 
-      <div class="form-row">
+      <div class="form-row-inline">
         <div class="form-field">
           <label for="booking-start-time">Horário Inicial *</label>
           <InputText
@@ -1366,13 +1366,13 @@ function handleDelete(scope: 'single' | 'future' = 'single') {
 
         <!-- Selected Students Roster with 1-click removal -->
         <div v-if="selectedStudentsList.length > 0" class="student-roster">
-          <span
+          <div
             v-for="(student, idx) in selectedStudentsList"
             :key="student._id"
             class="student-roster-chip"
           >
             <span class="student-roster-index tabular-nums">{{ idx + 1 }}.</span>
-            <span>{{ student.name }}</span>
+            <span class="student-roster-name">{{ student.name }}</span>
             <button
               type="button"
               class="student-roster-remove"
@@ -1380,9 +1380,9 @@ function handleDelete(scope: 'single' | 'future' = 'single') {
               v-tooltip.top="'Remover aluno da aula'"
               @click="removeStudent(student._id)"
             >
-              <i class="pi pi-times" style="font-size: 0.68rem" />
+              <i class="pi pi-times" style="font-size: 0.72rem" />
             </button>
-          </span>
+          </div>
         </div>
       </div>
 

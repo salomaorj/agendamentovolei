@@ -178,41 +178,22 @@ onMounted(() => {
             :class="{ 'is-cancelled-card': item.status === 'cancelled' }"
           >
             <div class="team-card-header">
-              <div style="display: flex; align-items: center; gap: 0.65rem">
+              <div class="class-card-identity">
                 <span
                   class="court-badge-num"
                   :class="`court-${item.court?.number ?? 1}`"
+                  style="flex-shrink: 0"
                 >
                   Q{{ item.court?.number }}
                 </span>
-                <div>
-                  <div
-                    style="
-                      display: flex;
-                      align-items: center;
-                      gap: 0.45rem;
-                      flex-wrap: wrap;
-                    "
-                  >
-                    <h3 style="font-size: 1rem; font-weight: 800">
-                      {{ item.court?.name }} ·
-                      <span class="tabular-nums">
-                        {{ item.startTime }} – {{ item.endTime }}
-                      </span>
-                    </h3>
-                    <span
-                      class="level-pill"
-                      :style="getClassTypeStyle(item.classType || 'Aula')"
-                    >
-                      {{ item.classType || 'Aula' }}
+                <div style="min-width: 0">
+                  <h3 class="class-card-title-row">
+                    <span>{{ item.court?.name }}</span>
+                    <span style="color: var(--ink-400)">·</span>
+                    <span class="time-range-nowrap">
+                      {{ item.startTime }} – {{ item.endTime }}
                     </span>
-                    <span
-                      class="level-pill"
-                      :style="getClassLevelStyle(item.classLevel || 'Iniciante')"
-                    >
-                      {{ item.classLevel || 'Iniciante' }}
-                    </span>
-                  </div>
+                  </h3>
                   <div style="font-size: 0.78rem; color: var(--ink-500)">
                     {{ formatDateLongPtBR(item.date) }}
                   </div>
@@ -222,7 +203,23 @@ onMounted(() => {
               <Tag
                 :value="getStatusMeta(item.status).label"
                 :severity="getStatusMeta(item.status).severity"
+                style="flex-shrink: 0"
               />
+            </div>
+
+            <div class="class-card-pills">
+              <span
+                class="level-pill"
+                :style="getClassTypeStyle(item.classType || 'Aula')"
+              >
+                {{ item.classType || 'Aula' }}
+              </span>
+              <span
+                class="level-pill"
+                :style="getClassLevelStyle(item.classLevel || 'Iniciante')"
+              >
+                {{ item.classLevel || 'Iniciante' }}
+              </span>
             </div>
 
             <div
@@ -303,41 +300,22 @@ onMounted(() => {
             style="border-color: #f5c68a; background: #fffdf9"
           >
             <div class="team-card-header">
-              <div style="display: flex; align-items: center; gap: 0.65rem">
+              <div class="class-card-identity">
                 <span
                   class="court-badge-num"
                   :class="`court-${item.court?.number ?? 1}`"
+                  style="flex-shrink: 0"
                 >
                   Q{{ item.court?.number }}
                 </span>
-                <div>
-                  <div
-                    style="
-                      display: flex;
-                      align-items: center;
-                      gap: 0.45rem;
-                      flex-wrap: wrap;
-                    "
-                  >
-                    <h3 style="font-size: 1rem; font-weight: 800">
-                      {{ item.court?.name }} ·
-                      <span class="tabular-nums">
-                        {{ item.startTime }} – {{ item.endTime }}
-                      </span>
-                    </h3>
-                    <span
-                      class="level-pill"
-                      :style="getClassTypeStyle(item.classType || 'Aula')"
-                    >
-                      {{ item.classType || 'Aula' }}
+                <div style="min-width: 0">
+                  <h3 class="class-card-title-row">
+                    <span>{{ item.court?.name }}</span>
+                    <span style="color: var(--ink-400)">·</span>
+                    <span class="time-range-nowrap">
+                      {{ item.startTime }} – {{ item.endTime }}
                     </span>
-                    <span
-                      class="level-pill"
-                      :style="getClassLevelStyle(item.classLevel || 'Iniciante')"
-                    >
-                      {{ item.classLevel || 'Iniciante' }}
-                    </span>
-                  </div>
+                  </h3>
                   <div style="font-size: 0.78rem; color: var(--ink-500)">
                     {{ formatDateLongPtBR(item.date) }}
                   </div>
@@ -347,8 +325,24 @@ onMounted(() => {
               <span
                 v-if="getMyWaitlistEntry(item)"
                 class="waitlist-count-pill tabular-nums"
+                style="flex-shrink: 0"
               >
                 {{ getMyWaitlistEntry(item)?.position }}º na fila
+              </span>
+            </div>
+
+            <div class="class-card-pills">
+              <span
+                class="level-pill"
+                :style="getClassTypeStyle(item.classType || 'Aula')"
+              >
+                {{ item.classType || 'Aula' }}
+              </span>
+              <span
+                class="level-pill"
+                :style="getClassLevelStyle(item.classLevel || 'Iniciante')"
+              >
+                {{ item.classLevel || 'Iniciante' }}
               </span>
             </div>
 

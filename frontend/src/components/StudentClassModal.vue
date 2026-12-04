@@ -242,45 +242,41 @@ async function handleLeaveWaitlist() {
     @update:visible="emit('update:visible', $event)"
   >
     <template #header>
-      <div
-        v-if="localBooking"
-        style="display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap"
-      >
-        <span
-          class="court-badge-num"
-          :class="`court-${localBooking.court?.number ?? 1}`"
-          style="width: 28px; height: 28px; font-size: 0.8rem"
-        >
-          Q{{ localBooking.court?.number }}
-        </span>
-        <span
-          style="
-            font-family: var(--font-display);
-            font-weight: 800;
-            font-size: 1.1rem;
-          "
-        >
-          {{ localBooking.court?.name }} ·
-          <span class="tabular-nums">
-            {{ localBooking.startTime }} – {{ localBooking.endTime }}
+      <div v-if="localBooking" class="class-modal-header">
+        <div class="class-modal-header-main">
+          <span
+            class="court-badge-num"
+            :class="`court-${localBooking.court?.number ?? 1}`"
+            style="width: 28px; height: 28px; font-size: 0.8rem; flex-shrink: 0"
+          >
+            Q{{ localBooking.court?.number }}
           </span>
-        </span>
-        <span
-          class="level-pill"
-          :style="getClassTypeStyle(localBooking.classType || 'Aula')"
-        >
-          {{ localBooking.classType || 'Aula' }}
-        </span>
-        <span
-          class="level-pill"
-          :style="getClassLevelStyle(localBooking.classLevel || 'Iniciante')"
-        >
-          {{ localBooking.classLevel || 'Iniciante' }}
-        </span>
-        <Tag
-          :value="getStatusMeta(localBooking.status).label"
-          :severity="getStatusMeta(localBooking.status).severity"
-        />
+          <span class="class-modal-header-title">
+            <span>{{ localBooking.court?.name }}</span>
+            <span style="color: var(--ink-400)">·</span>
+            <span class="time-range-nowrap">
+              {{ localBooking.startTime }} – {{ localBooking.endTime }}
+            </span>
+          </span>
+        </div>
+        <div class="class-modal-header-pills">
+          <span
+            class="level-pill"
+            :style="getClassTypeStyle(localBooking.classType || 'Aula')"
+          >
+            {{ localBooking.classType || 'Aula' }}
+          </span>
+          <span
+            class="level-pill"
+            :style="getClassLevelStyle(localBooking.classLevel || 'Iniciante')"
+          >
+            {{ localBooking.classLevel || 'Iniciante' }}
+          </span>
+          <Tag
+            :value="getStatusMeta(localBooking.status).label"
+            :severity="getStatusMeta(localBooking.status).severity"
+          />
+        </div>
       </div>
     </template>
 
@@ -441,7 +437,7 @@ async function handleLeaveWaitlist() {
             class="student-roster"
             style="margin-top: 0.75rem"
           >
-            <span
+            <div
               v-for="(student, idx) in localBooking.students"
               :key="student._id"
               class="student-roster-chip"
@@ -450,11 +446,11 @@ async function handleLeaveWaitlist() {
               <span class="student-roster-index tabular-nums">
                 {{ idx + 1 }}.
               </span>
-              <span>
+              <span class="student-roster-name">
                 {{ student.name }}
                 <strong v-if="student._id === studentId">(Você)</strong>
               </span>
-            </span>
+            </div>
           </div>
           <div
             v-else
@@ -483,6 +479,8 @@ async function handleLeaveWaitlist() {
             align-items: center;
             justify-content: space-between;
             margin-bottom: 0.45rem;
+            gap: 0.5rem;
+            flex-wrap: wrap;
           "
         >
           <span style="font-weight: 700; font-size: 0.84rem; color: var(--ink-900)">
@@ -503,7 +501,7 @@ async function handleLeaveWaitlist() {
               class="waitlist-row"
               :class="{ 'is-me': entry.student?._id === studentId }"
             >
-              <div style="display: flex; align-items: center; gap: 0.45rem">
+              <div style="display: flex; align-items: baseline; gap: 0.45rem">
                 <span class="waitlist-pos tabular-nums">{{ idx + 1 }}º</span>
                 <span style="font-weight: 600">
                   {{ entry.student?.name ?? 'Aluno' }}
@@ -540,78 +538,98 @@ async function handleLeaveWaitlist() {
           flex-wrap: wrap;
         "
       >
-        <Button
-          type="button"
-          label="Fechar"
-          severity="secondary"
-          outlined
-          @click="emit('update:visible', false)"
-        />
+        <template
+          v-if="
+            localBooking &&
+            !isCancelled &&
+            !isCompleted &&
+            isAuthenticated &&
+            (isEnrolled || isOnWaitlist)
+          "
+        >
+          <Button
+            v-if="isEnrolled"
+            type="button"
+            label="Cancelar minha vaga"
+            icon="pi pi-times"
+            severity="danger"
+            outlined
+            :loading="submitting"
+            @click="handleCheckOut"
+          />
+          <Button
+            v-else
+            type="button"
+            label="Sair da fila de espera"
+            icon="pi pi-times"
+            severity="warn"
+            outlined
+            :loading="submitting"
+            @click="handleLeaveWaitlist"
+          />
+          <Button
+            type="button"
+            label="Fechar"
+            severity="secondary"
+            outlined
+            @click="emit('update:visible', false)"
+          />
+        </template>
 
-        <div v-if="localBooking && !isCancelled && !isCompleted">
-          <template v-if="!isAuthenticated">
-            <Button
-              type="button"
-              :label="
-                isCheckinLocked
-                  ? `Check-in abre em ${checkinOpensAtLabel}`
-                  : isFull
-                    ? 'Entrar para fila de espera'
-                    : 'Entrar para reservar vaga'
-              "
-              :icon="isCheckinLocked ? 'pi pi-lock' : 'pi pi-sign-in'"
-              :disabled="isCheckinLocked"
-              @click="goToLogin"
-            />
-          </template>
-          <template v-else>
-            <Button
-              v-if="isEnrolled"
-              type="button"
-              label="Cancelar minha vaga"
-              icon="pi pi-times"
-              severity="danger"
-              outlined
-              :loading="submitting"
-              @click="handleCheckOut"
-            />
-            <Button
-              v-else-if="isCheckinLocked"
-              type="button"
-              :label="`Libera em ${checkinOpensAtLabel}`"
-              icon="pi pi-lock"
-              severity="secondary"
-              disabled
-            />
-            <Button
-              v-else-if="isOnWaitlist"
-              type="button"
-              label="Sair da fila de espera"
-              icon="pi pi-times"
-              severity="warn"
-              outlined
-              :loading="submitting"
-              @click="handleLeaveWaitlist"
-            />
-            <Button
-              v-else-if="isFull"
-              type="button"
-              :label="`Entrar na fila de espera (${waitlistCount + 1}º lugar)`"
-              icon="pi pi-clock"
-              severity="warn"
-              :loading="submitting"
-              @click="handleJoinWaitlist"
-            />
-            <Button
-              v-else
-              type="button"
-              label="Reservar minha vaga"
-              icon="pi pi-check-circle"
-              :loading="submitting"
-              @click="handleCheckIn"
-            />
-          </template>
-        </div>
+        <template v-else>
+          <Button
+            type="button"
+            label="Fechar"
+            severity="secondary"
+            outlined
+            @click="emit('update:visible', false)"
+          />
+
+          <div v-if="localBooking && !isCancelled && !isCompleted">
+            <template v-if="!isAuthenticated">
+              <Button
+                type="button"
+                :label="
+                  isCheckinLocked
+                    ? `Check-in abre em ${checkinOpensAtLabel}`
+                    : isFull
+                      ? 'Entrar para fila de espera'
+                      : 'Entrar para reservar vaga'
+                "
+                :icon="isCheckinLocked ? 'pi pi-lock' : 'pi pi-sign-in'"
+                :disabled="isCheckinLocked"
+                @click="goToLogin"
+              />
+            </template>
+            <template v-else>
+              <Button
+                v-if="isCheckinLocked"
+                type="button"
+                :label="`Libera em ${checkinOpensAtLabel}`"
+                icon="pi pi-lock"
+                severity="secondary"
+                disabled
+              />
+              <Button
+                v-else-if="isFull"
+                type="button"
+                :label="`Entrar na fila de espera (${waitlistCount + 1}º lugar)`"
+                icon="pi pi-clock"
+                severity="warn"
+                :loading="submitting"
+                @click="handleJoinWaitlist"
+              />
+              <Button
+                v-else
+                type="button"
+                label="Reservar minha vaga"
+                icon="pi pi-check-circle"
+                :loading="submitting"
+                @click="handleCheckIn"
+              />
+            </template>
+          </div>
+        </template>
       </div>
     </template>
   </Dialog>

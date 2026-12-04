@@ -117,45 +117,41 @@ async function handleAddStudent() {
     @update:visible="emit('update:visible', $event)"
   >
     <template #header>
-      <div
-        v-if="localBooking"
-        style="display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap"
-      >
-        <span
-          class="court-badge-num"
-          :class="`court-${localBooking.court?.number ?? 1}`"
-          style="width: 28px; height: 28px; font-size: 0.8rem"
-        >
-          Q{{ localBooking.court?.number }}
-        </span>
-        <span
-          style="
-            font-family: var(--font-display);
-            font-weight: 800;
-            font-size: 1.1rem;
-          "
-        >
-          {{ localBooking.court?.name }} ·
-          <span class="tabular-nums">
-            {{ localBooking.startTime }} – {{ localBooking.endTime }}
+      <div v-if="localBooking" class="class-modal-header">
+        <div class="class-modal-header-main">
+          <span
+            class="court-badge-num"
+            :class="`court-${localBooking.court?.number ?? 1}`"
+            style="width: 28px; height: 28px; font-size: 0.8rem; flex-shrink: 0"
+          >
+            Q{{ localBooking.court?.number }}
           </span>
-        </span>
-        <span
-          class="level-pill"
-          :style="getClassTypeStyle(localBooking.classType || 'Aula')"
-        >
-          {{ localBooking.classType || 'Aula' }}
-        </span>
-        <span
-          class="level-pill"
-          :style="getClassLevelStyle(localBooking.classLevel || 'Iniciante')"
-        >
-          {{ localBooking.classLevel || 'Iniciante' }}
-        </span>
-        <Tag
-          :value="getStatusMeta(localBooking.status).label"
-          :severity="getStatusMeta(localBooking.status).severity"
-        />
+          <span class="class-modal-header-title">
+            <span>{{ localBooking.court?.name }}</span>
+            <span style="color: var(--ink-400)">·</span>
+            <span class="time-range-nowrap">
+              {{ localBooking.startTime }} – {{ localBooking.endTime }}
+            </span>
+          </span>
+        </div>
+        <div class="class-modal-header-pills">
+          <span
+            class="level-pill"
+            :style="getClassTypeStyle(localBooking.classType || 'Aula')"
+          >
+            {{ localBooking.classType || 'Aula' }}
+          </span>
+          <span
+            class="level-pill"
+            :style="getClassLevelStyle(localBooking.classLevel || 'Iniciante')"
+          >
+            {{ localBooking.classLevel || 'Iniciante' }}
+          </span>
+          <Tag
+            :value="getStatusMeta(localBooking.status).label"
+            :severity="getStatusMeta(localBooking.status).severity"
+          />
+        </div>
       </div>
     </template>
 
@@ -228,6 +224,7 @@ async function handleAddStudent() {
             gap: 0.5rem;
             align-items: center;
             margin-bottom: 0.65rem;
+            flex-wrap: wrap;
           "
         >
           <Select
@@ -241,7 +238,7 @@ async function handleAddStudent() {
             :loading="loadingStudents"
             emptyMessage="Todos os alunos ativos já estão nesta aula."
             emptyFilterMessage="Nenhum aluno encontrado."
-            fluid
+            style="flex: 1; min-width: 180px"
           >
             <template #option="{ option }">
               <div style="display: flex; align-items: center; justify-content: space-between; width: 100%; gap: 0.5rem">
@@ -265,14 +262,14 @@ async function handleAddStudent() {
         </div>
 
         <div v-if="enrolledList.length > 0" class="student-roster">
-          <span
+          <div
             v-for="(student, idx) in enrolledList"
             :key="student._id"
             class="student-roster-chip"
           >
             <span class="student-roster-index tabular-nums">{{ idx + 1 }}.</span>
-            <span>{{ student.name }}</span>
-          </span>
+            <span class="student-roster-name">{{ student.name }}</span>
+          </div>
         </div>
         <div v-else style="font-size: 0.8rem; color: var(--ink-500)">
           Nenhum aluno inscrito nesta aula.

@@ -428,7 +428,7 @@ onMounted(async () => {
               "
             >
               <span
-                class="tabular-nums"
+                class="time-range-nowrap"
                 style="font-size: 0.8rem; color: var(--ink-500)"
               >
                 {{ data.startTime }} – {{ data.endTime }}
@@ -506,17 +506,22 @@ onMounted(async () => {
                 </span>
               </div>
 
-              <div v-if="data.students?.length > 0" class="team-players-list">
+              <div
+                v-if="data.students?.length > 0"
+                class="class-students-list"
+              >
                 <button
-                  v-for="student in data.students"
+                  v-for="(student, idx) in data.students"
                   :key="student._id"
                   type="button"
-                  class="player-chip"
-                  style="cursor: pointer"
+                  class="class-student-row is-clickable"
                   v-tooltip.top="'Clique para filtrar aulas deste aluno'"
                   @click="filterByStudentName(student.name)"
                 >
-                  {{ student.name }}
+                  <span class="student-roster-index tabular-nums">
+                    {{ Number(idx) + 1 }}.
+                  </span>
+                  <span class="student-roster-name">{{ student.name }}</span>
                 </button>
               </div>
               <span v-else style="font-size: 0.78rem; color: var(--ink-400)">

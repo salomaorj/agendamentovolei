@@ -112,7 +112,7 @@ function handleDownload() {
           {{ weekdayCapitalized }}, {{ formatDateShortPtBR(state.input.date) }}
         </span>
         <span style="color: var(--ink-400)">·</span>
-        <span class="tabular-nums" style="font-weight: 600">
+        <span class="time-range-nowrap" style="font-weight: 600">
           {{ state.input.startTime }} – {{ state.input.endTime }}
         </span>
         <span

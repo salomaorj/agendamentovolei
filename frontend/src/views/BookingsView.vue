@@ -419,7 +419,7 @@ onMounted(async () => {
               "
             >
               <span
-                class="tabular-nums"
+                class="time-range-nowrap"
                 style="font-size: 0.8rem; color: var(--ink-500)"
               >
                 {{ data.startTime }} – {{ data.endTime }} ({{
@@ -487,21 +487,20 @@ onMounted(async () => {
                   {{ data.withdrawalHistory.length === 1 ? 'saída' : 'saídas' }}
                 </span>
               </div>
-              <div v-if="data.students?.length > 0" class="team-players-list">
-                <span
-                  v-for="student in data.students.slice(0, 4)"
+              <div
+                v-if="data.students?.length > 0"
+                class="class-students-list"
+              >
+                <div
+                  v-for="(student, idx) in data.students"
                   :key="student._id"
-                  class="player-chip"
+                  class="class-student-row"
                 >
-                  {{ student.name }}
-                </span>
-                <span
-                  v-if="data.students.length > 4"
-                  class="player-chip"
-                  style="font-weight: 600"
-                >
-                  +{{ data.students.length - 4 }}
-                </span>
+                  <span class="student-roster-index tabular-nums">
+                    {{ Number(idx) + 1 }}.
+                  </span>
+                  <span class="student-roster-name">{{ student.name }}</span>
+                </div>
               </div>
               <span v-else style="font-size: 0.78rem; color: var(--ink-400)">
                 Sem alunos inscritos

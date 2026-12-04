@@ -531,7 +531,7 @@ h4 {
 }
 
 .time-axis-cell {
-  height: 68px;
+  height: 84px;
   padding: 0.45rem 0.65rem 0;
   font-size: 0.78rem;
   font-weight: 600;
@@ -566,7 +566,7 @@ h4 {
 }
 
 .slot-cell {
-  height: 68px;
+  height: 84px;
   border-bottom: 1px dashed var(--border);
   padding: 0.4rem 0.75rem;
   display: flex;
@@ -614,12 +614,17 @@ h4 {
   box-shadow: var(--shadow-md);
 }
 
+.time-range-nowrap {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
 .booking-block {
   position: absolute;
   left: 8px;
   right: 8px;
   border-radius: 10px;
-  padding: 0.5rem 0.75rem;
+  padding: 0.45rem 0.75rem;
   border-left-width: 4px;
   border-left-style: solid;
   border-top: 1px solid rgba(20, 45, 76, 0.08);
@@ -629,8 +634,8 @@ h4 {
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
-  gap: 0.2rem;
+  justify-content: center;
+  gap: 0.24rem;
   box-shadow: 0 2px 6px rgba(20, 45, 76, 0.06);
   transition: transform 0.14s ease, box-shadow 0.14s ease;
   z-index: 5;
@@ -647,16 +652,34 @@ h4 {
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
+  min-width: 0;
+}
+
+.booking-block-primary {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .booking-team-name {
   font-family: var(--font-display);
   font-weight: 700;
-  font-size: 0.88rem;
+  font-size: 0.86rem;
   color: var(--ink-900);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.booking-badges-row {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: nowrap;
+  overflow: hidden;
+  min-width: 0;
 }
 
 .booking-time-group {
@@ -676,26 +699,29 @@ h4 {
   border: 1px solid transparent;
   white-space: nowrap;
   line-height: 1.3;
+  flex-shrink: 0;
 }
 
 .booking-time-pill {
   font-size: 0.73rem;
   font-weight: 700;
   color: var(--ink-700);
-  background: rgba(255, 255, 255, 0.84);
-  padding: 0.1rem 0.45rem;
+  background: rgba(255, 255, 255, 0.86);
+  padding: 0.1rem 0.48rem;
   border-radius: 999px;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
 }
 
 .booking-block-meta {
   display: flex;
   align-items: center;
   gap: 0.4rem;
-  font-size: 0.76rem;
+  font-size: 0.75rem;
   color: var(--ink-700);
   min-width: 0;
+  overflow: hidden;
 }
 
 .booking-students-preview {
@@ -703,6 +729,12 @@ h4 {
   overflow: hidden;
   text-overflow: ellipsis;
   min-width: 0;
+  flex: 1 1 auto;
+}
+
+.booking-meta-extra {
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .class-full-pill {
@@ -715,6 +747,7 @@ h4 {
   padding: 0.08rem 0.42rem;
   border-radius: 999px;
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .capacity-badge {
@@ -749,31 +782,42 @@ h4 {
 
 .student-roster {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
-  margin-top: 0.35rem;
-  max-height: 150px;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin-top: 0.45rem;
+  max-height: 240px;
   overflow-y: auto;
   padding: 0.15rem 0;
 }
 
 .student-roster-chip {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 0.35rem;
-  padding: 0.22rem 0.55rem;
-  border-radius: 999px;
-  background: var(--sand-100);
+  gap: 0.5rem;
+  width: 100%;
+  padding: 0.42rem 0.65rem;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
   border: 1px solid var(--border);
-  font-size: 0.78rem;
+  font-size: 0.82rem;
   font-weight: 500;
   color: var(--ink-900);
+  min-width: 0;
 }
 
 .student-roster-index {
-  font-size: 0.72rem;
+  font-size: 0.76rem;
   font-weight: 700;
   color: var(--ink-500);
+  min-width: 1.5rem;
+  flex-shrink: 0;
+}
+
+.student-roster-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  word-break: break-word;
+  line-height: 1.35;
 }
 
 .student-roster-remove {
@@ -781,7 +825,9 @@ h4 {
   background: none;
   color: var(--ink-500);
   cursor: pointer;
-  padding: 0;
+  padding: 0.2rem;
+  margin-left: auto;
+  flex-shrink: 0;
   line-height: 1;
   display: inline-flex;
   align-items: center;
@@ -791,12 +837,85 @@ h4 {
   color: #c23b3b;
 }
 
+/* Numbered vertical list of students inside class tables */
+.class-students-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.28rem;
+  max-height: 180px;
+  overflow-y: auto;
+  min-width: 210px;
+}
+
+.class-student-row {
+  display: flex;
+  align-items: baseline;
+  gap: 0.4rem;
+  width: 100%;
+  padding: 0.28rem 0.55rem;
+  border-radius: var(--radius-sm);
+  background: var(--sand-100);
+  border: 1px solid var(--border);
+  color: var(--ink-900);
+  font-family: var(--font-sans);
+  font-size: 0.78rem;
+  font-weight: 500;
+  text-align: left;
+  line-height: 1.35;
+  word-break: break-word;
+}
+
+.class-student-row.is-clickable {
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.class-student-row.is-clickable:hover {
+  background: var(--sand-200);
+  border-color: var(--border-strong);
+}
+
 .booking-status-dot {
   width: 7px;
   height: 7px;
   border-radius: 999px;
   display: inline-block;
   flex-shrink: 0;
+}
+
+/* Modal Class Header (clean 2-row layout) */
+.class-modal-header {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  min-width: 0;
+  padding-right: 0.5rem;
+}
+
+.class-modal-header-main {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  min-width: 0;
+}
+
+.class-modal-header-title {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 1.06rem;
+  color: var(--ink-900);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+  line-height: 1.25;
+}
+
+.class-modal-header-pills {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
 }
 
 /* Filter Toolbar */
@@ -812,7 +931,7 @@ h4 {
 /* Teams Grid */
 .teams-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
   gap: 1.15rem;
 }
 
@@ -823,9 +942,10 @@ h4 {
   padding: 1.2rem;
   display: flex;
   flex-direction: column;
-  gap: 0.9rem;
+  gap: 0.85rem;
   box-shadow: var(--shadow-sm);
   transition: transform 0.16s ease, box-shadow 0.16s ease;
+  min-width: 0;
 }
 
 .team-card:hover {
@@ -841,7 +961,36 @@ h4 {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 0.75rem;
+  gap: 0.65rem;
+  min-width: 0;
+}
+
+.class-card-identity {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.class-card-title-row {
+  display: flex;
+  align-items: baseline;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+  font-size: 0.98rem;
+  font-weight: 800;
+  font-family: var(--font-display);
+  color: var(--ink-900);
+  line-height: 1.3;
+  margin: 0;
+}
+
+.class-card-pills {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
 }
 
 .team-identity {
@@ -887,6 +1036,7 @@ h4 {
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
+  flex-wrap: wrap;
 }
 
 /* Courts Grid (2 Courts Showcase) */
@@ -970,6 +1120,12 @@ h4 {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.85rem;
+}
+
+.form-row-inline {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
 }
 
 .form-field {
@@ -1253,14 +1409,26 @@ h4 {
 
 .waitlist-row {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 0.5rem;
-  padding: 0.4rem 0.6rem;
+  padding: 0.45rem 0.65rem;
   border-radius: var(--radius-sm);
   background: #ffffff;
   border: 1px solid #f0e1cc;
   font-size: 0.82rem;
+  min-width: 0;
+}
+
+.waitlist-row > div {
+  min-width: 0;
+  flex: 1 1 auto;
+  word-break: break-word;
+}
+
+.waitlist-row > span {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .waitlist-row.is-me {
@@ -1280,6 +1448,7 @@ h4 {
   color: #9a4700;
   font-size: 0.72rem;
   font-weight: 800;
+  flex-shrink: 0;
 }
 
 .history-box {
@@ -1310,6 +1479,7 @@ h4 {
   border-radius: var(--radius-sm);
   background: #ffffff;
   border: 1px solid #f4d5d5;
+  flex-wrap: wrap;
 }
 
 /* Page Tabs (e.g. Alunos / Professores) */
@@ -1423,6 +1593,7 @@ h4 {
   padding: 0.08rem 0.45rem;
   border-radius: 999px;
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .checkin-locked-pill {
@@ -1437,6 +1608,7 @@ h4 {
   padding: 0.08rem 0.45rem;
   border-radius: 999px;
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
 /* Responsive */
@@ -1468,8 +1640,16 @@ h4 {
 }
 
 @media (max-width: 640px) {
+  .app-header-inner {
+    gap: 0.65rem;
+  }
+
   .brand-name {
     font-size: 0.88rem;
+  }
+
+  .brand-sub {
+    font-size: 0.72rem;
   }
 
   .user-chip-name {
@@ -1492,6 +1672,24 @@ h4 {
     grid-template-columns: 1fr;
   }
 
+  .schedule-toolbar {
+    padding: 0.75rem 0.9rem;
+    gap: 0.65rem;
+  }
+
+  .date-heading {
+    width: 100%;
+    margin-left: 0;
+    font-size: 0.94rem;
+  }
+
+  .schedule-toolbar-end {
+    width: 100%;
+    justify-content: space-between;
+    margin-left: 0;
+    gap: 0.5rem;
+  }
+
   .schedule-controls-bar {
     padding: 0.75rem 0.9rem;
   }
@@ -1503,6 +1701,8 @@ h4 {
   .court-tab {
     flex: 1 1 auto;
     justify-content: center;
+    padding: 0.42rem 0.65rem;
+    font-size: 0.82rem;
   }
 
   .level-filter-group {
@@ -1515,6 +1715,63 @@ h4 {
 
   .schedule-grid-header,
   .schedule-body {
-    grid-template-columns: 60px minmax(0, 1fr);
+    grid-template-columns: 56px minmax(0, 1fr);
+  }
+
+  .schedule-corner {
+    padding: 0.65rem 0.35rem;
+    font-size: 0.68rem;
+  }
+
+  .time-axis-cell {
+    padding: 0.4rem 0.4rem 0;
+    font-size: 0.72rem;
+  }
+
+  .court-col-header {
+    padding: 0.7rem 0.75rem;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+  }
+
+  .booking-block {
+    left: 5px;
+    right: 5px;
+    padding: 0.38rem 0.55rem;
+    gap: 0.2rem;
+  }
+
+  .booking-team-name {
+    font-size: 0.8rem;
+  }
+
+  .booking-time-pill {
+    font-size: 0.68rem;
+    padding: 0.08rem 0.38rem;
+  }
+
+  .level-pill {
+    font-size: 0.65rem;
+    padding: 0.07rem 0.38rem;
+  }
+
+  .class-enrolled-pill,
+  .class-waitlist-pill,
+  .class-full-pill,
+  .checkin-locked-pill {
+    font-size: 0.64rem;
+    padding: 0.06rem 0.36rem;
+  }
+
+  .booking-block-meta {
+    font-size: 0.71rem;
+  }
+
+  .team-card {
+    padding: 1rem;
+  }
+
+  .class-modal-header-title {
+    font-size: 0.96rem;
   }
 }

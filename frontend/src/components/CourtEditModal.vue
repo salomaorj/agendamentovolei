@@ -131,7 +131,7 @@ async function handleSubmit() {
         <InputText id="court-surface" v-model="form.surface" fluid />
       </div>
 
-      <div class="form-row">
+      <div class="form-row-inline">
         <div class="form-field">
           <label for="court-open">Abertura</label>
           <Select
