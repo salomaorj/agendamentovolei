@@ -143,7 +143,7 @@ async function handleLogout() {
             :to="item.to"
             class="nav-item"
           >
-            <i :class="item.icon" style="font-size: 0.88rem" />
+            <i :class="item.icon" class="nav-item-icon" />
             <span>{{ item.label }}</span>
           </RouterLink>
         </nav>
