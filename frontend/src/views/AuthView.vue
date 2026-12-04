@@ -498,7 +498,7 @@ onMounted(() => {
             @click="switchTab('register')"
           >
             <i class="pi pi-user-plus" />
-            Sou Aluno (Criar Conta)
+            Criar Conta
           </button>
         </div>
 
@@ -661,7 +661,7 @@ onMounted(() => {
 
           <Button
             type="submit"
-            label="Criar Conta de Aluno"
+            label="Criar Conta"
             icon="pi pi-check"
             :loading="loading"
             fluid
