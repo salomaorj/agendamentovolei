@@ -150,6 +150,9 @@ export class Booking {
 
   @Prop({ type: Date, default: null, index: true })
   checkinOpensAt: Date | null;
+
+  @Prop({ type: Date, default: null })
+  checkinNotificationSentAt: Date | null;
 }
 
 export const BookingSchema = SchemaFactory.createForClass(Booking);
@@ -157,3 +160,4 @@ BookingSchema.index({ court: 1, date: 1, status: 1 });
 BookingSchema.index({ students: 1, date: 1, status: 1 });
 BookingSchema.index({ 'waitlist.student': 1, date: 1, status: 1 });
 BookingSchema.index({ recurrenceGroupId: 1, date: 1 });
+BookingSchema.index({ status: 1, checkinOpensAt: 1, checkinNotificationSentAt: 1 });

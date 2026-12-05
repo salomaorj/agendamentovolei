@@ -22,18 +22,33 @@ import {
   CourtStatus,
 } from '../courts/schemas/court.schema.js';
 import {
+  resolveWhatsAppNotifications,
   Student,
   StudentDocument,
+  StudentLevel,
+  type StudentWhatsAppNotificationPreferences,
 } from '../students/schemas/student.schema.js';
 import { CreateBookingDto } from './dto/create-booking.dto.js';
 import { UpdateBookingDto } from './dto/update-booking.dto.js';
 import { QueryBookingDto } from './dto/query-booking.dto.js';
 import { MailService } from '../mail/mail.service.js';
-import { WhatsAppService } from '../whatsapp/whatsapp.service.js';
+import {
+  type CheckinOpenedClassSummary,
+  WhatsAppService,
+} from '../whatsapp/whatsapp.service.js';
 
 export type BookingVisibility = 'public' | 'student' | 'coach' | 'admin';
 
+type NotifiableStudent = Pick<Student, 'name' | 'email' | 'phone'> & {
+  whatsappNotifications?: Partial<StudentWhatsAppNotificationPreferences> | null;
+};
+
+type CheckinOpenedCandidate = CheckinOpenedClassSummary & {
+  enrolledStudentIds: Set<string>;
+};
+
 const STUDENT_PUBLIC_FIELDS = '_id name level active';
+const CHECKIN_OPENED_LOOKBACK_MS = 30 * 60 * 1000;
 
 @Injectable()
 export class BookingsService {
@@ -100,6 +115,13 @@ export class BookingsService {
         });
       }
 
+      const now = new Date();
+      const isImmediateUpcomingCheckin =
+        status !== BookingStatus.CANCELLED &&
+        status !== BookingStatus.COMPLETED &&
+        (!checkinOpensAt || checkinOpensAt.getTime() <= now.getTime()) &&
+        this.isClassNotStartedYet(dto.date, dto.startTime, now);
+
       const created = new this.bookingModel({
         court: court._id,
         students: studentObjectIds,
@@ -122,9 +144,48 @@ export class BookingsService {
         checkinOpenDaysBefore,
         checkinOpenTime,
         checkinOpensAt,
+        checkinNotificationSentAt: isImmediateUpcomingCheckin ? now : null,
       });
 
       const saved = await created.save();
+
+      if (
+        studentObjectIds.length > 0 &&
+        status !== BookingStatus.CANCELLED &&
+        status !== BookingStatus.COMPLETED
+      ) {
+        const addedStudents = await this.studentModel
+          .find({ _id: { $in: studentObjectIds } })
+          .exec();
+        await this.notifyEnrollmentChanged(addedStudents ?? [], 'added', {
+          courtName: court.name,
+          date: saved.date,
+          startTime: saved.startTime,
+          endTime: saved.endTime,
+          classLevel: saved.classLevel,
+          coachName: saved.coachName,
+        });
+      }
+
+      if (
+        isImmediateUpcomingCheckin &&
+        studentObjectIds.length < MAX_STUDENTS_PER_CLASS
+      ) {
+        await this.notifyCheckinOpenedForBookings([
+          {
+            courtName: court.name,
+            date: saved.date,
+            startTime: saved.startTime,
+            endTime: saved.endTime,
+            classLevel: saved.classLevel,
+            coachName: saved.coachName,
+            enrolledStudentIds: new Set(
+              studentObjectIds.map((studentObjId) => studentObjId.toString()),
+            ),
+          },
+        ]);
+      }
+
       return this.findOne(saved._id.toString(), 'admin');
     }
 
@@ -225,37 +286,64 @@ export class BookingsService {
     const classType = dto.classType ?? ClassType.AULA;
     const coachName = dto.coachName?.trim() ?? '';
     const notes = dto.notes?.trim() ?? '';
+    const now = new Date();
 
-    const docsToInsert = datesToCreate.map((date) => ({
-      court: court._id,
-      students: studentObjectIds,
-      preEnrolledStudents: studentObjectIds,
-      waitlist: [],
-      withdrawalHistory: [],
-      maxStudents: MAX_STUDENTS_PER_CLASS,
-      classLevel,
-      classType,
-      date,
-      startTime: dto.startTime,
-      endTime,
-      coachName,
-      status,
-      cancellationReason,
-      notes,
-      recurrenceGroupId,
-      recurrenceDaysOfWeek: repeatDays,
-      recurrenceEndDate,
-      checkinOpenDaysBefore,
-      checkinOpenTime,
-      checkinOpensAt: this.computeCheckinOpensAt(
+    const docsToInsert = datesToCreate.map((date) => {
+      const occurrenceOpensAt = this.computeCheckinOpensAt(
         date,
         dto.startTime,
         checkinOpenDaysBefore,
         checkinOpenTime,
-      ),
-    }));
+      );
+      const isFutureScheduledRelease = Boolean(
+        occurrenceOpensAt && occurrenceOpensAt.getTime() > now.getTime(),
+      );
+      return {
+        court: court._id,
+        students: studentObjectIds,
+        preEnrolledStudents: studentObjectIds,
+        waitlist: [],
+        withdrawalHistory: [],
+        maxStudents: MAX_STUDENTS_PER_CLASS,
+        classLevel,
+        classType,
+        date,
+        startTime: dto.startTime,
+        endTime,
+        coachName,
+        status,
+        cancellationReason,
+        notes,
+        recurrenceGroupId,
+        recurrenceDaysOfWeek: repeatDays,
+        recurrenceEndDate,
+        checkinOpenDaysBefore,
+        checkinOpenTime,
+        checkinOpensAt: occurrenceOpensAt,
+        checkinNotificationSentAt: isFutureScheduledRelease ? null : now,
+      };
+    });
 
     const inserted = await this.bookingModel.insertMany(docsToInsert);
+
+    if (
+      studentObjectIds.length > 0 &&
+      status !== BookingStatus.CANCELLED &&
+      status !== BookingStatus.COMPLETED
+    ) {
+      const addedStudents = await this.studentModel
+        .find({ _id: { $in: studentObjectIds } })
+        .exec();
+      await this.notifyEnrollmentChanged(addedStudents ?? [], 'added', {
+        courtName: court.name,
+        date: datesToCreate[0],
+        startTime: dto.startTime,
+        endTime,
+        classLevel,
+        coachName,
+      });
+    }
+
     const firstSerialized = await this.findOne(
       inserted[0]._id.toString(),
       'admin',
@@ -361,6 +449,17 @@ export class BookingsService {
     const previousCourtId = existing.court.toString();
     const previousStartTime = existing.startTime;
     const previousEndTime = existing.endTime;
+    const previousCoachName = (existing.coachName ?? '').trim();
+    const previousCheckinOpensAt = existing.checkinOpensAt
+      ? new Date(existing.checkinOpensAt)
+      : null;
+    const wasCheckinLocked = Boolean(
+      previousCheckinOpensAt &&
+        !Number.isNaN(previousCheckinOpensAt.getTime()) &&
+        previousCheckinOpensAt.getTime() > Date.now(),
+    );
+    const previousCheckinNotificationSentAt =
+      existing.checkinNotificationSentAt ?? null;
     const previousStudentIds = (existing.students ?? []).map((s) =>
       s.toString(),
     );
@@ -492,6 +591,18 @@ export class BookingsService {
           : (existing.cancellationReason ?? '')
         : '';
 
+    const updateNow = new Date();
+    const isNextCheckinInFuture = Boolean(
+      nextCheckinOpensAt && nextCheckinOpensAt.getTime() > updateNow.getTime(),
+    );
+    const becameCheckinUnlocked =
+      wasCheckinLocked &&
+      !previousCheckinNotificationSentAt &&
+      status !== BookingStatus.CANCELLED &&
+      status !== BookingStatus.COMPLETED &&
+      !isNextCheckinInFuture &&
+      this.isClassNotStartedYet(date, startTime, updateNow);
+
     if (!willRemoveExistingForWeekdayChange) {
       existing.court = court._id;
       existing.students = studentObjectIds;
@@ -512,6 +623,11 @@ export class BookingsService {
       existing.checkinOpenDaysBefore = nextCheckinDaysBefore;
       existing.checkinOpenTime = nextCheckinOpenTime;
       existing.checkinOpensAt = nextCheckinOpensAt;
+      if (isNextCheckinInFuture) {
+        existing.checkinNotificationSentAt = null;
+      } else if (becameCheckinUnlocked) {
+        existing.checkinNotificationSentAt = updateNow;
+      }
       if (weekdaysChanged) {
         existing.recurrenceDaysOfWeek = nextRepeatDays;
       }
@@ -651,6 +767,12 @@ export class BookingsService {
           nextCheckinDaysBefore,
           nextCheckinOpenTime,
         );
+        if (
+          future.checkinOpensAt &&
+          future.checkinOpensAt.getTime() > updateNow.getTime()
+        ) {
+          future.checkinNotificationSentAt = null;
+        }
 
         if (weekdaysChanged) {
           future.recurrenceDaysOfWeek = nextRepeatDays;
@@ -816,21 +938,19 @@ export class BookingsService {
       }
     }
 
-    // Send email notifications, record withdrawals, and auto-promote from waitlist for the edited booking
+    // Send email + WhatsApp notifications, record withdrawals, and auto-promote from waitlist for the edited booking
     if (!willRemoveExistingForWeekdayChange) {
       const becameCancelled =
         previousStatus !== BookingStatus.CANCELLED &&
         status === BookingStatus.CANCELLED;
+      const manuallyPromotedIdSet = new Set(manuallyPromotedWaitlistIds);
+      let addedIdSet = new Set<string>();
 
       if (becameCancelled && previousStudentIds.length > 0) {
         const affectedStudents = await this.studentModel
           .find({ _id: { $in: previousStudentIds } })
           .exec();
-        await this.mailService.notifyClassCancelled({
-          students: affectedStudents.map((s) => ({
-            name: s.name,
-            email: s.email,
-          })),
+        await this.notifyClassCancelled(affectedStudents ?? [], {
           courtName: court.name,
           date: existing.date,
           startTime: existing.startTime,
@@ -841,11 +961,17 @@ export class BookingsService {
       } else if (
         dto.studentIds !== undefined &&
         status !== BookingStatus.CANCELLED &&
-        previousStudentIds.length > 0
+        status !== BookingStatus.COMPLETED
       ) {
         const removedIds = previousStudentIds.filter(
           (prevId) => !enrolledIdSet.has(prevId),
         );
+        const addedIds = Array.from(enrolledIdSet).filter(
+          (idStr) =>
+            !previousStudentIdSet.has(idStr) &&
+            !manuallyPromotedIdSet.has(idStr),
+        );
+        addedIdSet = new Set(addedIds);
 
         if (removedIds.length > 0) {
           const removedStudents = await this.studentModel
@@ -856,15 +982,15 @@ export class BookingsService {
             existing._id.toString(),
           );
 
-          const withdrawalEntries: WithdrawalRecord[] = removedStudents.map(
-            (student, index) => ({
-              student: student._id,
-              studentName: student.name,
-              removedAt: new Date(),
-              removedBy: 'admin',
-              promotedStudentName: promotedStudents[index]?.name ?? '',
-            }),
-          );
+          const withdrawalEntries: WithdrawalRecord[] = (
+            removedStudents ?? []
+          ).map((student, index) => ({
+            student: student._id,
+            studentName: student.name,
+            removedAt: new Date(),
+            removedBy: 'admin',
+            promotedStudentName: promotedStudents[index]?.name ?? '',
+          }));
 
           await this.bookingModel
             .updateOne(
@@ -877,16 +1003,26 @@ export class BookingsService {
             )
             .exec();
 
-          await this.mailService.notifyStudentsRemoved({
-            students: removedStudents.map((s) => ({
-              name: s.name,
-              email: s.email,
-            })),
+          await this.notifyStudentsRemovedByStaff(removedStudents ?? [], {
             courtName: court.name,
             date: existing.date,
             startTime: existing.startTime,
             endTime: existing.endTime,
             classLevel: existing.classLevel,
+          });
+        }
+
+        if (addedIds.length > 0) {
+          const addedStudents = await this.studentModel
+            .find({ _id: { $in: addedIds } })
+            .exec();
+          await this.notifyEnrollmentChanged(addedStudents ?? [], 'added', {
+            courtName: court.name,
+            date: existing.date,
+            startTime: existing.startTime,
+            endTime: existing.endTime,
+            classLevel: existing.classLevel,
+            coachName: existing.coachName,
           });
         }
       }
@@ -899,13 +1035,56 @@ export class BookingsService {
         const manuallyPromotedStudents = await this.studentModel
           .find({ _id: { $in: manuallyPromotedWaitlistIds } })
           .exec();
-        await this.notifyPromotedStudents(manuallyPromotedStudents, {
+        await this.notifyPromotedStudents(manuallyPromotedStudents ?? [], {
           courtName: court.name,
           date: existing.date,
           startTime: existing.startTime,
           endTime: existing.endTime,
           classLevel: existing.classLevel,
         });
+      }
+
+      const coachChanged =
+        dto.coachName !== undefined &&
+        nextCoachName !== previousCoachName &&
+        status !== BookingStatus.CANCELLED &&
+        status !== BookingStatus.COMPLETED;
+
+      if (coachChanged) {
+        const coachRecipientIds = Array.from(enrolledIdSet).filter(
+          (idStr) => !addedIdSet.has(idStr) && !manuallyPromotedIdSet.has(idStr),
+        );
+        if (coachRecipientIds.length > 0) {
+          const coachRecipients = await this.studentModel
+            .find({ _id: { $in: coachRecipientIds } })
+            .exec();
+          await this.notifyCoachChanged(coachRecipients ?? [], {
+            courtName: court.name,
+            date: existing.date,
+            startTime: existing.startTime,
+            endTime: existing.endTime,
+            classLevel: existing.classLevel,
+            previousCoachName,
+            newCoachName: nextCoachName,
+          });
+        }
+      }
+
+      if (
+        becameCheckinUnlocked &&
+        studentObjectIds.length < (existing.maxStudents || MAX_STUDENTS_PER_CLASS)
+      ) {
+        await this.notifyCheckinOpenedForBookings([
+          {
+            courtName: court.name,
+            date: existing.date,
+            startTime: existing.startTime,
+            endTime: existing.endTime,
+            classLevel: existing.classLevel,
+            coachName: existing.coachName,
+            enrolledStudentIds: enrolledIdSet,
+          },
+        ]);
       }
     }
 
@@ -1042,14 +1221,21 @@ export class BookingsService {
       );
     }
 
+    const court = await this.courtModel.findById(booking.court).exec();
+    const classInfo = {
+      courtName: court?.name ?? 'Quadra',
+      date: booking.date,
+      startTime: booking.startTime,
+      endTime: booking.endTime,
+      classLevel: booking.classLevel,
+    };
+
     if (wasOnWaitlist) {
-      const court = await this.courtModel.findById(booking.court).exec();
-      await this.notifyPromotedStudents([student], {
-        courtName: court?.name ?? 'Quadra',
-        date: booking.date,
-        startTime: booking.startTime,
-        endTime: booking.endTime,
-        classLevel: booking.classLevel,
+      await this.notifyPromotedStudents([student], classInfo);
+    } else {
+      await this.notifyEnrollmentChanged([student], 'added', {
+        ...classInfo,
+        coachName: booking.coachName,
       });
     }
 
@@ -1104,10 +1290,7 @@ export class BookingsService {
           .exec();
 
         const court = existing.court as unknown as Court;
-        await this.mailService.notifyStudentsRemoved({
-          students: [
-            { name: removedStudent.name, email: removedStudent.email },
-          ],
+        await this.notifyStudentsRemovedByStaff([removedStudent], {
           courtName: court?.name ?? 'Quadra',
           date: existing.date,
           startTime: existing.startTime,
@@ -1642,14 +1825,14 @@ export class BookingsService {
           removed.status !== BookingStatus.COMPLETED &&
           enrolled.length > 0
         ) {
-          await this.mailService.notifyClassCancelled({
-            students: enrolled.map((s) => ({ name: s.name, email: s.email })),
+          await this.notifyClassCancelled(enrolled, {
             courtName: court?.name ?? 'Quadra',
             date: removed.date,
             startTime: removed.startTime,
             endTime: removed.endTime,
             classLevel: removed.classLevel,
-            reason: 'Data de término da turma recorrente antecipada pela administração.',
+            reason:
+              'Data de término da turma recorrente antecipada pela administração.',
           });
         }
       }
@@ -1686,34 +1869,42 @@ export class BookingsService {
           const preEnrolled = existing.preEnrolledStudents ?? [];
           const checkinOpenDaysBefore = existing.checkinOpenDaysBefore ?? null;
           const checkinOpenTime = existing.checkinOpenTime ?? '';
-          const docs = datesToInsert.map((date) => ({
-            court: courtId,
-            students: preEnrolled,
-            preEnrolledStudents: preEnrolled,
-            waitlist: [],
-            withdrawalHistory: [],
-            maxStudents: existing.maxStudents || MAX_STUDENTS_PER_CLASS,
-            classLevel: existing.classLevel,
-            classType: existing.classType ?? ClassType.AULA,
-            date,
-            startTime: existing.startTime,
-            endTime: existing.endTime,
-            coachName: existing.coachName ?? '',
-            status: BookingStatus.CONFIRMED,
-            cancellationReason: '',
-            notes: existing.notes ?? '',
-            recurrenceGroupId: groupId,
-            recurrenceDaysOfWeek: repeatDays,
-            recurrenceEndDate: repeatEndDate,
-            checkinOpenDaysBefore,
-            checkinOpenTime,
-            checkinOpensAt: this.computeCheckinOpensAt(
+          const now = new Date();
+          const docs = datesToInsert.map((date) => {
+            const occurrenceOpensAt = this.computeCheckinOpensAt(
               date,
               existing.startTime,
               checkinOpenDaysBefore,
               checkinOpenTime,
-            ),
-          }));
+            );
+            const isFutureScheduledRelease = Boolean(
+              occurrenceOpensAt && occurrenceOpensAt.getTime() > now.getTime(),
+            );
+            return {
+              court: courtId,
+              students: preEnrolled,
+              preEnrolledStudents: preEnrolled,
+              waitlist: [],
+              withdrawalHistory: [],
+              maxStudents: existing.maxStudents || MAX_STUDENTS_PER_CLASS,
+              classLevel: existing.classLevel,
+              classType: existing.classType ?? ClassType.AULA,
+              date,
+              startTime: existing.startTime,
+              endTime: existing.endTime,
+              coachName: existing.coachName ?? '',
+              status: BookingStatus.CONFIRMED,
+              cancellationReason: '',
+              notes: existing.notes ?? '',
+              recurrenceGroupId: groupId,
+              recurrenceDaysOfWeek: repeatDays,
+              recurrenceEndDate: repeatEndDate,
+              checkinOpenDaysBefore,
+              checkinOpenTime,
+              checkinOpensAt: occurrenceOpensAt,
+              checkinNotificationSentAt: isFutureScheduledRelease ? null : now,
+            };
+          });
           await this.bookingModel.insertMany(docs);
           addedCount = docs.length;
         }
@@ -1795,11 +1986,8 @@ export class BookingsService {
         )
         .exec();
 
-      // Deduplicate affected students across all removed future occurrences to avoid email spam and HTTP timeouts
-      const affectedStudentMap = new Map<
-        string,
-        { name: string; email?: string }
-      >();
+      // Deduplicate affected students across all removed future occurrences to avoid notification spam and HTTP timeouts
+      const affectedStudentMap = new Map<string, NotifiableStudent>();
       let firstAffectedTarget: (typeof targets)[number] | null = null;
 
       for (const target of targets) {
@@ -1816,24 +2004,26 @@ export class BookingsService {
             s.email ||
             s.name;
           if (!affectedStudentMap.has(key)) {
-            affectedStudentMap.set(key, { name: s.name, email: s.email });
+            affectedStudentMap.set(key, {
+              name: s.name,
+              email: s.email,
+              phone: s.phone,
+              whatsappNotifications: s.whatsappNotifications,
+            });
           }
         }
       }
 
       if (firstAffectedTarget && affectedStudentMap.size > 0) {
         const court = firstAffectedTarget.court as unknown as Court;
-        void this.mailService
-          .notifyClassCancelled({
-            students: Array.from(affectedStudentMap.values()),
-            courtName: court?.name ?? 'Quadra',
-            date: firstAffectedTarget.date,
-            startTime: firstAffectedTarget.startTime,
-            endTime: firstAffectedTarget.endTime,
-            classLevel: firstAffectedTarget.classLevel,
-            reason: `Série recorrente encerrada (${targets.length} aula(s) futura(s) removida(s) pela administração).`,
-          })
-          .catch(() => undefined);
+        void this.notifyClassCancelled(Array.from(affectedStudentMap.values()), {
+          courtName: court?.name ?? 'Quadra',
+          date: firstAffectedTarget.date,
+          startTime: firstAffectedTarget.startTime,
+          endTime: firstAffectedTarget.endTime,
+          classLevel: firstAffectedTarget.classLevel,
+          reason: `Série recorrente encerrada (${targets.length} aula(s) futura(s) removida(s) pela administração).`,
+        }).catch(() => undefined);
       }
 
       return { deleted: true, id, deletedCount: targets.length };
@@ -1849,11 +2039,7 @@ export class BookingsService {
       existing.status !== BookingStatus.COMPLETED &&
       enrolledStudents.length > 0
     ) {
-      await this.mailService.notifyClassCancelled({
-        students: enrolledStudents.map((s) => ({
-          name: s.name,
-          email: s.email,
-        })),
+      await this.notifyClassCancelled(enrolledStudents, {
         courtName: court?.name ?? 'Quadra',
         date: existing.date,
         startTime: existing.startTime,
@@ -2126,8 +2312,96 @@ export class BookingsService {
     return promoted;
   }
 
+  async processRecentlyOpenedCheckins(
+    referenceDate: Date = new Date(),
+  ): Promise<number> {
+    const windowStart = new Date(
+      referenceDate.getTime() - CHECKIN_OPENED_LOOKBACK_MS,
+    );
+
+    const candidates = await this.bookingModel
+      .find({
+        status: { $in: [BookingStatus.CONFIRMED, BookingStatus.PENDING] },
+        checkinNotificationSentAt: null,
+        checkinOpensAt: {
+          $ne: null,
+          $lte: referenceDate,
+          $gte: windowStart,
+        },
+      })
+      .populate('court')
+      .sort({ date: 1, startTime: 1 })
+      .exec();
+
+    if (!candidates || candidates.length === 0) {
+      return 0;
+    }
+
+    const claimedCandidates: CheckinOpenedCandidate[] = [];
+
+    for (const booking of candidates) {
+      const maxStudents = booking.maxStudents || MAX_STUDENTS_PER_CLASS;
+      const enrolledIds = (booking.students ?? []).map((id) => id.toString());
+      if (
+        enrolledIds.length >= maxStudents ||
+        !this.isClassNotStartedYet(booking.date, booking.startTime, referenceDate)
+      ) {
+        continue;
+      }
+
+      // Atomically claim the booking so concurrent instances never double-notify
+      const claimed = await this.bookingModel
+        .findOneAndUpdate(
+          {
+            _id: booking._id,
+            checkinNotificationSentAt: null,
+          },
+          { $set: { checkinNotificationSentAt: referenceDate } },
+          { new: true },
+        )
+        .exec();
+
+      if (!claimed) continue;
+
+      const court = booking.court as unknown as Court;
+      claimedCandidates.push({
+        courtName: court?.name ?? 'Quadra',
+        date: booking.date,
+        startTime: booking.startTime,
+        endTime: booking.endTime,
+        classLevel: booking.classLevel,
+        coachName: booking.coachName,
+        enrolledStudentIds: new Set(enrolledIds),
+      });
+    }
+
+    if (claimedCandidates.length === 0) {
+      return 0;
+    }
+
+    await this.notifyCheckinOpenedForBookings(claimedCandidates);
+    return claimedCandidates.length;
+  }
+
+  private canReceiveWhatsApp(
+    student: NotifiableStudent,
+    key: keyof StudentWhatsAppNotificationPreferences,
+  ): boolean {
+    return resolveWhatsAppNotifications(student.whatsappNotifications)[key];
+  }
+
+  private isClassNotStartedYet(
+    dateISO: string,
+    startTime: string,
+    referenceDate: Date = new Date(),
+  ): boolean {
+    const classStart = new Date(`${dateISO}T${startTime}:00-03:00`);
+    if (Number.isNaN(classStart.getTime())) return false;
+    return classStart.getTime() > referenceDate.getTime();
+  }
+
   private async notifyPromotedStudents(
-    students: Array<Pick<Student, 'name' | 'email' | 'phone'>>,
+    students: NotifiableStudent[],
     classInfo: {
       courtName: string;
       date: string;
@@ -2139,17 +2413,210 @@ export class BookingsService {
     if (students.length === 0) return;
 
     await Promise.allSettled(
-      students.flatMap((student) => [
-        this.mailService.notifyPromotedFromWaitlist({
-          student: { name: student.name, email: student.email },
+      students.flatMap((student) => {
+        const tasks: Array<Promise<unknown>> = [
+          this.mailService.notifyPromotedFromWaitlist({
+            student: { name: student.name, email: student.email },
+            ...classInfo,
+          }),
+        ];
+        if (this.canReceiveWhatsApp(student, 'waitlistPromoted')) {
+          tasks.push(
+            this.whatsAppService.notifyPromotedFromWaitlist({
+              student: { name: student.name, phone: student.phone },
+              ...classInfo,
+            }),
+          );
+        }
+        return tasks;
+      }),
+    );
+  }
+
+  private async notifyClassCancelled(
+    students: NotifiableStudent[],
+    classInfo: {
+      courtName: string;
+      date: string;
+      startTime: string;
+      endTime: string;
+      classLevel?: string;
+      reason?: string;
+    },
+  ): Promise<void> {
+    if (students.length === 0) return;
+
+    const tasks: Array<Promise<unknown>> = [
+      this.mailService.notifyClassCancelled({
+        students: students.map((s) => ({ name: s.name, email: s.email })),
+        ...classInfo,
+      }),
+    ];
+
+    for (const student of students) {
+      if (this.canReceiveWhatsApp(student, 'classCancelled')) {
+        tasks.push(
+          this.whatsAppService.notifyClassCancelled({
+            student: { name: student.name, phone: student.phone },
+            ...classInfo,
+          }),
+        );
+      }
+    }
+
+    await Promise.allSettled(tasks);
+  }
+
+  private async notifyStudentsRemovedByStaff(
+    students: NotifiableStudent[],
+    classInfo: {
+      courtName: string;
+      date: string;
+      startTime: string;
+      endTime: string;
+      classLevel?: string;
+    },
+  ): Promise<void> {
+    if (students.length === 0) return;
+
+    const tasks: Array<Promise<unknown>> = [
+      this.mailService.notifyStudentsRemoved({
+        students: students.map((s) => ({ name: s.name, email: s.email })),
+        ...classInfo,
+      }),
+    ];
+
+    for (const student of students) {
+      if (this.canReceiveWhatsApp(student, 'enrollmentChanged')) {
+        tasks.push(
+          this.whatsAppService.notifyEnrollmentChanged({
+            student: { name: student.name, phone: student.phone },
+            action: 'removed',
+            ...classInfo,
+          }),
+        );
+      }
+    }
+
+    await Promise.allSettled(tasks);
+  }
+
+  private async notifyEnrollmentChanged(
+    students: NotifiableStudent[],
+    action: 'added' | 'removed',
+    classInfo: {
+      courtName: string;
+      date: string;
+      startTime: string;
+      endTime: string;
+      classLevel?: string;
+      coachName?: string;
+    },
+  ): Promise<void> {
+    if (students.length === 0) return;
+
+    const eligible = students.filter((student) =>
+      this.canReceiveWhatsApp(student, 'enrollmentChanged'),
+    );
+    if (eligible.length === 0) return;
+
+    await Promise.allSettled(
+      eligible.map((student) =>
+        this.whatsAppService.notifyEnrollmentChanged({
+          student: { name: student.name, phone: student.phone },
+          action,
           ...classInfo,
         }),
-        this.whatsAppService.notifyPromotedFromWaitlist({
+      ),
+    );
+  }
+
+  private async notifyCoachChanged(
+    students: NotifiableStudent[],
+    classInfo: {
+      courtName: string;
+      date: string;
+      startTime: string;
+      endTime: string;
+      classLevel?: string;
+      previousCoachName?: string;
+      newCoachName?: string;
+    },
+  ): Promise<void> {
+    if (students.length === 0) return;
+
+    const eligible = students.filter((student) =>
+      this.canReceiveWhatsApp(student, 'coachChanged'),
+    );
+    if (eligible.length === 0) return;
+
+    await Promise.allSettled(
+      eligible.map((student) =>
+        this.whatsAppService.notifyCoachChanged({
           student: { name: student.name, phone: student.phone },
           ...classInfo,
         }),
-      ]),
+      ),
     );
+  }
+
+  private async notifyCheckinOpenedForBookings(
+    candidates: CheckinOpenedCandidate[],
+  ): Promise<void> {
+    if (candidates.length === 0) return;
+
+    const levels = Array.from(
+      new Set(candidates.map((c) => c.classLevel as StudentLevel)),
+    );
+    const activeStudents = await this.studentModel
+      .find({ active: true, level: { $in: levels } })
+      .exec();
+
+    if (!activeStudents || activeStudents.length === 0) return;
+
+    const candidatesByLevel = new Map<string, CheckinOpenedCandidate[]>();
+    for (const candidate of candidates) {
+      const list = candidatesByLevel.get(candidate.classLevel) ?? [];
+      list.push(candidate);
+      candidatesByLevel.set(candidate.classLevel, list);
+    }
+
+    const tasks: Array<Promise<unknown>> = [];
+
+    for (const student of activeStudents) {
+      if (!this.canReceiveWhatsApp(student, 'checkinOpened')) continue;
+
+      const matchingLevelClasses = candidatesByLevel.get(student.level) ?? [];
+      if (matchingLevelClasses.length === 0) continue;
+
+      const studentIdStr = student._id.toString();
+      const openClassesForStudent: CheckinOpenedClassSummary[] = [];
+
+      for (const item of matchingLevelClasses) {
+        if (item.enrolledStudentIds.has(studentIdStr)) continue;
+        openClassesForStudent.push({
+          courtName: item.courtName,
+          date: item.date,
+          startTime: item.startTime,
+          endTime: item.endTime,
+          classLevel: item.classLevel,
+          coachName: item.coachName,
+        });
+      }
+
+      if (openClassesForStudent.length > 0) {
+        tasks.push(
+          this.whatsAppService.notifyCheckinOpened({
+            student: { name: student.name, phone: student.phone },
+            classes: openClassesForStudent,
+          }),
+        );
+      }
+    }
+
+    if (tasks.length > 0) {
+      await Promise.allSettled(tasks);
+    }
   }
 
   private serializeBookingForVisibility(

@@ -431,8 +431,8 @@ onMounted(() => {
                 text
                 rounded
                 size="small"
-                aria-label="Ver perfil, alterar e-mail ou senha"
-                v-tooltip.top="'Ver perfil, alterar e-mail ou senha'"
+                aria-label="Ver perfil do aluno"
+                v-tooltip.top="'Ver perfil do aluno'"
                 @click.stop="openStudentProfile(student)"
               />
               <Button
@@ -441,8 +441,8 @@ onMounted(() => {
                 text
                 rounded
                 size="small"
-                aria-label="Editar aluno"
-                v-tooltip.top="'Editar aluno'"
+                aria-label="Editar aluno, celular, e-mail e senha"
+                v-tooltip.top="'Editar aluno (dados, celular, e-mail e senha)'"
                 @click.stop="openEditStudent(student)"
               />
               <Button
@@ -482,6 +482,7 @@ onMounted(() => {
       v-model:visible="studentModalVisible"
       :student="editingStudent"
       @saved="fetchStudents"
+      @email-updated="fetchStudents"
     />
 
     <CoachesModal

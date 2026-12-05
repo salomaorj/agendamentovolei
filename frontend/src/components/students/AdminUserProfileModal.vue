@@ -466,178 +466,170 @@ function handleOpenEditStudent() {
         </template>
       </div>
 
-      <!-- Direct Email Update Section (Admin Only, Non-Google Accounts Only) -->
-      <div class="admin-action-card">
-        <div class="admin-action-header">
-          <i class="pi pi-envelope admin-action-icon is-ocean" />
-          <div>
-            <h3 class="admin-action-title">Alterar E-mail de Acesso</h3>
-            <p class="admin-action-subtitle">
-              Atualiza o e-mail de login imediatamente, sem confirmação.
-            </p>
+      <!-- Direct Email & Password Management (Coaches & Coordinators — for Students, consolidated inside "Editar Aluno") -->
+      <template v-if="target?.kind !== 'student'">
+        <!-- Direct Email Update Section (Admin Only, Non-Google Accounts Only) -->
+        <div class="admin-action-card">
+          <div class="admin-action-header">
+            <i class="pi pi-envelope admin-action-icon is-ocean" />
+            <div>
+              <h3 class="admin-action-title">Alterar E-mail de Acesso</h3>
+              <p class="admin-action-subtitle">
+                Atualiza o e-mail de login imediatamente, sem confirmação.
+              </p>
+            </div>
           </div>
+
+          <Message
+            v-if="!loadingProfile && displayProfile.googleLinked"
+            severity="secondary"
+            :closable="false"
+          >
+            Esta conta foi vinculada com o Google — o e-mail é gerenciado pela
+            conta Google e não pode ser alterado manualmente.
+          </Message>
+
+          <template v-else>
+            <Message
+              v-if="emailErrorMessage"
+              severity="error"
+              :closable="false"
+            >
+              {{ emailErrorMessage }}
+            </Message>
+
+            <Message
+              v-if="emailSuccessMessage"
+              severity="success"
+              :closable="false"
+            >
+              {{ emailSuccessMessage }}
+            </Message>
+
+            <form
+              id="admin-update-email-form"
+              class="email-update-form"
+              @submit.prevent="handleUpdateEmail"
+            >
+              <div class="form-field email-field">
+                <label for="admin-profile-email">E-mail *</label>
+                <InputText
+                  id="admin-profile-email"
+                  v-model="emailInput"
+                  type="email"
+                  autocomplete="off"
+                  placeholder="nome@email.com.br"
+                  :disabled="loadingProfile"
+                  fluid
+                />
+              </div>
+
+              <Button
+                id="btn-admin-save-email"
+                type="submit"
+                label="Salvar E-mail"
+                icon="pi pi-check"
+                severity="secondary"
+                outlined
+                :loading="savingEmail"
+                :disabled="loadingProfile || isEmailUnchanged"
+                class="email-save-btn"
+              />
+            </form>
+          </template>
         </div>
 
-        <Message
-          v-if="!loadingProfile && displayProfile.googleLinked"
-          severity="secondary"
-          :closable="false"
-        >
-          Esta conta foi vinculada com o Google — o e-mail é gerenciado pela
-          conta Google e não pode ser alterado manualmente.
-        </Message>
+        <!-- Direct Password Reset Section (Admin Only) -->
+        <div class="admin-action-card">
+          <div class="admin-action-header">
+            <i class="pi pi-key admin-action-icon" />
+            <div>
+              <h3 class="admin-action-title">
+                {{
+                  displayProfile.hasAccount
+                    ? 'Alterar Senha de Acesso'
+                    : 'Definir Senha de Acesso'
+                }}
+              </h3>
+              <p class="admin-action-subtitle">
+                A alteração é aplicada imediatamente, sem e-mail de confirmação.
+              </p>
+            </div>
+          </div>
 
-        <template v-else>
-          <Message v-if="emailErrorMessage" severity="error" :closable="false">
-            {{ emailErrorMessage }}
+          <Message
+            v-if="passwordErrorMessage"
+            severity="error"
+            :closable="false"
+          >
+            {{ passwordErrorMessage }}
           </Message>
 
           <Message
-            v-if="emailSuccessMessage"
+            v-if="passwordSuccessMessage"
             severity="success"
             :closable="false"
           >
-            {{ emailSuccessMessage }}
+            {{ passwordSuccessMessage }}
           </Message>
 
+          <template v-if="!loadingProfile && !canSetPassword">
+            <Message severity="warn" :closable="false">
+              Este usuário ainda não possui e-mail cadastrado. Informe um e-mail
+              na seção acima para liberar a definição de senha de acesso.
+            </Message>
+          </template>
+
           <form
-            id="admin-update-email-form"
-            class="email-update-form"
-            @submit.prevent="handleUpdateEmail"
+            v-else
+            id="admin-reset-password-form"
+            class="form-grid password-reset-form"
+            @submit.prevent="handleResetPassword"
           >
-            <div class="form-field email-field">
-              <label for="admin-profile-email">E-mail *</label>
-              <InputText
-                id="admin-profile-email"
-                v-model="emailInput"
-                type="email"
-                autocomplete="off"
-                placeholder="nome@email.com.br"
-                :disabled="loadingProfile"
+            <div class="form-field">
+              <label for="admin-reset-new-password">Nova Senha *</label>
+              <Password
+                id="admin-reset-new-password"
+                v-model="passwordForm.newPassword"
+                :feedback="false"
+                toggleMask
+                placeholder="Mínimo 6 caracteres"
+                :inputProps="{ autocomplete: 'new-password' }"
+                fluid
+              />
+            </div>
+
+            <div class="form-field">
+              <label for="admin-reset-confirm-password">
+                Confirmar Nova Senha *
+              </label>
+              <Password
+                id="admin-reset-confirm-password"
+                v-model="passwordForm.confirmPassword"
+                :feedback="false"
+                toggleMask
+                placeholder="Repita a nova senha"
+                :inputProps="{ autocomplete: 'new-password' }"
                 fluid
               />
             </div>
 
             <Button
-              id="btn-admin-save-email"
+              id="btn-admin-save-password"
               type="submit"
-              label="Salvar E-mail"
+              :label="
+                displayProfile.hasAccount
+                  ? 'Salvar Nova Senha'
+                  : 'Ativar Acesso e Salvar Senha'
+              "
               icon="pi pi-check"
-              severity="secondary"
-              outlined
-              :loading="savingEmail"
-              :disabled="loadingProfile || isEmailUnchanged"
-              class="email-save-btn"
+              :loading="savingPassword"
+              :disabled="loadingProfile"
+              fluid
             />
           </form>
-        </template>
-      </div>
-
-      <!-- Direct Password Reset Section (Admin Only) -->
-      <div class="admin-action-card">
-        <div class="admin-action-header">
-          <i class="pi pi-key admin-action-icon" />
-          <div>
-            <h3 class="admin-action-title">
-              {{
-                displayProfile.hasAccount
-                  ? 'Alterar Senha de Acesso'
-                  : 'Definir Senha de Acesso'
-              }}
-            </h3>
-            <p class="admin-action-subtitle">
-              A alteração é aplicada imediatamente, sem e-mail de confirmação.
-            </p>
-          </div>
         </div>
-
-        <Message
-          v-if="passwordErrorMessage"
-          severity="error"
-          :closable="false"
-        >
-          {{ passwordErrorMessage }}
-        </Message>
-
-        <Message
-          v-if="passwordSuccessMessage"
-          severity="success"
-          :closable="false"
-        >
-          {{ passwordSuccessMessage }}
-        </Message>
-
-        <template v-if="!loadingProfile && !canSetPassword">
-          <Message severity="warn" :closable="false">
-            Este aluno ainda não possui e-mail cadastrado. Informe um e-mail na
-            seção acima para liberar a definição de senha de acesso.
-          </Message>
-        </template>
-
-        <form
-          v-else
-          id="admin-reset-password-form"
-          class="form-grid password-reset-form"
-          @submit.prevent="handleResetPassword"
-        >
-          <Message
-            v-if="
-              !loadingProfile &&
-              displayProfile.role === 'student' &&
-              !displayProfile.hasAccount
-            "
-            severity="info"
-            :closable="false"
-          >
-            Este aluno ainda não criou login. Ao definir uma senha abaixo, o
-            acesso será ativado automaticamente com o e-mail
-            <strong>{{ displayProfile.email }}</strong
-            >.
-          </Message>
-
-          <div class="form-field">
-            <label for="admin-reset-new-password">Nova Senha *</label>
-            <Password
-              id="admin-reset-new-password"
-              v-model="passwordForm.newPassword"
-              :feedback="false"
-              toggleMask
-              placeholder="Mínimo 6 caracteres"
-              :inputProps="{ autocomplete: 'new-password' }"
-              fluid
-            />
-          </div>
-
-          <div class="form-field">
-            <label for="admin-reset-confirm-password">
-              Confirmar Nova Senha *
-            </label>
-            <Password
-              id="admin-reset-confirm-password"
-              v-model="passwordForm.confirmPassword"
-              :feedback="false"
-              toggleMask
-              placeholder="Repita a nova senha"
-              :inputProps="{ autocomplete: 'new-password' }"
-              fluid
-            />
-          </div>
-
-          <Button
-            id="btn-admin-save-password"
-            type="submit"
-            :label="
-              displayProfile.hasAccount
-                ? 'Salvar Nova Senha'
-                : 'Ativar Acesso e Salvar Senha'
-            "
-            icon="pi pi-check"
-            :loading="savingPassword"
-            :disabled="loadingProfile"
-            fluid
-          />
-        </form>
-      </div>
+      </template>
     </div>
 
     <template #footer>
@@ -645,10 +637,8 @@ function handleOpenEditStudent() {
         <Button
           v-if="target?.kind === 'student'"
           type="button"
-          label="Editar dados"
+          label="Editar Aluno"
           icon="pi pi-pencil"
-          severity="secondary"
-          outlined
           size="small"
           @click="handleOpenEditStudent"
         />

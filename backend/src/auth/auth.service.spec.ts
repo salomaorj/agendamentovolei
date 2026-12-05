@@ -553,4 +553,69 @@ describe('AuthService (Google OAuth)', () => {
       }),
     ).rejects.toThrow(BadRequestException);
   });
+
+  it('deve atualizar parcialmente as preferências de WhatsApp do aluno preservando as demais', async () => {
+    const studentDoc = {
+      _id: studentId,
+      name: 'Joana',
+      active: true,
+      whatsappNotifications: {
+        waitlistPromoted: true,
+        coachChanged: true,
+        classCancelled: true,
+        checkinOpened: true,
+        enrollmentChanged: true,
+      },
+      save: vi.fn().mockResolvedValue(undefined),
+    };
+
+    MockUserModel.findById.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue({
+        _id: userId,
+        role: UserRole.STUDENT,
+        student: studentId,
+        active: true,
+      }),
+    });
+    MockStudentModel.findById.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue(studentDoc),
+    });
+
+    const result = await service.updateMyWhatsAppNotifications(
+      userId.toString(),
+      {
+        checkinOpened: false,
+        coachChanged: false,
+      },
+    );
+
+    expect(result).toEqual({
+      updated: true,
+      whatsappNotifications: {
+        waitlistPromoted: true,
+        coachChanged: false,
+        classCancelled: true,
+        checkinOpened: false,
+        enrollmentChanged: true,
+      },
+    });
+    expect(studentDoc.save).toHaveBeenCalledTimes(1);
+  });
+
+  it('deve rejeitar atualização de preferências de WhatsApp para perfis não-aluno', async () => {
+    MockUserModel.findById.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue({
+        _id: userId,
+        role: UserRole.COACH,
+        student: null,
+        active: true,
+      }),
+    });
+
+    await expect(
+      service.updateMyWhatsAppNotifications(userId.toString(), {
+        classCancelled: false,
+      }),
+    ).rejects.toThrow(BadRequestException);
+  });
 });

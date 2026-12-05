@@ -3,8 +3,11 @@ import { computed } from 'vue';
 import Dialog from 'primevue/dialog';
 import Button from 'primevue/button';
 import Tag from 'primevue/tag';
-import type { AuthUser } from '../types';
+import type { AuthUser, StudentWhatsAppNotificationPreferences } from '../types';
 import { getClassLevelStyle } from '../utils/date';
+import { getInitials } from '../utils/user';
+import { useAuth } from '../composables/useAuth';
+import StudentWhatsAppPreferencesPanel from './StudentWhatsAppPreferencesPanel.vue';
 
 const visible = defineModel<boolean>('visible', { required: true });
 
@@ -13,9 +16,20 @@ const { user } = defineProps<{
 }>();
 
 const emit = defineEmits<{
-  'change-password': [];
+  changePassword: [];
   logout: [];
 }>();
+
+const { setStudentWhatsAppNotifications } = useAuth();
+
+const isStudentProfile = computed(() =>
+  Boolean(user?.role === 'student' && user.student),
+);
+
+const dialogStyle = computed(() => ({
+  width: isStudentProfile.value ? '34rem' : '29rem',
+  maxWidth: '94vw',
+}));
 
 const roleLabel = computed(() => {
   switch (user?.role) {
@@ -43,30 +57,33 @@ const roleSeverity = computed<'warn' | 'success' | 'info' | 'contrast'>(() => {
   }
 });
 
-const avatarColor = computed(() => {
+const avatarStyle = computed(() => {
+  let background = '#197B7D';
   switch (user?.role) {
     case 'admin':
-      return '#D9622B';
+      background = '#D9622B';
+      break;
     case 'coach':
-      return '#1F7A5C';
+      background = '#1F7A5C';
+      break;
     case 'coordinator':
-      return '#334E68';
-    default:
-      return '#197B7D';
+      background = '#334E68';
+      break;
   }
+  return { background };
 });
 
-const initials = computed(() => {
-  const name = user?.name?.trim() ?? '';
-  if (!name) return '?';
-  const parts = name.split(/\s+/);
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
-});
+const initials = computed(() => getInitials(user?.name ?? ''));
+
+function handleWhatsAppPreferencesUpdated(
+  preferences: StudentWhatsAppNotificationPreferences,
+) {
+  setStudentWhatsAppNotifications(preferences);
+}
 
 function handleOpenChangePassword() {
   visible.value = false;
-  emit('change-password');
+  emit('changePassword');
 }
 
 function handleLogout() {
@@ -80,15 +97,12 @@ function handleLogout() {
     v-model:visible="visible"
     modal
     header="Meu Perfil"
-    :style="{ width: '29rem', maxWidth: '94vw' }"
+    :style="dialogStyle"
     :draggable="false"
   >
     <div v-if="user" class="form-grid">
       <div class="profile-hero">
-        <div
-          class="team-avatar"
-          :style="{ background: avatarColor, width: '48px', height: '48px' }"
-        >
+        <div class="team-avatar profile-hero-avatar" :style="avatarStyle">
           {{ initials }}
         </div>
         <div class="profile-hero-text">
@@ -166,6 +180,13 @@ function handleLogout() {
           </div>
         </template>
       </div>
+
+      <StudentWhatsAppPreferencesPanel
+        v-if="isStudentProfile && user.student"
+        :preferences="user.student.whatsappNotifications"
+        :phone="user.student.phone"
+        @updated="handleWhatsAppPreferencesUpdated"
+      />
     </div>
 
     <template #footer>
@@ -206,6 +227,11 @@ function handleLogout() {
 </template>
 
 <style scoped>
+.profile-hero-avatar {
+  width: 48px;
+  height: 48px;
+}
+
 .profile-hero-text {
   min-width: 0;
   flex: 1;

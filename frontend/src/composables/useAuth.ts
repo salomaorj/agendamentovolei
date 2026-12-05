@@ -10,6 +10,7 @@ import type {
   GoogleLoginResponse,
   LoginPayload,
   RegisterPayload,
+  StudentWhatsAppNotificationPreferences,
 } from '../types';
 
 const state = reactive<{
@@ -116,6 +117,19 @@ export function useAuth() {
     return res.user;
   }
 
+  function setStudentWhatsAppNotifications(
+    whatsappNotifications: StudentWhatsAppNotificationPreferences,
+  ) {
+    if (!state.user?.student) return;
+    state.user = {
+      ...state.user,
+      student: {
+        ...state.user.student,
+        whatsappNotifications: { ...whatsappNotifications },
+      },
+    };
+  }
+
   function logout() {
     clearSession();
   }
@@ -134,6 +148,7 @@ export function useAuth() {
     register,
     loginWithGoogle,
     completeGoogleRegistration,
+    setStudentWhatsAppNotifications,
     logout,
   };
 }

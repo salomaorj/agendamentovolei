@@ -13,6 +13,7 @@ import { OAuth2Client } from 'google-auth-library';
 import { isValidObjectId, Model } from 'mongoose';
 import { User, UserDocument, UserRole } from './schemas/user.schema.js';
 import {
+  resolveWhatsAppNotifications,
   Student,
   StudentDocument,
   StudentLevel,
@@ -25,6 +26,7 @@ import { AdminUpdateEmailDto } from './dto/admin-update-email.dto.js';
 import { CreateCoachDto } from './dto/create-coach.dto.js';
 import { CreateCoordinatorDto } from './dto/create-coordinator.dto.js';
 import { GoogleRegisterDto } from './dto/google-register.dto.js';
+import { UpdateWhatsAppNotificationsDto } from './dto/update-whatsapp-notifications.dto.js';
 import { hashPassword, verifyPassword } from './password.util.js';
 import type { AuthJwtPayload } from './auth.types.js';
 
@@ -346,6 +348,43 @@ export class AuthService {
     await user.save();
 
     return { updated: true };
+  }
+
+  async updateMyWhatsAppNotifications(
+    userId: string,
+    dto: UpdateWhatsAppNotificationsDto,
+  ) {
+    const user = await this.userModel.findById(userId).exec();
+    if (!user || !user.active) {
+      throw new UnauthorizedException('Usuário não encontrado ou inativo.');
+    }
+    if (user.role !== UserRole.STUDENT || !user.student) {
+      throw new BadRequestException(
+        'Apenas contas de aluno podem configurar preferências de notificação de aulas.',
+      );
+    }
+
+    const student = await this.studentModel.findById(user.student).exec();
+    if (!student || !student.active) {
+      throw new NotFoundException('Perfil de aluno não encontrado ou inativo.');
+    }
+
+    const current = resolveWhatsAppNotifications(student.whatsappNotifications);
+    const next = {
+      waitlistPromoted: dto.waitlistPromoted ?? current.waitlistPromoted,
+      coachChanged: dto.coachChanged ?? current.coachChanged,
+      classCancelled: dto.classCancelled ?? current.classCancelled,
+      checkinOpened: dto.checkinOpened ?? current.checkinOpened,
+      enrollmentChanged: dto.enrollmentChanged ?? current.enrollmentChanged,
+    };
+
+    student.whatsappNotifications = next;
+    await student.save();
+
+    return {
+      updated: true,
+      whatsappNotifications: next,
+    };
   }
 
   async adminGetUserProfile(userId: string) {
@@ -810,6 +849,9 @@ export class AuthService {
             email: student.email,
             level: student.level,
             active: student.active,
+            whatsappNotifications: resolveWhatsAppNotifications(
+              student.whatsappNotifications,
+            ),
           }
         : null,
     };

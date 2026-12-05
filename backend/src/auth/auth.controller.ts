@@ -19,6 +19,7 @@ import { AdminResetPasswordDto } from './dto/admin-reset-password.dto.js';
 import { AdminUpdateEmailDto } from './dto/admin-update-email.dto.js';
 import { CreateCoachDto } from './dto/create-coach.dto.js';
 import { CreateCoordinatorDto } from './dto/create-coordinator.dto.js';
+import { UpdateWhatsAppNotificationsDto } from './dto/update-whatsapp-notifications.dto.js';
 import { JwtAuthGuard } from './guards/jwt-auth.guard.js';
 import { RolesGuard } from './guards/roles.guard.js';
 import { Roles } from './decorators/roles.decorator.js';
@@ -92,6 +93,21 @@ export class AuthController {
     @Body() dto: ChangePasswordDto,
   ) {
     return this.authService.changePassword(user.sub, dto);
+  }
+
+  @Patch('me/whatsapp-notifications')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.STUDENT)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary:
+      '[Aluno] Atualiza as preferências de notificações por WhatsApp do aluno autenticado',
+  })
+  updateMyWhatsAppNotifications(
+    @CurrentUser() user: AuthJwtPayload,
+    @Body() dto: UpdateWhatsAppNotificationsDto,
+  ) {
+    return this.authService.updateMyWhatsAppNotifications(user.sub, dto);
   }
 
   @Get('users/:id/profile')

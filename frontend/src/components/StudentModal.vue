@@ -10,6 +10,7 @@ import Message from 'primevue/message';
 import { useToast } from 'primevue/usetoast';
 import { extractErrorMessage, studentsApi } from '../services/api';
 import { STUDENT_LEVELS, type Student, type StudentLevel } from '../types';
+import StudentAccessManagementSection from './students/StudentAccessManagementSection.vue';
 
 const visible = defineModel<boolean>('visible', { required: true });
 
@@ -19,6 +20,7 @@ const { student } = defineProps<{
 
 const emit = defineEmits<{
   saved: [student: Student];
+  emailUpdated: [email: string];
 }>();
 
 const toast = useToast();
@@ -26,6 +28,11 @@ const saving = shallowRef(false);
 const errorMessage = shallowRef('');
 
 const isEditing = computed(() => Boolean(student));
+
+const dialogStyle = computed(() => ({
+  width: isEditing.value ? '36rem' : '34rem',
+  maxWidth: '94vw',
+}));
 
 const form = reactive<{
   name: string;
@@ -67,36 +74,44 @@ watch(visible, (open) => {
 async function handleSubmit() {
   errorMessage.value = '';
   if (!form.name.trim() || !form.phone.trim()) {
-    errorMessage.value = 'Preencha o nome completo e o telefone/WhatsApp do aluno.';
+    errorMessage.value =
+      'Preencha o nome completo e o celular/WhatsApp do aluno.';
     return;
   }
 
   saving.value = true;
   try {
-    const payload = {
-      name: form.name.trim(),
-      phone: form.phone.trim(),
-      email: form.email.trim(),
-      level: form.level,
-      notes: form.notes.trim(),
-      active: form.active,
-    };
-
     let saved: Student;
     if (student) {
-      saved = await studentsApi.update(student._id, payload);
+      // Email is updated through StudentAccessManagementSection to preserve Google-account protection and User/Student sync
+      const updatePayload = {
+        name: form.name.trim(),
+        phone: form.phone.trim(),
+        level: form.level,
+        notes: form.notes.trim(),
+        active: form.active,
+      };
+      saved = await studentsApi.update(student._id, updatePayload);
       toast.add({
         severity: 'success',
         summary: 'Aluno atualizado',
-        detail: `"${payload.name}" atualizado com sucesso.`,
+        detail: `"${updatePayload.name}" atualizado com sucesso.`,
         life: 3000,
       });
     } else {
-      saved = await studentsApi.create(payload);
+      const createPayload = {
+        name: form.name.trim(),
+        phone: form.phone.trim(),
+        email: form.email.trim(),
+        level: form.level,
+        notes: form.notes.trim(),
+        active: form.active,
+      };
+      saved = await studentsApi.create(createPayload);
       toast.add({
         severity: 'success',
         summary: 'Aluno cadastrado',
-        detail: `"${payload.name}" já pode ser selecionado nas aulas.`,
+        detail: `"${createPayload.name}" já pode ser selecionado nas aulas.`,
         life: 3000,
       });
     }
@@ -115,84 +130,94 @@ async function handleSubmit() {
     v-model:visible="visible"
     modal
     :header="isEditing ? 'Editar Aluno' : 'Cadastrar Novo Aluno'"
-    :style="{ width: '34rem', maxWidth: '94vw' }"
+    :style="dialogStyle"
     :draggable="false"
   >
-    <form id="student-form" class="form-grid" @submit.prevent="handleSubmit">
-      <Message v-if="errorMessage" severity="error" :closable="false">
-        {{ errorMessage }}
-      </Message>
+    <div class="student-modal-body">
+      <form id="student-form" class="form-grid" @submit.prevent="handleSubmit">
+        <Message v-if="errorMessage" severity="error" :closable="false">
+          {{ errorMessage }}
+        </Message>
 
-      <div class="form-field">
-        <label for="student-name">Nome Completo *</label>
-        <InputText
-          id="student-name"
-          v-model="form.name"
-          placeholder="Ex: Ana Clara Silva"
-          fluid
-        />
-      </div>
-
-      <div class="form-row">
         <div class="form-field">
-          <label for="student-phone">WhatsApp / Telefone *</label>
+          <label for="student-name">Nome Completo *</label>
           <InputText
-            id="student-phone"
-            v-model="form.phone"
-            placeholder="(21) 99999-9999"
+            id="student-name"
+            v-model="form.name"
+            placeholder="Ex: Ana Clara Silva"
+            fluid
+          />
+        </div>
+
+        <div class="form-row">
+          <div class="form-field">
+            <label for="student-phone">Celular / WhatsApp *</label>
+            <InputText
+              id="student-phone"
+              v-model="form.phone"
+              type="tel"
+              placeholder="(21) 99999-9999"
+              fluid
+            />
+          </div>
+
+          <div class="form-field">
+            <label for="student-level">Nível</label>
+            <Select
+              id="student-level"
+              v-model="form.level"
+              :options="STUDENT_LEVELS"
+              fluid
+            />
+          </div>
+        </div>
+
+        <div v-if="!isEditing" class="form-field">
+          <label for="student-email">E-mail (opcional)</label>
+          <InputText
+            id="student-email"
+            v-model="form.email"
+            type="email"
+            placeholder="aluno@email.com.br"
             fluid
           />
         </div>
 
         <div class="form-field">
-          <label for="student-level">Nível</label>
-          <Select
-            id="student-level"
-            v-model="form.level"
-            :options="STUDENT_LEVELS"
+          <label for="student-notes">Observações (opcional)</label>
+          <Textarea
+            id="student-notes"
+            v-model="form.notes"
+            rows="2"
+            placeholder="Preferência de horário, objetivo do treino, restrições..."
+            autoResize
             fluid
           />
         </div>
-      </div>
 
-      <div class="form-field">
-        <label for="student-email">E-mail (opcional)</label>
-        <InputText
-          id="student-email"
-          v-model="form.email"
-          type="email"
-          placeholder="aluno@email.com.br"
-          fluid
-        />
-      </div>
-
-      <div class="form-field">
-        <label for="student-notes">Observações (opcional)</label>
-        <Textarea
-          id="student-notes"
-          v-model="form.notes"
-          rows="2"
-          placeholder="Preferência de horário, objetivo do treino, restrições..."
-          autoResize
-          fluid
-        />
-      </div>
-
-      <div class="form-field">
-        <label for="student-active">Situação na Escolinha</label>
-        <div class="active-toggle-row">
-          <ToggleSwitch id="student-active" v-model="form.active" />
-          <span class="active-toggle-label">
-            {{ form.active ? 'Ativo para matrícula em aulas' : 'Inativo' }}
-          </span>
+        <div class="form-field">
+          <label for="student-active">Situação na Escolinha</label>
+          <div class="active-toggle-row">
+            <ToggleSwitch id="student-active" v-model="form.active" />
+            <span class="active-toggle-label">
+              {{ form.active ? 'Ativo para matrícula em aulas' : 'Inativo' }}
+            </span>
+          </div>
         </div>
-      </div>
-    </form>
+      </form>
+
+      <StudentAccessManagementSection
+        v-if="isEditing && student"
+        :student="student"
+        :active="visible"
+        @email-updated="emit('emailUpdated', $event)"
+      />
+    </div>
 
     <template #footer>
       <Button
         type="button"
-        label="Cancelar"
+        :label="isEditing ? 'Fechar' : 'Cancelar'"
         severity="secondary"
         outlined
         @click="visible = false"
@@ -200,7 +225,7 @@ async function handleSubmit() {
       <Button
         type="submit"
         form="student-form"
-        :label="isEditing ? 'Salvar Alterações' : 'Cadastrar Aluno'"
+        :label="isEditing ? 'Salvar Dados do Aluno' : 'Cadastrar Aluno'"
         icon="pi pi-check"
         :loading="saving"
       />
@@ -209,6 +234,12 @@ async function handleSubmit() {
 </template>
 
 <style scoped>
+.student-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
 .active-toggle-row {
   display: flex;
   align-items: center;

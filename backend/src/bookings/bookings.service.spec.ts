@@ -88,6 +88,10 @@ describe('BookingsService', () => {
 
   const mockWhatsAppService = {
     notifyPromotedFromWaitlist: vi.fn().mockResolvedValue(true),
+    notifyCoachChanged: vi.fn().mockResolvedValue(true),
+    notifyClassCancelled: vi.fn().mockResolvedValue(true),
+    notifyEnrollmentChanged: vi.fn().mockResolvedValue(true),
+    notifyCheckinOpened: vi.fn().mockResolvedValue(true),
   };
 
   function mockFindByIdWith3Populates(resolved: unknown) {
@@ -1377,5 +1381,297 @@ describe('BookingsService', () => {
     expect(result.addedFutureCount).toBe(1);
     expect(result.removedFutureCount).toBe(2);
     expect(result.skippedFutureCount).toBe(1);
+  });
+
+  it('deve notificar por WhatsApp a troca de professor apenas para alunos inscritos que habilitaram essa preferência', async () => {
+    const optedInStudent = {
+      ...mockStudent,
+      whatsappNotifications: { coachChanged: true },
+    };
+    const optedOutStudent = {
+      ...mockWaitlistFirst,
+      whatsappNotifications: { coachChanged: false },
+    };
+
+    const existingBooking = {
+      _id: bookingId,
+      court: courtId,
+      students: [optedInStudent._id, optedOutStudent._id],
+      waitlist: [],
+      maxStudents: MAX_STUDENTS_PER_CLASS,
+      classLevel: ClassLevel.INTERMEDIARIO,
+      date: '2030-06-15',
+      startTime: '18:00',
+      endTime: '19:00',
+      coachName: 'Prof. Antigo',
+      status: BookingStatus.CONFIRMED,
+      cancellationReason: '',
+      notes: '',
+      save: vi.fn().mockResolvedValue(undefined),
+    };
+
+    mockBookingModel.findById
+      .mockReturnValueOnce({ exec: vi.fn().mockResolvedValue(existingBooking) })
+      .mockReturnValueOnce(
+        mockFindByIdWith3Populates({
+          ...existingBooking,
+          coachName: 'Prof. Novo',
+          court: mockCourt,
+          toObject() {
+            return this;
+          },
+        }),
+      );
+    mockCourtModel.findById.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue(mockCourt),
+    });
+    mockBookingModel.findOne.mockReturnValueOnce({
+      populate: vi.fn().mockReturnValue({
+        exec: vi.fn().mockResolvedValue(null),
+      }),
+    });
+    mockBookingModel.find.mockReturnValueOnce({
+      populate: vi.fn().mockReturnValue({
+        populate: vi.fn().mockReturnValue({
+          exec: vi.fn().mockResolvedValue([]),
+        }),
+      }),
+    });
+    mockStudentModel.find.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue([optedInStudent, optedOutStudent]),
+    });
+
+    await service.update(bookingId.toString(), { coachName: 'Prof. Novo' });
+
+    expect(mockWhatsAppService.notifyCoachChanged).toHaveBeenCalledTimes(1);
+    expect(mockWhatsAppService.notifyCoachChanged).toHaveBeenCalledWith(
+      expect.objectContaining({
+        student: { name: optedInStudent.name, phone: optedInStudent.phone },
+        previousCoachName: 'Prof. Antigo',
+        newCoachName: 'Prof. Novo',
+      }),
+    );
+  });
+
+  it('deve notificar por WhatsApp quando a equipe insere ou remove aluno, mas NÃO quando o próprio aluno faz check-in/check-out', async () => {
+    const enrolledBooking = {
+      _id: bookingId,
+      court: courtId,
+      students: [],
+      waitlist: [],
+      maxStudents: MAX_STUDENTS_PER_CLASS,
+      classLevel: ClassLevel.INICIANTE,
+      date: '2030-06-15',
+      startTime: '18:00',
+      endTime: '19:00',
+      coachName: 'Prof. Carla',
+      status: BookingStatus.CONFIRMED,
+    };
+
+    // 1) Staff adds student -> MUST notify enrollmentChanged ('added')
+    mockBookingModel.findById
+      .mockReturnValueOnce({ exec: vi.fn().mockResolvedValue(enrolledBooking) })
+      .mockReturnValueOnce(
+        mockFindByIdWith3Populates({
+          ...enrolledBooking,
+          students: [mockStudent],
+          court: mockCourt,
+          toObject() {
+            return this;
+          },
+        }),
+      );
+    mockStudentModel.findById.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue(mockStudent),
+    });
+    mockBookingModel.find.mockReturnValueOnce({
+      populate: vi.fn().mockReturnValue({
+        populate: vi.fn().mockReturnValue({
+          exec: vi.fn().mockResolvedValue([]),
+        }),
+      }),
+    });
+    mockBookingModel.findOneAndUpdate.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue({
+        ...enrolledBooking,
+        students: [mockStudent._id],
+      }),
+    });
+    mockCourtModel.findById.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue(mockCourt),
+    });
+
+    await service.addStudentToBooking(
+      bookingId.toString(),
+      studentId.toString(),
+      'coach',
+    );
+
+    expect(mockWhatsAppService.notifyEnrollmentChanged).toHaveBeenCalledTimes(1);
+    expect(mockWhatsAppService.notifyEnrollmentChanged).toHaveBeenCalledWith(
+      expect.objectContaining({
+        student: { name: mockStudent.name, phone: mockStudent.phone },
+        action: 'added',
+        coachName: 'Prof. Carla',
+      }),
+    );
+
+    vi.clearAllMocks();
+
+    // 2) Student self check-in -> MUST NOT notify enrollmentChanged
+    mockBookingModel.findById
+      .mockReturnValueOnce({
+        populate: vi.fn().mockReturnValue({
+          exec: vi.fn().mockResolvedValue({
+            ...enrolledBooking,
+            court: mockCourt,
+          }),
+        }),
+      })
+      .mockReturnValueOnce(
+        mockFindByIdWith3Populates({
+          ...enrolledBooking,
+          students: [mockStudent],
+          court: mockCourt,
+          toObject() {
+            return this;
+          },
+        }),
+      );
+    mockStudentModel.findById.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue(mockStudent),
+    });
+    mockBookingModel.find.mockReturnValueOnce({
+      populate: vi.fn().mockReturnValue({
+        populate: vi.fn().mockReturnValue({
+          exec: vi.fn().mockResolvedValue([]),
+        }),
+      }),
+    });
+    mockBookingModel.findOneAndUpdate.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue({
+        ...enrolledBooking,
+        students: [mockStudent._id],
+      }),
+    });
+
+    await service.checkIn(bookingId.toString(), studentId.toString());
+
+    expect(mockWhatsAppService.notifyEnrollmentChanged).not.toHaveBeenCalled();
+
+    // 3) Student self check-out -> MUST NOT notify enrollmentChanged
+    mockBookingModel.findById
+      .mockReturnValueOnce({
+        exec: vi.fn().mockResolvedValue({
+          ...enrolledBooking,
+          students: [mockStudent._id],
+        }),
+      })
+      .mockReturnValueOnce({
+        populate: vi.fn().mockReturnValue({
+          exec: vi.fn().mockResolvedValue({
+            ...enrolledBooking,
+            court: mockCourt,
+            students: [],
+            waitlist: [],
+          }),
+        }),
+      })
+      .mockReturnValueOnce(
+        mockFindByIdWith3Populates({
+          ...enrolledBooking,
+          students: [],
+          court: mockCourt,
+          toObject() {
+            return this;
+          },
+        }),
+      );
+    mockStudentModel.findById.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue(mockStudent),
+    });
+    mockBookingModel.updateOne
+      .mockReturnValueOnce({ exec: vi.fn().mockResolvedValue({ modifiedCount: 1 }) })
+      .mockReturnValueOnce({ exec: vi.fn().mockResolvedValue({ modifiedCount: 1 }) });
+
+    await service.checkOut(bookingId.toString(), studentId.toString());
+
+    expect(mockWhatsAppService.notifyEnrollmentChanged).not.toHaveBeenCalled();
+  });
+
+  it('deve notificar liberação de check-in apenas para alunos ativos do mesmo nível, não inscritos e com preferência ativa', async () => {
+    const referenceDate = new Date('2030-06-14T11:02:00Z'); // 08:02 Brasília
+    const openedBooking = {
+      _id: bookingId,
+      court: mockCourt,
+      students: [studentId], // Lucas is already enrolled -> must NOT receive check-in opened alert
+      maxStudents: MAX_STUDENTS_PER_CLASS,
+      classLevel: ClassLevel.INTERMEDIARIO,
+      date: '2030-06-15',
+      startTime: '19:00',
+      endTime: '20:00',
+      coachName: 'Prof. Bernard',
+      status: BookingStatus.CONFIRMED,
+      checkinOpensAt: new Date('2030-06-14T11:00:00Z'),
+      checkinNotificationSentAt: null,
+    };
+
+    const eligibleStudent = {
+      ...mockWaitlistFirst,
+      level: ClassLevel.INTERMEDIARIO,
+      whatsappNotifications: { checkinOpened: true },
+    };
+    const optedOutStudent = {
+      ...mockWaitlistSecond,
+      level: ClassLevel.INTERMEDIARIO,
+      whatsappNotifications: { checkinOpened: false },
+    };
+    const alreadyEnrolledStudent = {
+      ...mockStudent,
+      level: ClassLevel.INTERMEDIARIO,
+      whatsappNotifications: { checkinOpened: true },
+    };
+
+    mockBookingModel.find.mockReturnValueOnce({
+      populate: vi.fn().mockReturnValue({
+        sort: vi.fn().mockReturnValue({
+          exec: vi.fn().mockResolvedValue([openedBooking]),
+        }),
+      }),
+    });
+    mockBookingModel.findOneAndUpdate.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue({
+        ...openedBooking,
+        checkinNotificationSentAt: referenceDate,
+      }),
+    });
+    mockStudentModel.find.mockReturnValueOnce({
+      exec: vi
+        .fn()
+        .mockResolvedValue([
+          eligibleStudent,
+          optedOutStudent,
+          alreadyEnrolledStudent,
+        ]),
+    });
+
+    const processedCount =
+      await service.processRecentlyOpenedCheckins(referenceDate);
+
+    expect(processedCount).toBe(1);
+    expect(mockWhatsAppService.notifyCheckinOpened).toHaveBeenCalledTimes(1);
+    expect(mockWhatsAppService.notifyCheckinOpened).toHaveBeenCalledWith({
+      student: { name: eligibleStudent.name, phone: eligibleStudent.phone },
+      classes: [
+        {
+          courtName: 'Quadra 1',
+          date: '2030-06-15',
+          startTime: '19:00',
+          endTime: '20:00',
+          classLevel: ClassLevel.INTERMEDIARIO,
+          coachName: 'Prof. Bernard',
+        },
+      ],
+    });
   });
 });

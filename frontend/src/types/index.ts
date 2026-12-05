@@ -14,6 +14,19 @@ export interface CoachAccount {
 
 export type CoordinatorAccount = CoachAccount;
 
+export interface StudentWhatsAppNotificationPreferences {
+  waitlistPromoted: boolean;
+  coachChanged: boolean;
+  classCancelled: boolean;
+  checkinOpened: boolean;
+  enrollmentChanged: boolean;
+}
+
+export interface UpdateWhatsAppNotificationsResponse {
+  updated: boolean;
+  whatsappNotifications: StudentWhatsAppNotificationPreferences;
+}
+
 export interface AuthUser {
   id: string;
   name: string;
@@ -21,7 +34,10 @@ export interface AuthUser {
   role: UserRole;
   hasPassword?: boolean;
   studentId: string | null;
-  student?: Pick<Student, '_id' | 'name' | 'phone' | 'email' | 'level' | 'active'> | null;
+  student?: Pick<
+    Student,
+    '_id' | 'name' | 'phone' | 'email' | 'level' | 'active' | 'whatsappNotifications'
+  > | null;
 }
 
 export interface AdminAccountProfile {
@@ -136,6 +152,7 @@ export interface Student {
   level: StudentLevel;
   notes?: string;
   active: boolean;
+  whatsappNotifications?: StudentWhatsAppNotificationPreferences;
   createdAt?: string;
   updatedAt?: string;
 }

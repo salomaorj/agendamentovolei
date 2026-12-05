@@ -12,25 +12,39 @@ import WhatsAppTestFormCard from '../components/whatsapp/WhatsAppTestFormCard.vu
 
 const TRIGGER_SCENARIOS = [
   {
-    id: 'checkout',
-    icon: 'pi pi-user-minus',
-    title: 'Desistência de aluno inscrito',
-    description:
-      'Quando um dos 16 alunos cancela o check-in, o primeiro aluno da fila de espera entra automaticamente e recebe a mensagem.',
-  },
-  {
-    id: 'staff-remove',
-    icon: 'pi pi-users',
-    title: 'Remoção pela equipe',
-    description:
-      'Quando um administrador, professor ou coordenador remove um aluno da aula, a promoção automática dispara o WhatsApp.',
-  },
-  {
-    id: 'manual-promote',
+    id: 'waitlist',
     icon: 'pi pi-arrow-up-right',
-    title: 'Promoção manual da fila',
+    title: 'Promoção da fila de espera',
     description:
-      'Ao mover manualmente um aluno da lista de espera para a lista de inscritos na aula, a notificação também é enviada.',
+      'Quando um aluno sai da lista de espera e entra na lista dos 16 alunos (por desistência, remoção ou promoção manual).',
+  },
+  {
+    id: 'coach-changed',
+    icon: 'pi pi-user-edit',
+    title: 'Troca de professor',
+    description:
+      'Quando o professor responsável por uma aula ativa é alterado, os alunos inscritos são notificados.',
+  },
+  {
+    id: 'class-cancelled',
+    icon: 'pi pi-calendar-times',
+    title: 'Aula cancelada',
+    description:
+      'Quando uma aula é cancelada ou removida pela administração, todos os alunos inscritos recebem o aviso com o motivo.',
+  },
+  {
+    id: 'checkin-opened',
+    icon: 'pi pi-bell',
+    title: 'Aula liberada para check-in',
+    description:
+      'Quando o check-in de uma aula abre, alunos ativos do mesmo nível (ainda não inscritos) recebem o aviso.',
+  },
+  {
+    id: 'enrollment-changed',
+    icon: 'pi pi-users',
+    title: 'Nome inserido ou retirado pela equipe',
+    description:
+      'Quando a equipe insere ou retira o nome de um aluno na aula (ações feitas pelo próprio aluno não disparam aviso).',
   },
 ] as const;
 
@@ -146,9 +160,10 @@ onUnmounted(() => {
             </h2>
           </div>
           <p class="wa-section-subtitle">
-            O aviso é enviado em paralelo com o e-mail sempre que um aluno sai
-            da lista de espera e entra na lista dos 16 alunos da aula (usando o
-            telefone cadastrado no perfil do aluno).
+            Os avisos abaixo são enviados automaticamente para o telefone
+            cadastrado do aluno. Cada aluno pode ativar ou desativar
+            individualmente essas notificações no painel
+            <strong>Meu Perfil</strong>.
           </p>
 
           <ul class="wa-triggers-list">

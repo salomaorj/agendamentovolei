@@ -28,7 +28,9 @@ import type {
   SendTestWhatsAppResponse,
   StatsResponse,
   Student,
+  StudentWhatsAppNotificationPreferences,
   UpdateBookingResponse,
+  UpdateWhatsAppNotificationsResponse,
   WhatsAppConnectionStatus,
 } from '../types';
 
@@ -138,6 +140,15 @@ export const authApi = {
   }): Promise<{ updated: boolean }> {
     const { data } = await api.patch<{ updated: boolean }>(
       '/auth/password',
+      payload,
+    );
+    return data;
+  },
+  async updateMyWhatsAppNotifications(
+    payload: Partial<StudentWhatsAppNotificationPreferences>,
+  ): Promise<UpdateWhatsAppNotificationsResponse> {
+    const { data } = await api.patch<UpdateWhatsAppNotificationsResponse>(
+      '/auth/me/whatsapp-notifications',
       payload,
     );
     return data;

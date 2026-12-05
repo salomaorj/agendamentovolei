@@ -11,6 +11,57 @@ export enum StudentLevel {
   AVANCADO = 'Avançado',
 }
 
+export interface StudentWhatsAppNotificationPreferences {
+  waitlistPromoted: boolean;
+  coachChanged: boolean;
+  classCancelled: boolean;
+  checkinOpened: boolean;
+  enrollmentChanged: boolean;
+}
+
+export const DEFAULT_STUDENT_WHATSAPP_NOTIFICATIONS: StudentWhatsAppNotificationPreferences =
+  {
+    waitlistPromoted: true,
+    coachChanged: true,
+    classCancelled: true,
+    checkinOpened: true,
+    enrollmentChanged: true,
+  };
+
+export function resolveWhatsAppNotifications(
+  prefs?: Partial<StudentWhatsAppNotificationPreferences> | null,
+): StudentWhatsAppNotificationPreferences {
+  return {
+    waitlistPromoted: prefs?.waitlistPromoted ?? true,
+    coachChanged: prefs?.coachChanged ?? true,
+    classCancelled: prefs?.classCancelled ?? true,
+    checkinOpened: prefs?.checkinOpened ?? true,
+    enrollmentChanged: prefs?.enrollmentChanged ?? true,
+  };
+}
+
+@Schema({ _id: false })
+export class StudentWhatsAppNotifications {
+  @Prop({ default: true })
+  waitlistPromoted: boolean;
+
+  @Prop({ default: true })
+  coachChanged: boolean;
+
+  @Prop({ default: true })
+  classCancelled: boolean;
+
+  @Prop({ default: true })
+  checkinOpened: boolean;
+
+  @Prop({ default: true })
+  enrollmentChanged: boolean;
+}
+
+export const StudentWhatsAppNotificationsSchema = SchemaFactory.createForClass(
+  StudentWhatsAppNotifications,
+);
+
 @Schema({ timestamps: true, collection: 'students' })
 export class Student {
   @Prop({ required: true, trim: true })
@@ -34,8 +85,15 @@ export class Student {
 
   @Prop({ default: true })
   active: boolean;
+
+  @Prop({
+    type: StudentWhatsAppNotificationsSchema,
+    default: () => ({ ...DEFAULT_STUDENT_WHATSAPP_NOTIFICATIONS }),
+  })
+  whatsappNotifications: StudentWhatsAppNotifications;
 }
 
 export const StudentSchema = SchemaFactory.createForClass(Student);
 StudentSchema.index({ name: 1 });
 StudentSchema.index({ active: 1, name: 1 });
+StudentSchema.index({ active: 1, level: 1 });

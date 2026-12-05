@@ -173,4 +173,111 @@ describe('WhatsAppService (Evolution API)', () => {
       instanceName: 'instancia1',
     });
   });
+
+  it('formata e envia notificações de troca de professor, aula cancelada, entrada/saída e check-in liberado', async () => {
+    const fetchMock = vi.fn().mockImplementation(
+      async () =>
+        new Response(JSON.stringify({ key: { id: 'msg' } }), { status: 201 }),
+    );
+    globalThis.fetch = fetchMock as typeof fetch;
+
+    const service = new WhatsAppService(
+      createConfigService({
+        EVOLUTION_API_URL: 'https://evo.exemplo.com.br',
+        EVOLUTION_API_KEY: 'key',
+        EVOLUTION_INSTANCE_NAME: 'arena',
+        APP_URL: 'https://arena.exemplo.com.br',
+      }),
+    );
+
+    const coachSent = await service.notifyCoachChanged({
+      student: { name: 'Lucas', phone: '(21) 99999-1000' },
+      courtName: 'Quadra 1',
+      date: '2026-12-12',
+      startTime: '18:00',
+      endTime: '19:00',
+      classLevel: 'Intermediário',
+      previousCoachName: 'Prof. Marcos',
+      newCoachName: 'Prof. Carla',
+    });
+
+    const cancelSent = await service.notifyClassCancelled({
+      student: { name: 'Lucas', phone: '(21) 99999-1000' },
+      courtName: 'Quadra 1',
+      date: '2026-12-12',
+      startTime: '18:00',
+      endTime: '19:00',
+      classLevel: 'Intermediário',
+      reason: 'Chuva forte',
+    });
+
+    const addedSent = await service.notifyEnrollmentChanged({
+      student: { name: 'Lucas', phone: '(21) 99999-1000' },
+      action: 'added',
+      courtName: 'Quadra 2',
+      date: '2026-12-13',
+      startTime: '19:00',
+      endTime: '20:00',
+      classLevel: 'Intermediário',
+      coachName: 'Prof. Carla',
+    });
+
+    const removedSent = await service.notifyEnrollmentChanged({
+      student: { name: 'Lucas', phone: '(21) 99999-1000' },
+      action: 'removed',
+      courtName: 'Quadra 2',
+      date: '2026-12-13',
+      startTime: '19:00',
+      endTime: '20:00',
+      classLevel: 'Intermediário',
+    });
+
+    const checkinSent = await service.notifyCheckinOpened({
+      student: { name: 'Lucas', phone: '(21) 99999-1000' },
+      classes: [
+        {
+          courtName: 'Quadra 1',
+          date: '2026-12-14',
+          startTime: '18:00',
+          endTime: '19:00',
+          classLevel: 'Intermediário',
+          coachName: 'Prof. Carla',
+        },
+        {
+          courtName: 'Quadra 2',
+          date: '2026-12-14',
+          startTime: '20:00',
+          endTime: '21:00',
+          classLevel: 'Intermediário',
+        },
+      ],
+    });
+
+    expect([coachSent, cancelSent, addedSent, removedSent, checkinSent]).toEqual([
+      true,
+      true,
+      true,
+      true,
+      true,
+    ]);
+    expect(fetchMock).toHaveBeenCalledTimes(5);
+
+    const payloads = fetchMock.mock.calls.map(
+      (call) => JSON.parse((call[1] as RequestInit).body as string) as {
+        number: string;
+        text: string;
+      },
+    );
+
+    expect(payloads[0].text).toContain('Prof. Marcos');
+    expect(payloads[0].text).toContain('Prof. Carla');
+    expect(payloads[1].text).toContain('Aula cancelada');
+    expect(payloads[1].text).toContain('Chuva forte');
+    expect(payloads[2].text).toContain('Você foi inserido(a) em uma aula');
+    expect(payloads[2].text).toContain('Prof. Carla');
+    expect(payloads[3].text).toContain('Seu nome foi retirado da aula');
+    expect(payloads[4].text).toContain('2 aulas');
+    expect(payloads[4].text).toContain('18:00 às 19:00');
+    expect(payloads[4].text).toContain('20:00 às 21:00');
+  });
 });

@@ -15,6 +15,52 @@ export interface WaitlistPromotionWhatsAppContext {
   classLevel?: string;
 }
 
+export interface CoachChangedWhatsAppContext {
+  student: WhatsAppNotificationStudent;
+  courtName: string;
+  date: string; // YYYY-MM-DD
+  startTime: string;
+  endTime: string;
+  classLevel?: string;
+  previousCoachName?: string;
+  newCoachName?: string;
+}
+
+export interface ClassCancelledWhatsAppContext {
+  student: WhatsAppNotificationStudent;
+  courtName: string;
+  date: string; // YYYY-MM-DD
+  startTime: string;
+  endTime: string;
+  classLevel?: string;
+  reason?: string;
+}
+
+export interface EnrollmentChangedWhatsAppContext {
+  student: WhatsAppNotificationStudent;
+  action: 'added' | 'removed';
+  courtName: string;
+  date: string; // YYYY-MM-DD
+  startTime: string;
+  endTime: string;
+  classLevel?: string;
+  coachName?: string;
+}
+
+export interface CheckinOpenedClassSummary {
+  courtName: string;
+  date: string; // YYYY-MM-DD
+  startTime: string;
+  endTime: string;
+  classLevel: string;
+  coachName?: string;
+}
+
+export interface CheckinOpenedWhatsAppContext {
+  student: WhatsAppNotificationStudent;
+  classes: CheckinOpenedClassSummary[];
+}
+
 export interface WhatsAppConnectionStatus {
   configured: boolean;
   connected: boolean;
@@ -132,6 +178,193 @@ export class WhatsAppService {
 
     if (this.appUrl) {
       lines.push('', `🔗 Acesse suas aulas: ${this.appUrl}`);
+    }
+
+    return this.sendTextMessage(normalizedPhone, lines.join('\n'));
+  }
+
+  async notifyCoachChanged(ctx: CoachChangedWhatsAppContext): Promise<boolean> {
+    const normalizedPhone = this.normalizePhoneNumber(ctx.student.phone);
+    if (!normalizedPhone) {
+      this.logger.warn(
+        `Aluno "${ctx.student.name}" sem telefone/WhatsApp válido para aviso de troca de professor — envio ignorado.`,
+      );
+      return false;
+    }
+
+    const formattedDate = this.formatDatePtBR(ctx.date);
+    const levelLabel = ctx.classLevel || 'Iniciante';
+    const prevCoach = ctx.previousCoachName?.trim() || 'Não definido';
+    const nextCoach = ctx.newCoachName?.trim() || 'A definir';
+
+    const lines = [
+      '🏐 *Alteração de professor na aula!*',
+      '',
+      `Olá, *${ctx.student.name}*!`,
+      'Informamos que houve troca de professor na aula em que você está inscrito(a):',
+      '',
+      `👨‍🏫 *Professor anterior:* ${prevCoach}`,
+      `👨‍🏫 *Novo professor:* ${nextCoach}`,
+      `📍 *Local:* ${ARENA_NAME}`,
+      `🏟️ *Quadra:* ${ctx.courtName}`,
+      `📅 *Data:* ${formattedDate}`,
+      `⏰ *Horário:* ${ctx.startTime} às ${ctx.endTime}`,
+      `⭐ *Nível:* ${levelLabel}`,
+    ];
+
+    if (this.appUrl) {
+      lines.push('', `🔗 Acesse suas aulas: ${this.appUrl}`);
+    }
+
+    return this.sendTextMessage(normalizedPhone, lines.join('\n'));
+  }
+
+  async notifyClassCancelled(
+    ctx: ClassCancelledWhatsAppContext,
+  ): Promise<boolean> {
+    const normalizedPhone = this.normalizePhoneNumber(ctx.student.phone);
+    if (!normalizedPhone) {
+      this.logger.warn(
+        `Aluno "${ctx.student.name}" sem telefone/WhatsApp válido para aviso de aula cancelada — envio ignorado.`,
+      );
+      return false;
+    }
+
+    const formattedDate = this.formatDatePtBR(ctx.date);
+    const levelLabel = ctx.classLevel || 'Iniciante';
+    const reasonText = ctx.reason?.trim();
+
+    const lines = [
+      '❌ *Aula cancelada*',
+      '',
+      `Olá, *${ctx.student.name}*!`,
+      'Infelizmente a aula abaixo foi cancelada:',
+      '',
+      `📍 *Local:* ${ARENA_NAME}`,
+      `🏟️ *Quadra:* ${ctx.courtName}`,
+      `📅 *Data:* ${formattedDate}`,
+      `⏰ *Horário:* ${ctx.startTime} às ${ctx.endTime}`,
+      `⭐ *Nível:* ${levelLabel}`,
+    ];
+
+    if (reasonText) {
+      lines.push(`📝 *Motivo:* ${reasonText}`);
+    }
+
+    if (this.appUrl) {
+      lines.push('', `🔗 Consulte a grade de horários: ${this.appUrl}`);
+    }
+
+    return this.sendTextMessage(normalizedPhone, lines.join('\n'));
+  }
+
+  async notifyEnrollmentChanged(
+    ctx: EnrollmentChangedWhatsAppContext,
+  ): Promise<boolean> {
+    const normalizedPhone = this.normalizePhoneNumber(ctx.student.phone);
+    if (!normalizedPhone) {
+      this.logger.warn(
+        `Aluno "${ctx.student.name}" sem telefone/WhatsApp válido para aviso de alteração na lista da aula — envio ignorado.`,
+      );
+      return false;
+    }
+
+    const formattedDate = this.formatDatePtBR(ctx.date);
+    const levelLabel = ctx.classLevel || 'Iniciante';
+    const coachText = ctx.coachName?.trim();
+
+    const lines =
+      ctx.action === 'added'
+        ? [
+            '✅ *Você foi inserido(a) em uma aula!*',
+            '',
+            `Olá, *${ctx.student.name}*!`,
+            'A equipe da escolinha adicionou seu nome na lista de alunos da aula abaixo:',
+            '',
+            `📍 *Local:* ${ARENA_NAME}`,
+            `🏟️ *Quadra:* ${ctx.courtName}`,
+            `📅 *Data:* ${formattedDate}`,
+            `⏰ *Horário:* ${ctx.startTime} às ${ctx.endTime}`,
+            `⭐ *Nível:* ${levelLabel}`,
+            ...(coachText ? [`👨‍🏫 *Professor:* ${coachText}`] : []),
+            '',
+            'Caso não possa comparecer, lembre-se de cancelar sua vaga no sistema para liberar o lugar para outro aluno.',
+          ]
+        : [
+            '⚠️ *Seu nome foi retirado da aula*',
+            '',
+            `Olá, *${ctx.student.name}*!`,
+            'Informamos que a equipe da escolinha retirou seu nome da lista de alunos da aula abaixo:',
+            '',
+            `📍 *Local:* ${ARENA_NAME}`,
+            `🏟️ *Quadra:* ${ctx.courtName}`,
+            `📅 *Data:* ${formattedDate}`,
+            `⏰ *Horário:* ${ctx.startTime} às ${ctx.endTime}`,
+            `⭐ *Nível:* ${levelLabel}`,
+            '',
+            'Em caso de dúvida, entre em contato com a coordenação da escolinha.',
+          ];
+
+    if (this.appUrl) {
+      lines.push('', `🔗 Acesse suas aulas: ${this.appUrl}`);
+    }
+
+    return this.sendTextMessage(normalizedPhone, lines.join('\n'));
+  }
+
+  async notifyCheckinOpened(
+    ctx: CheckinOpenedWhatsAppContext,
+  ): Promise<boolean> {
+    if (ctx.classes.length === 0) return false;
+
+    const normalizedPhone = this.normalizePhoneNumber(ctx.student.phone);
+    if (!normalizedPhone) {
+      this.logger.warn(
+        `Aluno "${ctx.student.name}" sem telefone/WhatsApp válido para aviso de check-in liberado — envio ignorado.`,
+      );
+      return false;
+    }
+
+    let lines: string[];
+
+    if (ctx.classes.length === 1) {
+      const item = ctx.classes[0];
+      const formattedDate = this.formatDatePtBR(item.date);
+      const coachText = item.coachName?.trim();
+      lines = [
+        '🔔 *Check-in liberado para a aula!*',
+        '',
+        `Olá, *${ctx.student.name}*!`,
+        'O check-in para uma aula do seu nível acabou de abrir. Garanta já a sua vaga:',
+        '',
+        `📍 *Local:* ${ARENA_NAME}`,
+        `🏟️ *Quadra:* ${item.courtName}`,
+        `📅 *Data:* ${formattedDate}`,
+        `⏰ *Horário:* ${item.startTime} às ${item.endTime}`,
+        `⭐ *Nível:* ${item.classLevel}`,
+        ...(coachText ? [`👨‍🏫 *Professor:* ${coachText}`] : []),
+      ];
+    } else {
+      const levelLabel = ctx.classes[0].classLevel;
+      const classLines = ctx.classes.map((item) => {
+        const formattedDate = this.formatDatePtBR(item.date);
+        const coachSuffix = item.coachName?.trim()
+          ? ` — Prof. ${item.coachName.trim()}`
+          : '';
+        return `• *${formattedDate} (${item.startTime} às ${item.endTime})* — ${item.courtName}${coachSuffix}`;
+      });
+      lines = [
+        '🔔 *Check-in liberado para aulas do seu nível!*',
+        '',
+        `Olá, *${ctx.student.name}*!`,
+        `O check-in acabou de abrir para *${ctx.classes.length} aulas* de *${levelLabel}* na ${ARENA_NAME}:`,
+        '',
+        ...classLines,
+      ];
+    }
+
+    if (this.appUrl) {
+      lines.push('', `🔗 Faça seu check-in agora: ${this.appUrl}`);
     }
 
     return this.sendTextMessage(normalizedPhone, lines.join('\n'));
@@ -266,7 +499,7 @@ export class WhatsAppService {
       }
 
       this.logger.log(
-        `Notificação de vaga confirmada enviada via WhatsApp (Evolution API) para ${number}.`,
+        `Mensagem enviada via WhatsApp (Evolution API) para ${number}.`,
       );
       return true;
     } catch (error) {
