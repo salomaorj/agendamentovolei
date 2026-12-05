@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { RouterLink } from 'vue-router';
 import Button from 'primevue/button';
 import DatePicker from 'primevue/datepicker';
@@ -36,6 +36,38 @@ import StudentClassModal from '../components/StudentClassModal.vue';
 import CoachClassModal from '../components/CoachClassModal.vue';
 
 const SCHEDULE_LEVEL_FILTER_KEY = 'escolinha_bernard_schedule_level_filter';
+
+function getBrasiliaTimeParts(referenceDate: Date = new Date()): {
+  dateISO: string;
+  hour: number;
+  minute: number;
+  totalMinutes: number;
+  label: string;
+} {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Sao_Paulo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(referenceDate);
+
+  const get = (type: string) =>
+    parts.find((p) => p.type === type)?.value ?? '00';
+  const rawHour = Number(get('hour'));
+  const hour = rawHour === 24 ? 0 : rawHour;
+  const minute = Number(get('minute'));
+
+  return {
+    dateISO: `${get('year')}-${get('month')}-${get('day')}`,
+    hour,
+    minute,
+    totalMinutes: hour * 60 + minute,
+    label: `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`,
+  };
+}
 
 function loadSavedLevelFilter(): ClassLevel | null {
   try {
@@ -82,7 +114,10 @@ const hours = Array.from(
   (_, i) => START_HOUR + i,
 );
 
-const selectedDateISO = ref<string>(formatDateISO(new Date()));
+const nowTime = ref(getBrasiliaTimeParts());
+let clockTimer: ReturnType<typeof setInterval> | null = null;
+
+const selectedDateISO = ref<string>(nowTime.value.dateISO);
 const selectedDateObj = computed({
   get: () => parseDateISO(selectedDateISO.value),
   set: (val: Date | null) => {
@@ -95,6 +130,11 @@ const selectedDateObj = computed({
 const schedule = ref<DailyScheduleResponse | null>(null);
 const stats = ref<StatsResponse | null>(null);
 const loading = ref(true);
+
+const scheduleScrollRef = ref<HTMLElement | null>(null);
+const pendingScrollFocus = ref<'current' | 'top' | 'preserve'>('current');
+const lastLoadedDateISO = ref<string | null>(null);
+const savedScrollTop = ref<number>(0);
 
 const selectedCourtId = ref<string | null>(null);
 const selectedLevel = ref<ClassLevel | null>(loadSavedLevelFilter());
@@ -109,9 +149,45 @@ const formattedLongDate = computed(() =>
   formatDateLongPtBR(selectedDateISO.value),
 );
 
-const isToday = computed(
-  () => selectedDateISO.value === formatDateISO(new Date()),
-);
+const isToday = computed(() => selectedDateISO.value === nowTime.value.dateISO);
+
+const showCurrentTimeIndicator = computed(() => {
+  if (!isToday.value) return false;
+  const mins = nowTime.value.totalMinutes;
+  return mins >= START_HOUR * 60 && mins <= END_HOUR * 60;
+});
+
+const currentTimeTopPx = computed(() => {
+  const offsetMins = nowTime.value.totalMinutes - START_HOUR * 60;
+  return Math.max(0, (offsetMins / 60) * HOUR_HEIGHT);
+});
+
+function getCurrentHourScrollTop(): number {
+  const currentHour = nowTime.value.hour;
+  const targetHour = Math.max(START_HOUR, Math.min(END_HOUR - 1, currentHour));
+  return (targetHour - START_HOUR) * HOUR_HEIGHT;
+}
+
+function applyScheduleScrollFocus(behavior: ScrollBehavior = 'auto') {
+  const container = scheduleScrollRef.value;
+  if (!container) return;
+
+  if (pendingScrollFocus.value === 'preserve') {
+    container.scrollTop = savedScrollTop.value;
+    return;
+  }
+
+  const targetTop =
+    pendingScrollFocus.value === 'current' && isToday.value
+      ? getCurrentHourScrollTop()
+      : 0;
+
+  if (behavior === 'smooth') {
+    container.scrollTo({ top: targetTop, behavior: 'smooth' });
+  } else {
+    container.scrollTop = targetTop;
+  }
+}
 
 const courtsList = computed<CourtDailySchedule[]>(
   () => schedule.value?.courts ?? [],
@@ -200,6 +276,13 @@ async function handleLeaveWaitlist(booking: Booking) {
 }
 
 async function fetchData() {
+  if (
+    lastLoadedDateISO.value === selectedDateISO.value &&
+    scheduleScrollRef.value
+  ) {
+    savedScrollTop.value = scheduleScrollRef.value.scrollTop;
+  }
+
   loading.value = true;
   try {
     const [scheduleData, statsData] = await Promise.all([
@@ -210,6 +293,7 @@ async function fetchData() {
     ]);
     schedule.value = scheduleData;
     stats.value = statsData;
+    lastLoadedDateISO.value = selectedDateISO.value;
   } catch (err) {
     toast.add({
       severity: 'error',
@@ -219,6 +303,9 @@ async function fetchData() {
     });
   } finally {
     loading.value = false;
+    await nextTick();
+    applyScheduleScrollFocus('auto');
+    pendingScrollFocus.value = 'preserve';
   }
 }
 
@@ -231,7 +318,15 @@ function goNextDay() {
 }
 
 function goToday() {
-  selectedDateISO.value = formatDateISO(new Date());
+  nowTime.value = getBrasiliaTimeParts();
+  const todayISO = nowTime.value.dateISO;
+  if (selectedDateISO.value === todayISO) {
+    pendingScrollFocus.value = 'current';
+    applyScheduleScrollFocus('smooth');
+    pendingScrollFocus.value = 'preserve';
+    return;
+  }
+  selectedDateISO.value = todayISO;
 }
 
 function handleSlotClick(courtSchedule: CourtDailySchedule, hour: number) {
@@ -405,7 +500,14 @@ watch(
   { immediate: true },
 );
 
-watch([selectedDateISO, isAuthenticated, isStaff], () => {
+watch(selectedDateISO, (nextDate) => {
+  nowTime.value = getBrasiliaTimeParts();
+  pendingScrollFocus.value =
+    nextDate === nowTime.value.dateISO ? 'current' : 'top';
+  fetchData();
+});
+
+watch([isAuthenticated, isStaff], () => {
   fetchData();
 });
 
@@ -417,7 +519,19 @@ watch(
 );
 
 onMounted(() => {
+  nowTime.value = getBrasiliaTimeParts();
+  pendingScrollFocus.value = isToday.value ? 'current' : 'top';
   fetchData();
+  clockTimer = setInterval(() => {
+    nowTime.value = getBrasiliaTimeParts();
+  }, 60_000);
+});
+
+onBeforeUnmount(() => {
+  if (clockTimer) {
+    clearInterval(clockTimer);
+    clockTimer = null;
+  }
 });
 </script>
 
@@ -1027,202 +1141,219 @@ onMounted(() => {
           </div>
         </div>
 
-        <!-- Timeline Rows -->
-        <div class="schedule-body">
-          <div class="time-axis">
-            <div
-              v-for="hour in hours"
-              :key="`axis-${hour}`"
-              class="time-axis-cell"
-            >
-              {{ minutesToTime(hour * 60) }}
-            </div>
-          </div>
-
-          <div
-            :key="`lane-${activeCourtSchedule.court._id}`"
-            class="court-lane"
-            :class="{
-              'is-maintenance':
-                activeCourtSchedule.court.status === 'maintenance',
-            }"
-          >
-            <!-- Background 1-hour slots -->
-            <div
-              v-for="hour in hours"
-              :key="`slot-${activeCourtSchedule.court._id}-${hour}`"
-              class="slot-cell"
-              :class="{ 'is-readonly': !isAdmin }"
-              @click="handleSlotClick(activeCourtSchedule, hour)"
-            >
-              <span
-                v-if="
-                  isAdmin && activeCourtSchedule.court.status === 'available'
-                "
-                class="slot-hint tabular-nums"
-              >
-                <i class="pi pi-plus-circle" />
-                Criar aula {{ minutesToTime(hour * 60) }} –
-                {{ minutesToTime((hour + 1) * 60) }}
-              </span>
-            </div>
-
-            <!-- Maintenance banner if blocked -->
-            <div
-              v-if="activeCourtSchedule.court.status === 'maintenance'"
-              class="maintenance-overlay"
-            >
-              <i
-                class="pi pi-wrench"
-                style="font-size: 1.5rem; color: #c87a19; margin-bottom: 0.4rem"
-              />
-              <div style="font-weight: 700; color: var(--ink-900)">
-                {{ activeCourtSchedule.court.name }} em Manutenção
-              </div>
+        <!-- Scrollable Timeline Rows (auto-focused on current hour for today) -->
+        <div ref="scheduleScrollRef" class="schedule-body-scroll">
+          <div class="schedule-body">
+            <div class="time-axis">
               <div
-                style="
-                  font-size: 0.82rem;
-                  color: var(--ink-500);
-                  margin-top: 0.2rem;
-                "
+                v-for="hour in hours"
+                :key="`axis-${hour}`"
+                class="time-axis-cell"
+                :class="{ 'is-current-hour': isToday && hour === nowTime.hour }"
               >
-                {{
-                  activeCourtSchedule.court.maintenanceNote ||
-                  'Indisponível temporariamente para aulas.'
-                }}
+                <span>{{ minutesToTime(hour * 60) }}</span>
+                <span
+                  v-if="isToday && hour === nowTime.hour"
+                  class="current-hour-tag tabular-nums"
+                >
+                  {{ nowTime.label }}
+                </span>
               </div>
             </div>
 
-            <!-- Positioned Hourly Class Blocks -->
             <div
-              v-for="booking in activeCourtBookings"
-              :key="booking._id"
-              class="booking-block"
-              :class="{ 'is-cancelled-block': booking.status === 'cancelled' }"
-              :style="
-                getBookingStyle(booking, activeCourtSchedule.court.number)
-              "
-              @click.stop="handleBookingClick(booking)"
+              :key="`lane-${activeCourtSchedule.court._id}`"
+              class="court-lane"
+              :class="{
+                'is-maintenance':
+                  activeCourtSchedule.court.status === 'maintenance',
+              }"
             >
-              <div class="booking-block-top">
-                <div class="booking-block-primary">
-                  <span
-                    class="booking-status-dot"
-                    :style="{ background: getStatusDotColor(booking.status) }"
-                    v-tooltip.top="getStatusMeta(booking.status).label"
-                  />
+              <!-- Background 1-hour slots -->
+              <div
+                v-for="hour in hours"
+                :key="`slot-${activeCourtSchedule.court._id}-${hour}`"
+                class="slot-cell"
+                :class="{ 'is-readonly': !isAdmin }"
+                @click="handleSlotClick(activeCourtSchedule, hour)"
+              >
+                <span
+                  v-if="
+                    isAdmin && activeCourtSchedule.court.status === 'available'
+                  "
+                  class="slot-hint tabular-nums"
+                >
+                  <i class="pi pi-plus-circle" />
+                  Criar aula {{ minutesToTime(hour * 60) }} –
+                  {{ minutesToTime((hour + 1) * 60) }}
+                </span>
+              </div>
 
-                  <template v-if="booking.status === 'cancelled'">
-                    <span class="booking-team-name" style="color: #a92626">
-                      <i
-                        class="pi pi-ban"
-                        style="font-size: 0.74rem; margin-right: 0.2rem"
-                      />
-                      Aula Cancelada
+              <!-- Current Time Indicator Line (today, 06:00–22:00 Brasília) -->
+              <div
+                v-if="showCurrentTimeIndicator"
+                class="current-time-line"
+                :style="{ top: `${currentTimeTopPx}px` }"
+                aria-hidden="true"
+              />
+
+              <!-- Maintenance banner if blocked -->
+              <div
+                v-if="activeCourtSchedule.court.status === 'maintenance'"
+                class="maintenance-overlay"
+              >
+                <i
+                  class="pi pi-wrench"
+                  style="font-size: 1.5rem; color: #c87a19; margin-bottom: 0.4rem"
+                />
+                <div style="font-weight: 700; color: var(--ink-900)">
+                  {{ activeCourtSchedule.court.name }} em Manutenção
+                </div>
+                <div
+                  style="
+                    font-size: 0.82rem;
+                    color: var(--ink-500);
+                    margin-top: 0.2rem;
+                  "
+                >
+                  {{
+                    activeCourtSchedule.court.maintenanceNote ||
+                    'Indisponível temporariamente para aulas.'
+                  }}
+                </div>
+              </div>
+
+              <!-- Positioned Hourly Class Blocks -->
+              <div
+                v-for="booking in activeCourtBookings"
+                :key="booking._id"
+                class="booking-block"
+                :class="{ 'is-cancelled-block': booking.status === 'cancelled' }"
+                :style="
+                  getBookingStyle(booking, activeCourtSchedule.court.number)
+                "
+                @click.stop="handleBookingClick(booking)"
+              >
+                <div class="booking-block-top">
+                  <div class="booking-block-primary">
+                    <span
+                      class="booking-status-dot"
+                      :style="{ background: getStatusDotColor(booking.status) }"
+                      v-tooltip.top="getStatusMeta(booking.status).label"
+                    />
+
+                    <template v-if="booking.status === 'cancelled'">
+                      <span class="booking-team-name" style="color: #a92626">
+                        <i
+                          class="pi pi-ban"
+                          style="font-size: 0.74rem; margin-right: 0.2rem"
+                        />
+                        Aula Cancelada
+                      </span>
+                    </template>
+                    <template v-else>
+                      <span class="booking-team-name tabular-nums">
+                        <i
+                          class="pi pi-users"
+                          style="font-size: 0.74rem; margin-right: 0.2rem"
+                        />
+                        {{ getEnrolledCount(booking) }} /
+                        {{ booking.maxStudents || MAX_STUDENTS_PER_CLASS }} alunos
+                      </span>
+                    </template>
+                  </div>
+
+                  <span class="booking-time-pill time-range-nowrap">
+                    {{ booking.startTime }} – {{ booking.endTime }}
+                  </span>
+                </div>
+
+                <div class="booking-badges-row">
+                  <span
+                    class="level-pill"
+                    :style="getClassTypeStyle(booking.classType || 'Aula')"
+                  >
+                    {{ booking.classType || 'Aula' }}
+                  </span>
+                  <span
+                    class="level-pill"
+                    :style="getClassLevelStyle(booking.classLevel || 'Iniciante')"
+                  >
+                    {{ booking.classLevel || 'Iniciante' }}
+                  </span>
+                  <template v-if="booking.status !== 'cancelled'">
+                    <span
+                      v-if="isStudent && isStudentEnrolled(booking)"
+                      class="class-enrolled-pill"
+                    >
+                      Inscrito ✓
                     </span>
-                  </template>
-                  <template v-else>
-                    <span class="booking-team-name tabular-nums">
-                      <i
-                        class="pi pi-users"
-                        style="font-size: 0.74rem; margin-right: 0.2rem"
-                      />
-                      {{ getEnrolledCount(booking) }} /
-                      {{ booking.maxStudents || MAX_STUDENTS_PER_CLASS }} alunos
+                    <span
+                      v-else-if="
+                        isStudent && getStudentWaitlistPosition(booking) > 0
+                      "
+                      class="class-waitlist-pill tabular-nums"
+                    >
+                      Fila #{{ getStudentWaitlistPosition(booking) }}
+                    </span>
+                    <span
+                      v-else-if="
+                        booking.checkinOpensAt &&
+                        new Date(booking.checkinOpensAt).getTime() > Date.now()
+                      "
+                      class="checkin-locked-pill tabular-nums"
+                    >
+                      <i class="pi pi-lock" style="font-size: 0.62rem" />
+                      Abre
+                      {{
+                        new Intl.DateTimeFormat('pt-BR', {
+                          timeZone: 'America/Sao_Paulo',
+                          day: '2-digit',
+                          month: '2-digit',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        }).format(new Date(booking.checkinOpensAt))
+                      }}
+                    </span>
+                    <span
+                      v-else-if="isClassFull(booking)"
+                      class="class-full-pill"
+                    >
+                      {{
+                        getWaitlistCount(booking) > 0
+                          ? `Lotada · +${getWaitlistCount(booking)} fila`
+                          : 'Lotada · Fila'
+                      }}
                     </span>
                   </template>
                 </div>
 
-                <span class="booking-time-pill time-range-nowrap">
-                  {{ booking.startTime }} – {{ booking.endTime }}
-                </span>
-              </div>
-
-              <div class="booking-badges-row">
-                <span
-                  class="level-pill"
-                  :style="getClassTypeStyle(booking.classType || 'Aula')"
-                >
-                  {{ booking.classType || 'Aula' }}
-                </span>
-                <span
-                  class="level-pill"
-                  :style="getClassLevelStyle(booking.classLevel || 'Iniciante')"
-                >
-                  {{ booking.classLevel || 'Iniciante' }}
-                </span>
-                <template v-if="booking.status !== 'cancelled'">
-                  <span
-                    v-if="isStudent && isStudentEnrolled(booking)"
-                    class="class-enrolled-pill"
-                  >
-                    Inscrito ✓
+                <div class="booking-block-meta">
+                  <span class="booking-students-preview">
+                    {{ getStudentsPreview(booking) }}
                   </span>
                   <span
-                    v-else-if="
-                      isStudent && getStudentWaitlistPosition(booking) > 0
+                    v-if="
+                      isStaff && (booking.withdrawalHistory?.length ?? 0) > 0
                     "
-                    class="class-waitlist-pill tabular-nums"
+                    class="booking-meta-extra tabular-nums"
+                    style="color: #9b1c1c; font-weight: 600"
                   >
-                    Fila #{{ getStudentWaitlistPosition(booking) }}
-                  </span>
-                  <span
-                    v-else-if="
-                      booking.checkinOpensAt &&
-                      new Date(booking.checkinOpensAt).getTime() > Date.now()
-                    "
-                    class="checkin-locked-pill tabular-nums"
-                  >
-                    <i class="pi pi-lock" style="font-size: 0.62rem" />
-                    Abre
+                    · {{ booking.withdrawalHistory?.length }}
                     {{
-                      new Intl.DateTimeFormat('pt-BR', {
-                        timeZone: 'America/Sao_Paulo',
-                        day: '2-digit',
-                        month: '2-digit',
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      }).format(new Date(booking.checkinOpensAt))
+                      booking.withdrawalHistory?.length === 1
+                        ? 'saída'
+                        : 'saídas'
                     }}
                   </span>
                   <span
-                    v-else-if="isClassFull(booking)"
-                    class="class-full-pill"
+                    v-if="booking.status !== 'cancelled' && booking.coachName"
+                    class="booking-meta-extra"
                   >
-                    {{
-                      getWaitlistCount(booking) > 0
-                        ? `Lotada · +${getWaitlistCount(booking)} fila`
-                        : 'Lotada · Fila'
-                    }}
+                    · <i class="pi pi-user" style="font-size: 0.68rem" />
+                    {{ booking.coachName }}
                   </span>
-                </template>
-              </div>
-
-              <div class="booking-block-meta">
-                <span class="booking-students-preview">
-                  {{ getStudentsPreview(booking) }}
-                </span>
-                <span
-                  v-if="
-                    isStaff && (booking.withdrawalHistory?.length ?? 0) > 0
-                  "
-                  class="booking-meta-extra tabular-nums"
-                  style="color: #9b1c1c; font-weight: 600"
-                >
-                  · {{ booking.withdrawalHistory?.length }}
-                  {{
-                    booking.withdrawalHistory?.length === 1
-                      ? 'saída'
-                      : 'saídas'
-                  }}
-                </span>
-                <span
-                  v-if="booking.status !== 'cancelled' && booking.coachName"
-                  class="booking-meta-extra"
-                >
-                  · <i class="pi pi-user" style="font-size: 0.68rem" />
-                  {{ booking.coachName }}
-                </span>
+                </div>
               </div>
             </div>
           </div>
