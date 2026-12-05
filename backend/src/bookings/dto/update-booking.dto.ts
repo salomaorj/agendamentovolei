@@ -5,7 +5,7 @@ import { CreateBookingDto } from './create-booking.dto.js';
 export class UpdateBookingDto extends PartialType(CreateBookingDto) {
   @ApiPropertyOptional({
     description:
-      'Quando true em uma aula recorrente, replica os alunos pré-cadastrados e a regra de liberação do check-in para as aulas futuras da série.',
+      'Quando true em uma aula recorrente, aplica todas as alterações (quadra, horários, nível, classificação, professor, status, alunos, check-in e observações) às aulas futuras da série.',
   })
   @IsOptional()
   @IsBoolean()

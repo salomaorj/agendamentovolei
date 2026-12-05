@@ -982,4 +982,185 @@ describe('BookingsService', () => {
       deletedCount: 3,
     });
   });
+
+  it('deve replicar TODOS os campos editados (quadra, horários, nível, tipo, professor, status, alunos e check-in) para todas as aulas futuras da série', async () => {
+    const groupId = 'series-edit-all';
+    const court2Id = new Types.ObjectId();
+    const mockCourt2 = {
+      _id: court2Id,
+      number: 2,
+      name: 'Quadra 2',
+      openTime: '06:00',
+      closeTime: '22:00',
+      status: CourtStatus.AVAILABLE,
+    };
+
+    const existingBooking = {
+      _id: bookingId,
+      court: courtId,
+      students: [studentId],
+      preEnrolledStudents: [studentId],
+      waitlist: [],
+      withdrawalHistory: [],
+      maxStudents: MAX_STUDENTS_PER_CLASS,
+      classLevel: ClassLevel.INICIANTE,
+      classType: 'Aula',
+      date: '2026-12-06',
+      startTime: '18:00',
+      endTime: '19:00',
+      coachName: 'Prof. Antigo',
+      status: BookingStatus.CONFIRMED,
+      cancellationReason: '',
+      notes: 'Obs antiga',
+      recurrenceGroupId: groupId,
+      checkinOpenDaysBefore: null,
+      checkinOpenTime: '',
+      checkinOpensAt: null,
+      save: vi.fn().mockResolvedValue(undefined),
+    };
+
+    const futureOk = {
+      _id: new Types.ObjectId(),
+      court: courtId,
+      students: [studentId],
+      preEnrolledStudents: [studentId],
+      waitlist: [],
+      maxStudents: MAX_STUDENTS_PER_CLASS,
+      classLevel: ClassLevel.INICIANTE,
+      classType: 'Aula',
+      date: '2026-12-08',
+      startTime: '18:00',
+      endTime: '19:00',
+      coachName: 'Prof. Antigo',
+      status: BookingStatus.CONFIRMED,
+      cancellationReason: '',
+      notes: 'Obs antiga',
+      recurrenceGroupId: groupId,
+      checkinOpenDaysBefore: null as number | null,
+      checkinOpenTime: '',
+      checkinOpensAt: null as Date | null,
+      save: vi.fn().mockResolvedValue(undefined),
+    };
+
+    const futureConflict = {
+      _id: new Types.ObjectId(),
+      court: courtId,
+      students: [studentId],
+      preEnrolledStudents: [studentId],
+      waitlist: [],
+      maxStudents: MAX_STUDENTS_PER_CLASS,
+      classLevel: ClassLevel.INICIANTE,
+      classType: 'Aula',
+      date: '2026-12-10',
+      startTime: '18:00',
+      endTime: '19:00',
+      coachName: 'Prof. Antigo',
+      status: BookingStatus.CONFIRMED,
+      cancellationReason: '',
+      notes: 'Obs antiga',
+      recurrenceGroupId: groupId,
+      checkinOpenDaysBefore: null as number | null,
+      checkinOpenTime: '',
+      checkinOpensAt: null as Date | null,
+      save: vi.fn().mockResolvedValue(undefined),
+    };
+
+    mockBookingModel.findById
+      // 1. Load existing booking
+      .mockReturnValueOnce({ exec: vi.fn().mockResolvedValue(existingBooking) })
+      // 2. promoteFromWaitlist -> findById for existingBooking (empty waitlist)
+      .mockReturnValueOnce({
+        populate: vi.fn().mockReturnValue({
+          exec: vi.fn().mockResolvedValue({ ...existingBooking, waitlist: [] }),
+        }),
+      })
+      // 3. Final findOne serialization
+      .mockReturnValueOnce(
+        mockFindByIdWith3Populates({
+          toObject: () => ({
+            ...existingBooking,
+            court: mockCourt2,
+            students: [mockWaitlistFirst],
+          }),
+        }),
+      );
+
+    mockCourtModel.findById.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue(mockCourt2),
+    });
+
+    mockStudentModel.find
+      .mockReturnValueOnce({
+        exec: vi.fn().mockResolvedValue([mockWaitlistFirst]),
+      })
+      .mockReturnValueOnce({
+        exec: vi.fn().mockResolvedValue([mockStudent]),
+      });
+
+    // ensureNoConflicts for existing: no court conflict, no student conflict
+    mockBookingModel.findOne.mockReturnValueOnce({
+      populate: vi.fn().mockReturnValue({
+        exec: vi.fn().mockResolvedValue(null),
+      }),
+    });
+    mockBookingModel.find
+      // ensureNoStudentConflict
+      .mockReturnValueOnce({
+        populate: vi.fn().mockReturnValue({
+          populate: vi.fn().mockReturnValue({
+            exec: vi.fn().mockResolvedValue([]),
+          }),
+        }),
+      })
+      // futureBookings query
+      .mockReturnValueOnce({
+        exec: vi.fn().mockResolvedValue([futureOk, futureConflict]),
+      })
+      // conflicts query for scheduleChanged -> 2026-12-10 conflicts on Quadra 2
+      .mockReturnValueOnce({
+        select: vi.fn().mockReturnValue({
+          exec: vi.fn().mockResolvedValue([{ date: '2026-12-10' }]),
+        }),
+      });
+
+    mockBookingModel.updateOne.mockReturnValue({
+      exec: vi.fn().mockResolvedValue({ modifiedCount: 1 }),
+    });
+
+    const result = (await service.update(bookingId.toString(), {
+      courtId: court2Id.toString(),
+      startTime: '19:00',
+      endTime: '20:00',
+      classLevel: ClassLevel.AVANCADO,
+      coachName: 'Prof. Novo',
+      notes: 'Obs nova',
+      studentIds: [waitlistFirstId.toString()],
+      checkinOpenDaysBefore: 1,
+      checkinOpenTime: '09:00',
+      applyToFutureSeries: true,
+    })) as Record<string, unknown>;
+
+    // Non-conflicting future date got ALL fields updated including court, time, removed old student, added new student
+    expect(futureOk.court).toEqual(court2Id);
+    expect(futureOk.startTime).toBe('19:00');
+    expect(futureOk.endTime).toBe('20:00');
+    expect(futureOk.classLevel).toBe(ClassLevel.AVANCADO);
+    expect(futureOk.coachName).toBe('Prof. Novo');
+    expect(futureOk.notes).toBe('Obs nova');
+    expect(futureOk.students).toEqual([waitlistFirstId]);
+    expect(futureOk.checkinOpenDaysBefore).toBe(1);
+    expect(futureOk.checkinOpenTime).toBe('09:00');
+    expect(futureOk.save).toHaveBeenCalledTimes(1);
+
+    // Conflicting future date kept its old court/time to avoid double-booking, while still receiving other updates
+    expect(futureConflict.court).toEqual(courtId);
+    expect(futureConflict.startTime).toBe('18:00');
+    expect(futureConflict.classLevel).toBe(ClassLevel.AVANCADO);
+    expect(futureConflict.coachName).toBe('Prof. Novo');
+    expect(futureConflict.students).toEqual([waitlistFirstId]);
+    expect(futureConflict.save).toHaveBeenCalledTimes(1);
+
+    expect(result.updatedFutureCount).toBe(2);
+    expect(result.skippedFutureCount).toBe(1);
+  });
 });

@@ -356,18 +356,21 @@ export class BookingsService {
     }
 
     const previousStatus = existing.status;
+    const previousCourtId = existing.court.toString();
+    const previousStartTime = existing.startTime;
+    const previousEndTime = existing.endTime;
     const previousStudentIds = (existing.students ?? []).map((s) =>
       s.toString(),
     );
 
-    const courtId = dto.courtId ?? existing.court.toString();
+    const courtId = dto.courtId ?? previousCourtId;
     const date = dto.date ?? existing.date;
-    const startTime = dto.startTime ?? existing.startTime;
+    const startTime = dto.startTime ?? previousStartTime;
     const endTime =
       dto.endTime ??
-      (dto.startTime !== undefined && dto.startTime !== existing.startTime
+      (dto.startTime !== undefined && dto.startTime !== previousStartTime
         ? this.addOneHour(startTime)
-        : existing.endTime);
+        : previousEndTime);
     const status = dto.status ?? existing.status;
 
     const court = await this.courtModel.findById(courtId).exec();
@@ -449,25 +452,89 @@ export class BookingsService {
 
     await existing.save();
 
-    // Optionally propagate pre-enrolled students & check-in scheduler to future occurrences of this recurring series
+    let updatedFutureCount = 0;
+    let skippedFutureCount = 0;
+
+    // Propagate ALL edited fields to all upcoming occurrences of this recurring series
     if (dto.applyToFutureSeries && existing.recurrenceGroupId) {
+      const { dateISO: todayBrasilia, timeHHMM: nowTimeBrasilia } =
+        this.getBrasiliaNowParts();
+
       const futureBookings = await this.bookingModel
         .find({
           recurrenceGroupId: existing.recurrenceGroupId,
-          date: { $gt: existing.date },
-          status: { $nin: [BookingStatus.CANCELLED, BookingStatus.COMPLETED] },
+          _id: { $ne: existing._id },
+          status: { $ne: BookingStatus.COMPLETED },
+          $or: [
+            { date: { $gt: todayBrasilia } },
+            { date: todayBrasilia, startTime: { $gt: nowTimeBrasilia } },
+          ],
         })
         .exec();
 
+      const scheduleChanged =
+        court._id.toString() !== previousCourtId ||
+        startTime !== previousStartTime ||
+        endTime !== previousEndTime;
+
+      const conflictDateSet = new Set<string>();
+      if (
+        scheduleChanged &&
+        status !== BookingStatus.CANCELLED &&
+        futureBookings.length > 0
+      ) {
+        const futureDates = Array.from(
+          new Set(futureBookings.map((f) => f.date)),
+        );
+        const excludeIds = [existing._id, ...futureBookings.map((f) => f._id)];
+        const conflicts = await this.bookingModel
+          .find({
+            court: court._id,
+            date: { $in: futureDates },
+            _id: { $nin: excludeIds },
+            status: { $ne: BookingStatus.CANCELLED },
+            startTime: { $lt: endTime },
+            endTime: { $gt: startTime },
+          })
+          .select('date')
+          .exec();
+
+        for (const conflict of conflicts) {
+          conflictDateSet.add(conflict.date);
+        }
+      }
+
       const preIds = studentObjectIds.map((idObj) => idObj.toString());
+      const removedPreIdSet = new Set(
+        previousStudentIds.filter((prevId) => !enrolledIdSet.has(prevId)),
+      );
 
       for (const future of futureBookings) {
+        if (scheduleChanged) {
+          if (conflictDateSet.has(future.date)) {
+            skippedFutureCount += 1;
+          } else {
+            future.court = court._id;
+            future.startTime = startTime;
+            future.endTime = endTime;
+          }
+        }
+
         if (dto.classLevel !== undefined) future.classLevel = dto.classLevel;
         if (dto.classType !== undefined) future.classType = dto.classType;
         if (dto.coachName !== undefined) {
           future.coachName = dto.coachName.trim();
         }
         if (dto.notes !== undefined) future.notes = dto.notes.trim();
+
+        if (dto.status !== undefined) {
+          future.status = status;
+          future.cancellationReason =
+            status === BookingStatus.CANCELLED
+              ? existing.cancellationReason
+              : '';
+        }
+
         future.checkinOpenDaysBefore = nextCheckinDaysBefore;
         future.checkinOpenTime = nextCheckinOpenTime;
         future.checkinOpensAt = this.computeCheckinOpensAt(
@@ -479,10 +546,11 @@ export class BookingsService {
 
         if (dto.studentIds !== undefined) {
           future.preEnrolledStudents = studentObjectIds;
-          const currentIds = new Set(
-            (future.students ?? []).map((s) => s.toString()),
+          const keptStudents = (future.students ?? []).filter(
+            (s) => !removedPreIdSet.has(s.toString()),
           );
-          const mergedStudents: Types.ObjectId[] = [...(future.students ?? [])];
+          const currentIds = new Set(keptStudents.map((s) => s.toString()));
+          const mergedStudents: Types.ObjectId[] = [...keptStudents];
           for (const pid of preIds) {
             if (
               !currentIds.has(pid) &&
@@ -498,9 +566,16 @@ export class BookingsService {
             (entry) => !currentIds.has(entry.student.toString()),
           );
         }
-
-        await future.save();
       }
+
+      const CHUNK_SIZE = 20;
+      for (let i = 0; i < futureBookings.length; i += CHUNK_SIZE) {
+        await Promise.all(
+          futureBookings.slice(i, i + CHUNK_SIZE).map((f) => f.save()),
+        );
+      }
+
+      updatedFutureCount = futureBookings.length;
     }
 
     // Send email notifications, record withdrawals, and auto-promote from waitlist
@@ -577,7 +652,15 @@ export class BookingsService {
       }
     }
 
-    return this.findOne(existing._id.toString(), 'admin');
+    const serialized = await this.findOne(existing._id.toString(), 'admin');
+    if (dto.applyToFutureSeries && existing.recurrenceGroupId) {
+      return {
+        ...serialized,
+        updatedFutureCount,
+        skippedFutureCount,
+      };
+    }
+    return serialized;
   }
 
   async updateStatus(

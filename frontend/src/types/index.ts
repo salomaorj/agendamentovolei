@@ -188,6 +188,11 @@ export interface CreateBookingResponse extends Booking {
   skippedDates?: string[];
 }
 
+export interface UpdateBookingResponse extends Booking {
+  updatedFutureCount?: number;
+  skippedFutureCount?: number;
+}
+
 export interface RecurrenceEndUpdateResponse {
   updated: boolean;
   recurrenceGroupId: string;

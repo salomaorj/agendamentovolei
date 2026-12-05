@@ -128,6 +128,9 @@ const isEditing = computed(() => Boolean(state.editingBooking));
 const isEditingRecurring = computed(() =>
   Boolean(state.editingBooking?.recurrenceGroupId),
 );
+const isEditSeriesMode = computed(
+  () => isEditing.value && isEditingRecurring.value && state.editSeriesMode,
+);
 
 const selectedCourt = computed(() =>
   courts.value.find((c) => c._id === form.courtId),
@@ -424,7 +427,9 @@ function hydrateFormFromModalState() {
         ? b.checkinOpenDaysBefore
         : null;
     form.checkinOpenTime = b.checkinOpenTime || '08:00';
-    form.applyToFutureSeries = false;
+    form.applyToFutureSeries = Boolean(
+      state.editSeriesMode && b.recurrenceGroupId,
+    );
     editRecurrenceEndObj.value = b.recurrenceEndDate
       ? parseDateISO(b.recurrenceEndDate)
       : null;
@@ -635,17 +640,40 @@ async function handleSubmit() {
 
   try {
     if (state.editingBooking) {
-      await bookingsApi.update(state.editingBooking._id, payload);
-      toast.add({
-        severity: payload.status === 'cancelled' ? 'warn' : 'success',
-        summary:
-          payload.status === 'cancelled' ? 'Aula cancelada' : 'Aula atualizada',
-        detail:
-          payload.status === 'cancelled'
-            ? payload.cancellationReason || 'Cancelamento registrado.'
-            : `Horário ${payload.startTime}–${payload.endTime} (${payload.studentIds.length}/${MAX_STUDENTS_PER_CLASS} alunos) salvo.`,
-        life: 3200,
-      });
+      const updated = await bookingsApi.update(
+        state.editingBooking._id,
+        payload,
+      );
+      if (payload.applyToFutureSeries) {
+        const futureCount = updated.updatedFutureCount ?? 0;
+        const skippedCount = updated.skippedFutureCount ?? 0;
+        const skippedNote =
+          skippedCount > 0
+            ? ` (${skippedCount} data(s) mantiveram quadra/horário anterior por conflito)`
+            : '';
+        toast.add({
+          severity: skippedCount > 0 ? 'warn' : 'success',
+          summary: 'Recorrência atualizada',
+          detail:
+            futureCount > 0
+              ? `Alterações aplicadas nesta aula e em ${futureCount} aula(s) futura(s) da série${skippedNote}.`
+              : `Aula atualizada (não havia outras aulas futuras nesta série).`,
+          life: 4500,
+        });
+      } else {
+        toast.add({
+          severity: payload.status === 'cancelled' ? 'warn' : 'success',
+          summary:
+            payload.status === 'cancelled'
+              ? 'Aula cancelada'
+              : 'Aula atualizada',
+          detail:
+            payload.status === 'cancelled'
+              ? payload.cancellationReason || 'Cancelamento registrado.'
+              : `Horário ${payload.startTime}–${payload.endTime} (${payload.studentIds.length}/${MAX_STUDENTS_PER_CLASS} alunos) salvo.`,
+          life: 3200,
+        });
+      }
     } else {
       const created = await bookingsApi.create(payload);
       const createdCount = created.createdCount ?? 1;
@@ -749,15 +777,22 @@ function handleDelete(scope: 'single' | 'future' = 'single') {
           "
         >
           {{
-            isEditing
-              ? 'Gerenciar Aula'
-              : isDuplicating
-                ? 'Duplicar Aula'
-                : 'Nova Aula'
+            isEditSeriesMode
+              ? 'Editar Recorrência'
+              : isEditing
+                ? 'Gerenciar Aula'
+                : isDuplicating
+                  ? 'Duplicar Aula'
+                  : 'Nova Aula'
           }}
         </span>
         <Tag
-          v-if="isEditing && state.editingBooking"
+          v-if="isEditSeriesMode"
+          value="Série Futura"
+          severity="info"
+        />
+        <Tag
+          v-else-if="isEditing && state.editingBooking"
           :value="getStatusMeta(state.editingBooking.status).label"
           :severity="getStatusMeta(state.editingBooking.status).severity"
         />
@@ -768,6 +803,13 @@ function handleDelete(scope: 'single' | 'future' = 'single') {
     <form id="booking-form" class="form-grid" @submit.prevent="handleSubmit">
       <Message v-if="errorMessage" severity="error" :closable="false">
         {{ errorMessage }}
+      </Message>
+
+      <Message v-if="isEditSeriesMode" severity="info" :closable="false">
+        <strong>Modo Editar Recorrência:</strong> todas as alterações feitas nos
+        campos abaixo (quadra, horários, classificação, nível, professor,
+        check-in, status, alunos e observações) serão aplicadas automaticamente
+        a <strong>todas as aulas futuras</strong> desta recorrência.
       </Message>
 
       <Message v-if="isDuplicating" severity="info" :closable="false">
@@ -819,7 +861,14 @@ function handleDelete(scope: 'single' | 'future' = 'single') {
             showIcon
             iconDisplay="input"
             class="compact-datepicker"
+            :disabled="isEditSeriesMode"
           />
+          <span
+            v-if="isEditSeriesMode"
+            style="font-size: 0.72rem; color: var(--ink-500)"
+          >
+            Cada aula futura mantém sua própria data
+          </span>
         </div>
       </div>
 
@@ -1136,7 +1185,7 @@ function handleDelete(scope: 'single' | 'future' = 'single') {
         >
           <ToggleSwitch v-model="form.applyToFutureSeries" />
           <span>
-            Aplicar alunos pré-cadastrados e horário de liberação também nas
+            Aplicar todas as alterações feitas nesta aula também em todas as
             aulas futuras desta série
           </span>
         </label>
@@ -1572,8 +1621,12 @@ function handleDelete(scope: 'single' | 'future' = 'single') {
             :label="
               isEditing
                 ? form.status === 'cancelled'
-                  ? 'Confirmar Cancelamento'
-                  : 'Salvar Alterações'
+                  ? form.applyToFutureSeries && isEditingRecurring
+                    ? 'Cancelar Toda a Série Futura'
+                    : 'Confirmar Cancelamento'
+                  : form.applyToFutureSeries && isEditingRecurring
+                    ? 'Salvar em Toda a Série Futura'
+                    : 'Salvar Alterações'
                 : form.repeatDaysOfWeek.length > 0 && recurrenceCount > 1
                   ? `Criar ${recurrenceCount} Aulas Recorrentes`
                   : 'Criar Aula'

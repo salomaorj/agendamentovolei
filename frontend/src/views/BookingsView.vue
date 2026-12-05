@@ -42,6 +42,7 @@ const {
   state: modalState,
   openCreate,
   openEdit,
+  openEditSeries,
   openDuplicate,
 } = useBookingModal();
 const { openExport } = useExportBookingModal();
@@ -548,7 +549,7 @@ onMounted(async () => {
           </template>
         </Column>
 
-        <Column header="Ações" style="width: 280px">
+        <Column header="Ações" style="width: 315px">
           <template #body="{ data }">
             <div style="display: flex; align-items: center; gap: 0.25rem">
               <Button
@@ -613,6 +614,17 @@ onMounted(async () => {
                   size="small"
                   v-tooltip.top="'Editar aula / alunos'"
                   @click="openEdit(data)"
+                />
+                <Button
+                  v-if="data.recurrenceGroupId"
+                  icon="pi pi-replay"
+                  severity="info"
+                  text
+                  rounded
+                  size="small"
+                  aria-label="Editar Recorrência"
+                  v-tooltip.top="'Editar Recorrência (aplicar em todas as aulas futuras)'"
+                  @click="openEditSeries(data)"
                 />
                 <Button
                   icon="pi pi-copy"

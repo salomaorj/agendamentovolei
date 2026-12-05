@@ -27,12 +27,14 @@ export interface BookingModalPreset {
 const state = reactive<{
   visible: boolean;
   editingBooking: Booking | null;
+  editSeriesMode: boolean;
   preset: BookingModalPreset;
   openNonce: number;
   refreshCounter: number;
 }>({
   visible: false,
   editingBooking: null,
+  editSeriesMode: false,
   preset: {},
   openNonce: 0,
   refreshCounter: 0,
@@ -41,6 +43,7 @@ const state = reactive<{
 export function useBookingModal() {
   function openCreate(preset: BookingModalPreset = {}) {
     state.editingBooking = null;
+    state.editSeriesMode = false;
     state.preset = { ...preset };
     state.openNonce += 1;
     state.visible = true;
@@ -48,6 +51,15 @@ export function useBookingModal() {
 
   function openEdit(booking: Booking) {
     state.editingBooking = booking;
+    state.editSeriesMode = false;
+    state.preset = {};
+    state.openNonce += 1;
+    state.visible = true;
+  }
+
+  function openEditSeries(booking: Booking) {
+    state.editingBooking = booking;
+    state.editSeriesMode = Boolean(booking.recurrenceGroupId);
     state.preset = {};
     state.openNonce += 1;
     state.visible = true;
@@ -64,6 +76,7 @@ export function useBookingModal() {
         : booking.status;
 
     state.editingBooking = null;
+    state.editSeriesMode = false;
     state.preset = {
       courtId: booking.court?._id,
       date: booking.date,
@@ -96,6 +109,7 @@ export function useBookingModal() {
 
   function close() {
     state.visible = false;
+    state.editSeriesMode = false;
   }
 
   function notifyChanged() {
@@ -106,6 +120,7 @@ export function useBookingModal() {
     state,
     openCreate,
     openEdit,
+    openEditSeries,
     openDuplicate,
     close,
     notifyChanged,

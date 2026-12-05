@@ -23,6 +23,7 @@ import type {
   RegisterPayload,
   StatsResponse,
   Student,
+  UpdateBookingResponse,
 } from '../types';
 
 export const AUTH_TOKEN_KEY = 'escolinha_bernard_token';
@@ -251,8 +252,11 @@ export const bookingsApi = {
   async update(
     id: string,
     payload: Partial<CreateBookingPayload>,
-  ): Promise<Booking> {
-    const { data } = await api.patch<Booking>(`/bookings/${id}`, payload);
+  ): Promise<UpdateBookingResponse> {
+    const { data } = await api.patch<UpdateBookingResponse>(
+      `/bookings/${id}`,
+      payload,
+    );
     return data;
   },
   async updateRecurrenceEnd(
