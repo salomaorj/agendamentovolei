@@ -325,6 +325,26 @@ export class BookingsController {
     );
   }
 
+  @Post(':id/waitlist/students')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.ADMIN, UserRole.COACH, UserRole.COORDINATOR)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary:
+      '[Admin/Professor/Coordenador] Insere um aluno cadastrado na fila de espera quando a aula estiver lotada (16/16)',
+  })
+  addStudentToWaitlist(
+    @Param('id') id: string,
+    @Body() body: AddStudentToBookingDto,
+    @CurrentUser() user: AuthJwtPayload,
+  ) {
+    return this.bookingsService.addStudentToWaitlistByStaff(
+      id,
+      body.studentId,
+      this.resolveVisibility(user),
+    );
+  }
+
   @Delete(':id/students/:studentId')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(UserRole.ADMIN)

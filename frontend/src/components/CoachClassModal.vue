@@ -71,21 +71,47 @@ const maxStudents = computed(
   () => localBooking.value?.maxStudents || MAX_STUDENTS_PER_CLASS,
 );
 
-const canAddStudent = computed(() => {
+const isClassEditable = computed(() => {
   if (!localBooking.value) return false;
-  if (
-    localBooking.value.status === 'cancelled' ||
-    localBooking.value.status === 'completed'
-  ) {
-    return false;
-  }
-  return enrolledList.value.length < maxStudents.value;
+  return (
+    localBooking.value.status !== 'cancelled' &&
+    localBooking.value.status !== 'completed'
+  );
 });
+
+const isClassFull = computed(
+  () => enrolledList.value.length >= maxStudents.value,
+);
 
 const availableStudentsToAdd = computed(() => {
   const enrolledIds = new Set(enrolledList.value.map((s) => s._id));
-  return allStudents.value.filter((s) => s.active && !enrolledIds.has(s._id));
+  const waitlistedIds = isClassFull.value
+    ? new Set(
+        waitlistEntries.value
+          .map((entry) => entry.student?._id)
+          .filter((id): id is string => Boolean(id)),
+      )
+    : null;
+
+  return allStudents.value.filter(
+    (s) =>
+      s.active &&
+      !enrolledIds.has(s._id) &&
+      (!waitlistedIds || !waitlistedIds.has(s._id)),
+  );
 });
+
+const studentSelectPlaceholder = computed(() =>
+  isClassFull.value
+    ? 'Selecionar aluno para a fila de espera...'
+    : 'Inserir aluno cadastrado nesta aula...',
+);
+
+const studentSelectEmptyMessage = computed(() =>
+  isClassFull.value
+    ? 'Todos os alunos ativos já estão inscritos ou na fila de espera.'
+    : 'Todos os alunos ativos já estão nesta aula.',
+);
 
 function handleExportCurrent() {
   if (!localBooking.value) return;
@@ -105,19 +131,36 @@ async function handleAddStudent() {
   if (!localBooking.value || !selectedStudentId.value) return;
   errorMessage.value = '';
   addingStudent.value = true;
+  const insertingToWaitlist = isClassFull.value;
   try {
-    const updated = await bookingsApi.addStudent(
-      localBooking.value._id,
-      selectedStudentId.value,
-    );
+    const updated = insertingToWaitlist
+      ? await bookingsApi.addStudentToWaitlist(
+          localBooking.value._id,
+          selectedStudentId.value,
+        )
+      : await bookingsApi.addStudent(
+          localBooking.value._id,
+          selectedStudentId.value,
+        );
     localBooking.value = updated;
     selectedStudentId.value = null;
-    toast.add({
-      severity: 'success',
-      summary: 'Aluno inserido na aula',
-      detail: `Turma agora com ${updated.students?.length ?? 0}/${maxStudents.value} alunos.`,
-      life: 3000,
-    });
+
+    if (insertingToWaitlist) {
+      const waitlistCount = updated.waitlist?.length ?? 1;
+      toast.add({
+        severity: 'warn',
+        summary: 'Aluno inserido na fila de espera',
+        detail: `Aula lotada — aluno adicionado na ${waitlistCount}ª posição da fila de espera.`,
+        life: 3600,
+      });
+    } else {
+      toast.add({
+        severity: 'success',
+        summary: 'Aluno inserido na aula',
+        detail: `Turma agora com ${updated.students?.length ?? 0}/${maxStudents.value} alunos.`,
+        life: 3000,
+      });
+    }
     emit('updated', updated);
   } catch (err) {
     errorMessage.value = extractErrorMessage(err);
@@ -202,7 +245,7 @@ async function handleAddStudent() {
         </div>
       </div>
 
-      <!-- Enrolled Students + Professor Add Student Control -->
+      <!-- Enrolled Students + Staff Add Student / Waitlist Control -->
       <div class="staff-section-box">
         <div class="staff-section-header">
           <span>
@@ -211,46 +254,63 @@ async function handleAddStudent() {
           </span>
           <span
             class="capacity-badge tabular-nums"
-            :class="{ 'is-full': enrolledList.length >= maxStudents }"
+            :class="{ 'is-full': isClassFull }"
           >
             {{ enrolledList.length }} / {{ maxStudents }}
           </span>
         </div>
 
-        <div v-if="canAddStudent" class="add-student-row">
-          <Select
-            v-model="selectedStudentId"
-            :options="availableStudentsToAdd"
-            optionLabel="name"
-            optionValue="_id"
-            placeholder="Inserir aluno cadastrado nesta aula..."
-            filter
-            filterPlaceholder="Buscar aluno..."
-            :loading="loadingStudents"
-            emptyMessage="Todos os alunos ativos já estão nesta aula."
-            emptyFilterMessage="Nenhum aluno encontrado."
-            class="add-student-select"
+        <template v-if="isClassEditable">
+          <Message
+            v-if="isClassFull"
+            severity="warn"
+            :closable="false"
+            class="waitlist-insert-notice"
           >
-            <template #option="{ option }">
-              <div class="student-option-row">
-                <span class="student-option-name">{{ option.name }}</span>
-                <span class="level-pill" :style="getClassLevelStyle(option.level)">
-                  {{ option.level }}
-                </span>
-              </div>
-            </template>
-          </Select>
-          <Button
-            type="button"
-            label="Inserir"
-            icon="pi pi-user-plus"
-            size="small"
-            :disabled="!selectedStudentId"
-            :loading="addingStudent"
-            class="add-student-btn"
-            @click="handleAddStudent"
-          />
-        </div>
+            <strong>Aula lotada ({{ enrolledList.length }}/{{ maxStudents }}):</strong>
+            o aluno inserido abaixo ficará na <strong>fila de espera</strong>
+            por ordem de chegada.
+          </Message>
+
+          <div class="add-student-row">
+            <Select
+              v-model="selectedStudentId"
+              :options="availableStudentsToAdd"
+              optionLabel="name"
+              optionValue="_id"
+              :placeholder="studentSelectPlaceholder"
+              filter
+              filterPlaceholder="Buscar aluno..."
+              :loading="loadingStudents"
+              :emptyMessage="studentSelectEmptyMessage"
+              emptyFilterMessage="Nenhum aluno encontrado."
+              class="add-student-select"
+            >
+              <template #option="{ option }">
+                <div class="student-option-row">
+                  <span class="student-option-name">{{ option.name }}</span>
+                  <span
+                    class="level-pill"
+                    :style="getClassLevelStyle(option.level)"
+                  >
+                    {{ option.level }}
+                  </span>
+                </div>
+              </template>
+            </Select>
+            <Button
+              type="button"
+              :label="isClassFull ? 'Inserir na fila' : 'Inserir'"
+              :icon="isClassFull ? 'pi pi-clock' : 'pi pi-user-plus'"
+              :severity="isClassFull ? 'warn' : undefined"
+              size="small"
+              :disabled="!selectedStudentId"
+              :loading="addingStudent"
+              class="add-student-btn"
+              @click="handleAddStudent"
+            />
+          </div>
+        </template>
 
         <div v-if="enrolledList.length > 0" class="student-roster">
           <div
@@ -423,6 +483,10 @@ async function handleAddStudent() {
 .icon-section-danger {
   color: #9b1c1c;
   margin-right: 0.35rem;
+}
+
+.waitlist-insert-notice {
+  margin: 0 0 0.55rem;
 }
 
 .add-student-row {

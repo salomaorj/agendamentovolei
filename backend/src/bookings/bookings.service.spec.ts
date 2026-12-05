@@ -1674,4 +1674,89 @@ describe('BookingsService', () => {
       ],
     });
   });
+
+  it('deve permitir admin/professor/coordenador inserir aluno na fila de espera quando a aula estiver lotada (16/16) e bloquear se ainda houver vagas', async () => {
+    const fullStudentIds = Array.from(
+      { length: MAX_STUDENTS_PER_CLASS },
+      () => new Types.ObjectId(),
+    );
+    const fullBooking = {
+      _id: bookingId,
+      court: courtId,
+      students: fullStudentIds,
+      waitlist: [],
+      maxStudents: MAX_STUDENTS_PER_CLASS,
+      classLevel: ClassLevel.INTERMEDIARIO,
+      date: '2030-06-15',
+      startTime: '19:00',
+      endTime: '20:00',
+      status: BookingStatus.CONFIRMED,
+    };
+
+    mockBookingModel.findById
+      .mockReturnValueOnce({ exec: vi.fn().mockResolvedValue(fullBooking) })
+      .mockReturnValueOnce(
+        mockFindByIdWith3Populates({
+          ...fullBooking,
+          court: mockCourt,
+          waitlist: [
+            { student: mockWaitlistFirst, joinedAt: new Date().toISOString() },
+          ],
+          toObject() {
+            return this;
+          },
+        }),
+      );
+    mockStudentModel.findById.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue(mockWaitlistFirst),
+    });
+    mockBookingModel.find.mockReturnValueOnce({
+      populate: vi.fn().mockReturnValue({
+        populate: vi.fn().mockReturnValue({
+          exec: vi.fn().mockResolvedValue([]),
+        }),
+      }),
+    });
+    mockBookingModel.updateOne.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue({ modifiedCount: 1 }),
+    });
+
+    const updated = (await service.addStudentToWaitlistByStaff(
+      bookingId.toString(),
+      waitlistFirstId.toString(),
+      'coach',
+    )) as { waitlistCount?: number };
+
+    expect(mockBookingModel.updateOne).toHaveBeenCalledWith(
+      {
+        _id: bookingId,
+        'waitlist.student': { $ne: waitlistFirstId },
+      },
+      expect.objectContaining({
+        $push: {
+          waitlist: expect.objectContaining({ student: waitlistFirstId }),
+        },
+      }),
+    );
+    expect(updated.waitlistCount).toBe(1);
+
+    // Reject if class still has available spots
+    mockBookingModel.findById.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue({
+        ...fullBooking,
+        students: fullStudentIds.slice(0, 10),
+      }),
+    });
+    mockStudentModel.findById.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue(mockWaitlistSecond),
+    });
+
+    await expect(
+      service.addStudentToWaitlistByStaff(
+        bookingId.toString(),
+        waitlistSecondId.toString(),
+        'admin',
+      ),
+    ).rejects.toThrow(BadRequestException);
+  });
 });

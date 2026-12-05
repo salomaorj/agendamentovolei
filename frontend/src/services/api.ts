@@ -393,6 +393,16 @@ export const bookingsApi = {
     );
     return data;
   },
+  async addStudentToWaitlist(
+    bookingId: string,
+    studentId: string,
+  ): Promise<Booking> {
+    const { data } = await api.post<Booking>(
+      `/bookings/${bookingId}/waitlist/students`,
+      { studentId },
+    );
+    return data;
+  },
   async removeStudent(bookingId: string, studentId: string): Promise<Booking> {
     const { data } = await api.delete<Booking>(
       `/bookings/${bookingId}/students/${studentId}`,

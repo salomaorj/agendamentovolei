@@ -1242,6 +1242,96 @@ export class BookingsService {
     return this.findOne(bookingId, visibility);
   }
 
+  async addStudentToWaitlistByStaff(
+    bookingId: string,
+    studentId: string,
+    visibility: BookingVisibility = 'coach',
+  ) {
+    if (!isValidObjectId(bookingId) || !isValidObjectId(studentId)) {
+      throw new BadRequestException('ID da aula ou do aluno inválido.');
+    }
+
+    const [booking, student] = await Promise.all([
+      this.bookingModel.findById(bookingId).exec(),
+      this.studentModel.findById(studentId).exec(),
+    ]);
+
+    if (!booking) {
+      throw new NotFoundException('Aula não encontrada.');
+    }
+    if (!student) {
+      throw new NotFoundException('Aluno não encontrado.');
+    }
+    if (!student.active) {
+      throw new BadRequestException(
+        `O aluno "${student.name}" está inativo e não pode ser inserido na fila de espera.`,
+      );
+    }
+    if (booking.status === BookingStatus.CANCELLED) {
+      throw new BadRequestException(
+        'Não é possível inserir alunos na fila de espera de uma aula cancelada.',
+      );
+    }
+    if (booking.status === BookingStatus.COMPLETED) {
+      throw new BadRequestException(
+        'Não é possível inserir alunos na fila de espera de uma aula já concluída.',
+      );
+    }
+
+    const studentIdStr = student._id.toString();
+    const alreadyEnrolled = (booking.students ?? []).some(
+      (id) => id.toString() === studentIdStr,
+    );
+    if (alreadyEnrolled) {
+      throw new ConflictException(
+        `"${student.name}" já está inscrito nesta aula.`,
+      );
+    }
+
+    const alreadyWaitlisted = (booking.waitlist ?? []).some(
+      (entry) => entry.student.toString() === studentIdStr,
+    );
+    if (alreadyWaitlisted) {
+      throw new ConflictException(
+        `"${student.name}" já está na fila de espera desta aula.`,
+      );
+    }
+
+    const maxStudents = booking.maxStudents || MAX_STUDENTS_PER_CLASS;
+    if ((booking.students?.length ?? 0) < maxStudents) {
+      throw new BadRequestException(
+        'Ainda há vagas disponíveis nesta aula. Insira o aluno diretamente na lista de inscritos.',
+      );
+    }
+
+    await this.ensureNoStudentConflict({
+      studentIds: [student._id],
+      date: booking.date,
+      startTime: booking.startTime,
+      endTime: booking.endTime,
+      excludeBookingId: booking._id,
+    });
+
+    const entry: WaitlistEntry = {
+      student: student._id,
+      joinedAt: new Date(),
+    };
+
+    await this.bookingModel
+      .updateOne(
+        {
+          _id: booking._id,
+          'waitlist.student': { $ne: student._id },
+        },
+        {
+          $push: { waitlist: entry },
+        },
+      )
+      .exec();
+
+    return this.findOne(bookingId, visibility);
+  }
+
   async removeStudentFromBooking(bookingId: string, studentId: string) {
     if (!isValidObjectId(bookingId) || !isValidObjectId(studentId)) {
       throw new BadRequestException('ID da aula ou do aluno inválido.');

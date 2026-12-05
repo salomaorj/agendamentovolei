@@ -22,6 +22,7 @@ import {
   CLASS_LEVELS,
   CLASS_TYPES,
   MAX_STUDENTS_PER_CLASS,
+  type Booking,
   type BookingStatus,
   type ClassLevel,
   type ClassType,
@@ -202,6 +203,20 @@ const selectedStudentsList = computed(() => {
 });
 
 const waitlistEntries = computed(() => state.editingBooking?.waitlist ?? []);
+const waitlistStudentIds = computed(() =>
+  waitlistEntries.value
+    .map((entry) => entry.student?._id)
+    .filter((id): id is string => Boolean(id)),
+);
+const serverEnrolledCount = computed(
+  () => state.editingBooking?.students?.length ?? 0,
+);
+const canInsertWaitlist = computed(
+  () =>
+    isEditing.value &&
+    form.status !== 'cancelled' &&
+    form.status !== 'completed',
+);
 const withdrawalHistory = computed(
   () => state.editingBooking?.withdrawalHistory ?? [],
 );
@@ -236,6 +251,11 @@ function handleStudentCreated(created: Student) {
   students.value = [...students.value, created].sort((a, b) =>
     a.name.localeCompare(b.name, 'pt-BR'),
   );
+}
+
+function handleWaitlistUpdated(updated: Booking) {
+  setEditingBooking(updated);
+  notifyChanged();
 }
 
 function handleRecurrenceEndUpdated(recurrenceEndDate: string) {
@@ -936,7 +956,12 @@ function handleDelete(scope: 'single' | 'future' = 'single') {
         :classLevel="form.classLevel"
         :loadingOptions="loadingOptions"
         :resetNonce="state.openNonce"
+        :booking-id="state.editingBooking?._id ?? null"
+        :can-insert-waitlist="canInsertWaitlist"
+        :server-enrolled-count="serverEnrolledCount"
+        :waitlist-student-ids="waitlistStudentIds"
         @student-created="handleStudentCreated"
+        @waitlist-updated="handleWaitlistUpdated"
         @error="errorMessage = $event"
       />
 
