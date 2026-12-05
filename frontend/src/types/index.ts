@@ -24,6 +24,32 @@ export interface AuthUser {
   student?: Pick<Student, '_id' | 'name' | 'phone' | 'email' | 'level' | 'active'> | null;
 }
 
+export interface AdminAccountProfile {
+  userId: string | null;
+  studentId: string | null;
+  name: string;
+  email: string;
+  role: UserRole;
+  active: boolean;
+  hasAccount: boolean;
+  hasPassword: boolean;
+  googleLinked: boolean;
+  student: {
+    _id: string;
+    name: string;
+    phone: string;
+    email: string;
+    level: StudentLevel;
+    notes: string;
+    active: boolean;
+  } | null;
+}
+
+export interface AdminResetPasswordResponse {
+  updated: boolean;
+  accountCreated: boolean;
+}
+
 export interface AuthResponse {
   accessToken: string;
   user: AuthUser;

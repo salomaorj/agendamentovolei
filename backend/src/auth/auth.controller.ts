@@ -15,6 +15,7 @@ import { RegisterDto } from './dto/register.dto.js';
 import { GoogleLoginDto } from './dto/google-login.dto.js';
 import { GoogleRegisterDto } from './dto/google-register.dto.js';
 import { ChangePasswordDto } from './dto/change-password.dto.js';
+import { AdminResetPasswordDto } from './dto/admin-reset-password.dto.js';
 import { CreateCoachDto } from './dto/create-coach.dto.js';
 import { CreateCoordinatorDto } from './dto/create-coordinator.dto.js';
 import { JwtAuthGuard } from './guards/jwt-auth.guard.js';
@@ -90,6 +91,60 @@ export class AuthController {
     @Body() dto: ChangePasswordDto,
   ) {
     return this.authService.changePassword(user.sub, dto);
+  }
+
+  @Get('users/:id/profile')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.ADMIN)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary:
+      '[Admin] Retorna o perfil de um professor, coordenador ou usuário aluno',
+  })
+  adminGetUserProfile(@Param('id') id: string) {
+    return this.authService.adminGetUserProfile(id);
+  }
+
+  @Patch('users/:id/password')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.ADMIN)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary:
+      '[Admin] Altera diretamente a senha de um professor, coordenador ou usuário aluno',
+  })
+  adminResetUserPassword(
+    @Param('id') id: string,
+    @Body() dto: AdminResetPasswordDto,
+  ) {
+    return this.authService.adminResetUserPassword(id, dto);
+  }
+
+  @Get('students/:studentId/profile')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.ADMIN)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary:
+      '[Admin] Retorna o perfil e dados de acesso de um aluno pelo ID do aluno',
+  })
+  adminGetStudentProfile(@Param('studentId') studentId: string) {
+    return this.authService.adminGetStudentProfile(studentId);
+  }
+
+  @Patch('students/:studentId/password')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.ADMIN)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary:
+      '[Admin] Altera (ou define) diretamente a senha de acesso de um aluno',
+  })
+  adminResetStudentPassword(
+    @Param('studentId') studentId: string,
+    @Body() dto: AdminResetPasswordDto,
+  ) {
+    return this.authService.adminResetStudentPassword(studentId, dto);
   }
 
   @Get('coaches')

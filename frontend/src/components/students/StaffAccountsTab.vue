@@ -26,6 +26,8 @@ const {
 const emit = defineEmits<{
   openCreateCoach: [];
   openCreateCoordinator: [];
+  openCoachProfile: [coach: CoachAccount];
+  openCoordinatorProfile: [coordinator: CoordinatorAccount];
   coachesChanged: [];
   coordinatorsChanged: [];
 }>();
@@ -169,6 +171,8 @@ function confirmRemoveCoordinator(coordinator: CoordinatorAccount) {
         v-for="coach in filteredCoaches"
         :key="coach.id"
         class="team-card"
+        :class="{ 'is-clickable-card': isAdmin }"
+        @click="isAdmin && emit('openCoachProfile', coach)"
       >
         <div class="team-card-header">
           <div class="team-identity">
@@ -192,16 +196,28 @@ function confirmRemoveCoordinator(coordinator: CoordinatorAccount) {
         <div class="team-card-footer">
           <span class="staff-status">Acesso ativo</span>
 
-          <Button
-            v-if="isAdmin"
-            icon="pi pi-trash"
-            severity="danger"
-            text
-            rounded
-            size="small"
-            v-tooltip.top="'Remover acesso de professor'"
-            @click="confirmRemoveCoach(coach)"
-          />
+          <div v-if="isAdmin" class="staff-actions">
+            <Button
+              icon="pi pi-user"
+              severity="secondary"
+              text
+              rounded
+              size="small"
+              aria-label="Ver perfil e alterar senha"
+              v-tooltip.top="'Ver perfil e alterar senha'"
+              @click.stop="emit('openCoachProfile', coach)"
+            />
+            <Button
+              icon="pi pi-trash"
+              severity="danger"
+              text
+              rounded
+              size="small"
+              aria-label="Remover acesso de professor"
+              v-tooltip.top="'Remover acesso de professor'"
+              @click.stop="confirmRemoveCoach(coach)"
+            />
+          </div>
         </div>
       </article>
     </div>
@@ -259,7 +275,8 @@ function confirmRemoveCoordinator(coordinator: CoordinatorAccount) {
         <article
           v-for="coordinator in filteredCoordinators"
           :key="coordinator.id"
-          class="team-card"
+          class="team-card is-clickable-card"
+          @click="emit('openCoordinatorProfile', coordinator)"
         >
           <div class="team-card-header">
             <div class="team-identity">
@@ -284,15 +301,28 @@ function confirmRemoveCoordinator(coordinator: CoordinatorAccount) {
           <div class="team-card-footer">
             <span class="staff-status">Acesso ativo</span>
 
-            <Button
-              icon="pi pi-trash"
-              severity="danger"
-              text
-              rounded
-              size="small"
-              v-tooltip.top="'Remover acesso de coordenador'"
-              @click="confirmRemoveCoordinator(coordinator)"
-            />
+            <div class="staff-actions">
+              <Button
+                icon="pi pi-user"
+                severity="secondary"
+                text
+                rounded
+                size="small"
+                aria-label="Ver perfil e alterar senha"
+                v-tooltip.top="'Ver perfil e alterar senha'"
+                @click.stop="emit('openCoordinatorProfile', coordinator)"
+              />
+              <Button
+                icon="pi pi-trash"
+                severity="danger"
+                text
+                rounded
+                size="small"
+                aria-label="Remover acesso de coordenador"
+                v-tooltip.top="'Remover acesso de coordenador'"
+                @click.stop="confirmRemoveCoordinator(coordinator)"
+              />
+            </div>
           </div>
         </article>
       </div>
@@ -312,6 +342,26 @@ function confirmRemoveCoordinator(coordinator: CoordinatorAccount) {
 .search-input {
   min-width: 240px;
   flex: 1;
+}
+
+.is-clickable-card {
+  cursor: pointer;
+  transition:
+    border-color 0.16s ease,
+    box-shadow 0.16s ease,
+    transform 0.16s ease;
+}
+
+.is-clickable-card:hover {
+  border-color: var(--sun-400, #f59e0b);
+  box-shadow: 0 8px 20px rgba(20, 30, 45, 0.07);
+  transform: translateY(-1px);
+}
+
+.staff-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
 }
 
 .coach-avatar {

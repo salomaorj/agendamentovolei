@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, shallowRef } from 'vue';
+import { computed, defineAsyncComponent, onMounted, shallowRef } from 'vue';
 import InputText from 'primevue/inputtext';
 import Select from 'primevue/select';
 import Button from 'primevue/button';
@@ -20,6 +20,11 @@ import StudentModal from '../components/StudentModal.vue';
 import CoachesModal from '../components/CoachesModal.vue';
 import CoordinatorsModal from '../components/CoordinatorsModal.vue';
 import StaffAccountsTab from '../components/students/StaffAccountsTab.vue';
+import type { AdminProfileTarget } from '../components/students/AdminUserProfileModal.vue';
+
+const AdminUserProfileModal = defineAsyncComponent(
+  () => import('../components/students/AdminUserProfileModal.vue'),
+);
 
 const toast = useToast();
 const confirm = useConfirm();
@@ -42,6 +47,30 @@ const studentModalVisible = shallowRef(false);
 const editingStudent = shallowRef<Student | null>(null);
 const coachModalVisible = shallowRef(false);
 const coordinatorModalVisible = shallowRef(false);
+const profileModalVisible = shallowRef(false);
+const profileModalLoaded = shallowRef(false);
+const profileTarget = shallowRef<AdminProfileTarget | null>(null);
+
+function openStudentProfile(student: Student) {
+  if (!isAdmin.value) return;
+  profileTarget.value = { kind: 'student', student };
+  profileModalLoaded.value = true;
+  profileModalVisible.value = true;
+}
+
+function openCoachProfile(coach: CoachAccount) {
+  if (!isAdmin.value) return;
+  profileTarget.value = { kind: 'coach', account: coach };
+  profileModalLoaded.value = true;
+  profileModalVisible.value = true;
+}
+
+function openCoordinatorProfile(coordinator: CoordinatorAccount) {
+  if (!isAdmin.value) return;
+  profileTarget.value = { kind: 'coordinator', account: coordinator };
+  profileModalLoaded.value = true;
+  profileModalVisible.value = true;
+}
 
 const activeFilterOptions = [
   { label: 'Somente ativos', value: 'true' },
@@ -332,7 +361,11 @@ onMounted(() => {
           v-for="student in filteredStudents"
           :key="student._id"
           class="team-card"
-          :class="{ 'is-inactive': !student.active }"
+          :class="{
+            'is-inactive': !student.active,
+            'is-clickable-card': isAdmin,
+          }"
+          @click="isAdmin && openStudentProfile(student)"
         >
           <div class="team-card-header">
             <div class="team-identity">
@@ -385,13 +418,24 @@ onMounted(() => {
 
             <div v-if="isAdmin" class="student-actions">
               <Button
+                icon="pi pi-user"
+                severity="secondary"
+                text
+                rounded
+                size="small"
+                aria-label="Ver perfil e alterar senha"
+                v-tooltip.top="'Ver perfil e alterar senha'"
+                @click.stop="openStudentProfile(student)"
+              />
+              <Button
                 icon="pi pi-pencil"
                 severity="secondary"
                 text
                 rounded
                 size="small"
+                aria-label="Editar aluno"
                 v-tooltip.top="'Editar aluno'"
-                @click="openEditStudent(student)"
+                @click.stop="openEditStudent(student)"
               />
               <Button
                 icon="pi pi-trash"
@@ -399,8 +443,9 @@ onMounted(() => {
                 text
                 rounded
                 size="small"
+                aria-label="Excluir aluno"
                 v-tooltip.top="'Excluir aluno'"
-                @click="confirmDeleteStudent(student)"
+                @click.stop="confirmDeleteStudent(student)"
               />
             </div>
           </div>
@@ -418,6 +463,8 @@ onMounted(() => {
       :is-admin="isAdmin"
       @open-create-coach="coachModalVisible = true"
       @open-create-coordinator="coordinatorModalVisible = true"
+      @open-coach-profile="openCoachProfile"
+      @open-coordinator-profile="openCoordinatorProfile"
       @coaches-changed="fetchCoaches"
       @coordinators-changed="fetchCoordinators"
     />
@@ -439,6 +486,13 @@ onMounted(() => {
       v-if="isAdmin"
       v-model:visible="coordinatorModalVisible"
       @saved="fetchCoordinators"
+    />
+
+    <AdminUserProfileModal
+      v-if="isAdmin && profileModalLoaded"
+      v-model:visible="profileModalVisible"
+      :target="profileTarget"
+      @edit-student="openEditStudent"
     />
   </section>
 </template>
@@ -469,6 +523,20 @@ onMounted(() => {
 
 .filter-active-select {
   min-width: 155px;
+}
+
+.is-clickable-card {
+  cursor: pointer;
+  transition:
+    border-color 0.16s ease,
+    box-shadow 0.16s ease,
+    transform 0.16s ease;
+}
+
+.is-clickable-card:hover {
+  border-color: var(--sun-400, #f59e0b);
+  box-shadow: 0 8px 20px rgba(20, 30, 45, 0.07);
+  transform: translateY(-1px);
 }
 
 .student-identity-text {

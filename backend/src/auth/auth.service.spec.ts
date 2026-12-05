@@ -304,4 +304,126 @@ describe('AuthService (Google OAuth)', () => {
       }),
     ).rejects.toThrow(BadRequestException);
   });
+
+  it('deve permitir ao admin alterar diretamente a senha de um professor ou coordenador', async () => {
+    const coachDoc = {
+      _id: userId,
+      name: 'Prof. Marcos',
+      email: 'marcos@volei.com',
+      role: UserRole.COACH,
+      passwordHash: 'old-hash',
+      hasPassword: true,
+      active: true,
+      save: vi.fn().mockResolvedValue(undefined),
+    };
+
+    MockUserModel.findById.mockReturnValueOnce({
+      select: vi.fn().mockReturnValue({
+        exec: vi.fn().mockResolvedValue(coachDoc),
+      }),
+    });
+
+    const result = await service.adminResetUserPassword(userId.toString(), {
+      newPassword: 'novaSenha123',
+      confirmPassword: 'novaSenha123',
+    });
+
+    expect(result).toEqual({ updated: true, accountCreated: false });
+    expect(coachDoc.passwordHash).not.toBe('old-hash');
+    expect(coachDoc.hasPassword).toBe(true);
+    expect(coachDoc.save).toHaveBeenCalledTimes(1);
+  });
+
+  it('deve rejeitar alteração quando senha e confirmação não conferem', async () => {
+    await expect(
+      service.adminResetUserPassword(userId.toString(), {
+        newPassword: 'novaSenha123',
+        confirmPassword: 'outraSenha456',
+      }),
+    ).rejects.toThrow(BadRequestException);
+  });
+
+  it('deve rejeitar alteração de senha de administrador pela rota administrativa de terceiros', async () => {
+    MockUserModel.findById.mockReturnValueOnce({
+      select: vi.fn().mockReturnValue({
+        exec: vi.fn().mockResolvedValue({
+          _id: userId,
+          role: UserRole.ADMIN,
+        }),
+      }),
+    });
+
+    await expect(
+      service.adminResetUserPassword(userId.toString(), {
+        newPassword: 'novaSenha123',
+        confirmPassword: 'novaSenha123',
+      }),
+    ).rejects.toThrow(BadRequestException);
+  });
+
+  it('deve criar conta de acesso para aluno com e-mail que ainda não tinha usuário ao definir senha', async () => {
+    MockStudentModel.findById.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue({
+        _id: studentId,
+        name: 'Bianca Alves',
+        email: 'bianca@volei.com',
+        phone: '(21) 99999-1111',
+        level: StudentLevel.INICIANTE,
+        active: true,
+      }),
+    });
+    MockUserModel.findOne
+      .mockReturnValueOnce({
+        select: vi.fn().mockReturnValue({
+          exec: vi.fn().mockResolvedValue(null),
+        }),
+      })
+      .mockReturnValueOnce({
+        select: vi.fn().mockReturnValue({
+          exec: vi.fn().mockResolvedValue(null),
+        }),
+      });
+
+    const result = await service.adminResetStudentPassword(
+      studentId.toString(),
+      {
+        newPassword: 'senhaAluno123',
+        confirmPassword: 'senhaAluno123',
+      },
+    );
+
+    expect(result).toEqual({ updated: true, accountCreated: true });
+    expect(savedUserDocs).toHaveLength(1);
+    expect(savedUserDocs[0]).toMatchObject({
+      email: 'bianca@volei.com',
+      role: UserRole.STUDENT,
+      hasPassword: true,
+      student: studentId,
+    });
+  });
+
+  it('deve rejeitar definição de senha para aluno sem e-mail cadastrado', async () => {
+    MockStudentModel.findById.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue({
+        _id: studentId,
+        name: 'Aluno Sem Email',
+        email: '',
+        phone: '(21) 99999-2222',
+        level: StudentLevel.INICIANTE,
+        active: true,
+      }),
+    });
+    MockUserModel.findOne.mockReturnValueOnce({
+      select: vi.fn().mockReturnValue({
+        exec: vi.fn().mockResolvedValue(null),
+      }),
+    });
+
+    await expect(
+      service.adminResetStudentPassword(studentId.toString(), {
+        newPassword: 'senhaAluno123',
+        confirmPassword: 'senhaAluno123',
+      }),
+    ).rejects.toThrow(BadRequestException);
+  });
 });

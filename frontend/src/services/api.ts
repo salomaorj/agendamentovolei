@@ -1,5 +1,7 @@
 import axios, { AxiosError } from 'axios';
 import type {
+  AdminAccountProfile,
+  AdminResetPasswordResponse,
   AuthResponse,
   AuthUser,
   Booking,
@@ -168,6 +170,46 @@ export const authApi = {
   },
   async removeCoordinator(id: string): Promise<void> {
     await api.delete(`/auth/coordinators/${id}`);
+  },
+  async getAdminUserProfile(
+    userId: string,
+    signal?: AbortSignal,
+  ): Promise<AdminAccountProfile> {
+    const { data } = await api.get<AdminAccountProfile>(
+      `/auth/users/${userId}/profile`,
+      { signal },
+    );
+    return data;
+  },
+  async adminResetUserPassword(
+    userId: string,
+    payload: { newPassword: string; confirmPassword: string },
+  ): Promise<AdminResetPasswordResponse> {
+    const { data } = await api.patch<AdminResetPasswordResponse>(
+      `/auth/users/${userId}/password`,
+      payload,
+    );
+    return data;
+  },
+  async getAdminStudentProfile(
+    studentId: string,
+    signal?: AbortSignal,
+  ): Promise<AdminAccountProfile> {
+    const { data } = await api.get<AdminAccountProfile>(
+      `/auth/students/${studentId}/profile`,
+      { signal },
+    );
+    return data;
+  },
+  async adminResetStudentPassword(
+    studentId: string,
+    payload: { newPassword: string; confirmPassword: string },
+  ): Promise<AdminResetPasswordResponse> {
+    const { data } = await api.patch<AdminResetPasswordResponse>(
+      `/auth/students/${studentId}/password`,
+      payload,
+    );
+    return data;
   },
 };
 

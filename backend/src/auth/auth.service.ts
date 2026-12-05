@@ -20,6 +20,7 @@ import {
 import { LoginDto } from './dto/login.dto.js';
 import { RegisterDto } from './dto/register.dto.js';
 import { ChangePasswordDto } from './dto/change-password.dto.js';
+import { AdminResetPasswordDto } from './dto/admin-reset-password.dto.js';
 import { CreateCoachDto } from './dto/create-coach.dto.js';
 import { CreateCoordinatorDto } from './dto/create-coordinator.dto.js';
 import { GoogleRegisterDto } from './dto/google-register.dto.js';
@@ -344,6 +345,201 @@ export class AuthService {
     await user.save();
 
     return { updated: true };
+  }
+
+  async adminGetUserProfile(userId: string) {
+    if (!isValidObjectId(userId)) {
+      throw new BadRequestException('ID de usuário inválido.');
+    }
+
+    const user = await this.userModel.findById(userId).exec();
+    if (!user) {
+      throw new NotFoundException('Usuário não encontrado.');
+    }
+    if (user.role === UserRole.ADMIN) {
+      throw new BadRequestException(
+        'Para alterar sua própria senha de administrador, use o menu "Meu Perfil".',
+      );
+    }
+
+    let student: StudentDocument | null = null;
+    if (user.role === UserRole.STUDENT && user.student) {
+      student = await this.studentModel.findById(user.student).exec();
+    }
+
+    return {
+      userId: user._id.toString(),
+      studentId: student
+        ? student._id.toString()
+        : (user.student?.toString() ?? null),
+      name: student?.name ?? user.name,
+      email: user.email,
+      role: user.role,
+      active: user.active,
+      hasAccount: true,
+      hasPassword: user.hasPassword !== false,
+      googleLinked: Boolean(user.googleId),
+      student: student
+        ? {
+            _id: student._id.toString(),
+            name: student.name,
+            phone: student.phone,
+            email: student.email,
+            level: student.level,
+            notes: student.notes ?? '',
+            active: student.active,
+          }
+        : null,
+    };
+  }
+
+  async adminResetUserPassword(userId: string, dto: AdminResetPasswordDto) {
+    if (!isValidObjectId(userId)) {
+      throw new BadRequestException('ID de usuário inválido.');
+    }
+    this.assertPasswordConfirmation(dto);
+
+    const user = await this.userModel
+      .findById(userId)
+      .select('+passwordHash')
+      .exec();
+
+    if (!user) {
+      throw new NotFoundException('Usuário não encontrado.');
+    }
+    if (user.role === UserRole.ADMIN) {
+      throw new BadRequestException(
+        'Não é permitido alterar senha de administradores por esta rota.',
+      );
+    }
+
+    user.passwordHash = await hashPassword(dto.newPassword);
+    user.hasPassword = true;
+    await user.save();
+
+    return { updated: true, accountCreated: false };
+  }
+
+  async adminGetStudentProfile(studentId: string) {
+    if (!isValidObjectId(studentId)) {
+      throw new BadRequestException('ID do aluno inválido.');
+    }
+
+    const student = await this.studentModel.findById(studentId).exec();
+    if (!student) {
+      throw new NotFoundException('Aluno não encontrado.');
+    }
+
+    const normalizedEmail = (student.email ?? '').trim().toLowerCase();
+    let user = await this.userModel.findOne({ student: student._id }).exec();
+    if (!user && normalizedEmail) {
+      const userByEmail = await this.userModel
+        .findOne({ email: normalizedEmail })
+        .exec();
+      if (userByEmail && userByEmail.role === UserRole.STUDENT) {
+        user = userByEmail;
+      }
+    }
+
+    return {
+      userId: user ? user._id.toString() : null,
+      studentId: student._id.toString(),
+      name: student.name,
+      email: user?.email ?? normalizedEmail,
+      role: UserRole.STUDENT,
+      active: student.active,
+      hasAccount: Boolean(user),
+      hasPassword: user ? user.hasPassword !== false : false,
+      googleLinked: Boolean(user?.googleId),
+      student: {
+        _id: student._id.toString(),
+        name: student.name,
+        phone: student.phone,
+        email: student.email,
+        level: student.level,
+        notes: student.notes ?? '',
+        active: student.active,
+      },
+    };
+  }
+
+  async adminResetStudentPassword(
+    studentId: string,
+    dto: AdminResetPasswordDto,
+  ) {
+    if (!isValidObjectId(studentId)) {
+      throw new BadRequestException('ID do aluno inválido.');
+    }
+    this.assertPasswordConfirmation(dto);
+
+    const student = await this.studentModel.findById(studentId).exec();
+    if (!student) {
+      throw new NotFoundException('Aluno não encontrado.');
+    }
+
+    const normalizedEmail = (student.email ?? '').trim().toLowerCase();
+    let user = await this.userModel
+      .findOne({ student: student._id })
+      .select('+passwordHash')
+      .exec();
+
+    if (!user && normalizedEmail) {
+      const userByEmail = await this.userModel
+        .findOne({ email: normalizedEmail })
+        .select('+passwordHash')
+        .exec();
+
+      if (userByEmail) {
+        if (userByEmail.role !== UserRole.STUDENT) {
+          throw new ConflictException(
+            'O e-mail deste aluno já está vinculado a uma conta de administrador, professor ou coordenador.',
+          );
+        }
+        user = userByEmail;
+      }
+    }
+
+    if (user) {
+      if (!user.student) {
+        user.student = student._id;
+      }
+      user.passwordHash = await hashPassword(dto.newPassword);
+      user.hasPassword = true;
+      await user.save();
+      return { updated: true, accountCreated: false };
+    }
+
+    if (!normalizedEmail) {
+      throw new BadRequestException(
+        'Este aluno não possui e-mail cadastrado. Cadastre um e-mail no perfil do aluno antes de definir uma senha de acesso.',
+      );
+    }
+
+    const passwordHash = await hashPassword(dto.newPassword);
+    await new this.userModel({
+      name: student.name,
+      email: normalizedEmail,
+      passwordHash,
+      hasPassword: true,
+      role: UserRole.STUDENT,
+      student: student._id,
+      active: student.active,
+    }).save();
+
+    return { updated: true, accountCreated: true };
+  }
+
+  private assertPasswordConfirmation(dto: AdminResetPasswordDto) {
+    if (!dto.newPassword || dto.newPassword.length < 6) {
+      throw new BadRequestException(
+        'A nova senha deve ter ao menos 6 caracteres.',
+      );
+    }
+    if (dto.newPassword !== dto.confirmPassword) {
+      throw new BadRequestException(
+        'A confirmação da nova senha não confere.',
+      );
+    }
   }
 
   async listCoaches() {
