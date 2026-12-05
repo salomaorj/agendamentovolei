@@ -13,6 +13,7 @@ import {
 import { Court, CourtStatus } from '../courts/schemas/court.schema.js';
 import { Student } from '../students/schemas/student.schema.js';
 import { MailService } from '../mail/mail.service.js';
+import { WhatsAppService } from '../whatsapp/whatsapp.service.js';
 
 describe('BookingsService', () => {
   let service: BookingsService;
@@ -36,6 +37,7 @@ describe('BookingsService', () => {
     _id: studentId,
     name: 'Lucas Andrade',
     email: 'lucas@email.com',
+    phone: '(21) 99999-1000',
     active: true,
   };
 
@@ -43,6 +45,7 @@ describe('BookingsService', () => {
     _id: waitlistFirstId,
     name: 'Camila Ferreira',
     email: 'camila@email.com',
+    phone: '(21) 99999-2000',
     active: true,
   };
 
@@ -50,6 +53,7 @@ describe('BookingsService', () => {
     _id: waitlistSecondId,
     name: 'Rafael Mendes',
     email: 'rafael@email.com',
+    phone: '(21) 99999-3000',
     active: true,
   };
 
@@ -82,6 +86,10 @@ describe('BookingsService', () => {
     notifyPromotedFromWaitlist: vi.fn().mockResolvedValue(undefined),
   };
 
+  const mockWhatsAppService = {
+    notifyPromotedFromWaitlist: vi.fn().mockResolvedValue(true),
+  };
+
   function mockFindByIdWith3Populates(resolved: unknown) {
     return {
       populate: vi.fn().mockReturnValue({
@@ -104,6 +112,7 @@ describe('BookingsService', () => {
         { provide: getModelToken(Court.name), useValue: mockCourtModel },
         { provide: getModelToken(Student.name), useValue: mockStudentModel },
         { provide: MailService, useValue: mockMailService },
+        { provide: WhatsAppService, useValue: mockWhatsAppService },
       ],
     }).compile();
 
@@ -432,6 +441,12 @@ describe('BookingsService', () => {
       expect.objectContaining({
         courtName: 'Quadra 1',
         student: { name: 'Camila Ferreira', email: 'camila@email.com' },
+      }),
+    );
+    expect(mockWhatsAppService.notifyPromotedFromWaitlist).toHaveBeenCalledWith(
+      expect.objectContaining({
+        courtName: 'Quadra 1',
+        student: { name: 'Camila Ferreira', phone: '(21) 99999-2000' },
       }),
     );
 

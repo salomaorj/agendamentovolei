@@ -201,8 +201,8 @@ async function handleJoinWaitlist() {
       summary: 'Você entrou na fila de espera!',
       detail:
         pos > 0
-          ? `Você está em ${pos}º lugar. Se alguém sair, você entra automaticamente e recebe um e-mail.`
-          : 'Se alguém sair, você entra automaticamente e recebe um e-mail.',
+          ? `Você está em ${pos}º lugar. Se alguém sair, você entra automaticamente e recebe aviso por WhatsApp e e-mail.`
+          : 'Se alguém sair, você entra automaticamente e recebe aviso por WhatsApp e e-mail.',
       life: 4200,
     });
     emit('updated', updated);
@@ -326,7 +326,7 @@ async function handleLeaveWaitlist() {
           </strong>
           <div class="message-detail">
             Assim que uma vaga abrir, você entra automaticamente na aula e
-            recebe uma notificação por e-mail.
+            recebe uma notificação por WhatsApp e e-mail.
           </div>
         </div>
       </Message>
@@ -341,7 +341,7 @@ async function handleLeaveWaitlist() {
           <div class="message-detail">
             <template v-if="isAuthenticated">
               Entre na fila de espera por ordem de chegada — se alguém sair,
-              você entra automaticamente e é avisado por e-mail.
+              você entra automaticamente e é avisado por WhatsApp e e-mail.
             </template>
             <template v-else>
               Entre ou crie sua conta de aluno para entrar na fila de espera.

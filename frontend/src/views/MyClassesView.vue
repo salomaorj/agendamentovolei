@@ -311,8 +311,8 @@ onMounted(() => {
                 </strong>
               </div>
               <div class="waitlist-hint">
-                Se abrir uma vaga, você entra automaticamente e recebe um e-mail
-                de confirmação.
+                Se abrir uma vaga, você entra automaticamente e recebe uma
+                notificação por WhatsApp e e-mail.
               </div>
             </div>
 

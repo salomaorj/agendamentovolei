@@ -29,6 +29,7 @@ import { CreateBookingDto } from './dto/create-booking.dto.js';
 import { UpdateBookingDto } from './dto/update-booking.dto.js';
 import { QueryBookingDto } from './dto/query-booking.dto.js';
 import { MailService } from '../mail/mail.service.js';
+import { WhatsAppService } from '../whatsapp/whatsapp.service.js';
 
 export type BookingVisibility = 'public' | 'student' | 'coach' | 'admin';
 
@@ -44,6 +45,7 @@ export class BookingsService {
     @InjectModel(Student.name)
     private readonly studentModel: Model<StudentDocument>,
     private readonly mailService: MailService,
+    private readonly whatsAppService: WhatsAppService,
   ) {}
 
   async create(dto: CreateBookingDto) {
@@ -446,6 +448,14 @@ export class BookingsService {
 
     // If admin manually enrolled someone who was on the waitlist, remove them from waitlist
     const enrolledIdSet = new Set(studentObjectIds.map((s) => s.toString()));
+    const previousStudentIdSet = new Set(previousStudentIds);
+    const manuallyPromotedWaitlistIds = (existing.waitlist ?? [])
+      .map((entry) => entry.student.toString())
+      .filter(
+        (waitlistStudentId) =>
+          enrolledIdSet.has(waitlistStudentId) &&
+          !previousStudentIdSet.has(waitlistStudentId),
+      );
     const filteredWaitlist = (existing.waitlist ?? []).filter(
       (entry) => !enrolledIdSet.has(entry.student.toString()),
     );
@@ -880,6 +890,23 @@ export class BookingsService {
           });
         }
       }
+
+      if (
+        manuallyPromotedWaitlistIds.length > 0 &&
+        status !== BookingStatus.CANCELLED &&
+        status !== BookingStatus.COMPLETED
+      ) {
+        const manuallyPromotedStudents = await this.studentModel
+          .find({ _id: { $in: manuallyPromotedWaitlistIds } })
+          .exec();
+        await this.notifyPromotedStudents(manuallyPromotedStudents, {
+          courtName: court.name,
+          date: existing.date,
+          startTime: existing.startTime,
+          endTime: existing.endTime,
+          classLevel: existing.classLevel,
+        });
+      }
     }
 
     const resultId = willRemoveExistingForWeekdayChange
@@ -984,6 +1011,10 @@ export class BookingsService {
       excludeBookingId: booking._id,
     });
 
+    const wasOnWaitlist = (booking.waitlist ?? []).some(
+      (entry) => entry.student.toString() === student._id.toString(),
+    );
+
     const updated = await this.bookingModel
       .findOneAndUpdate(
         {
@@ -1009,6 +1040,17 @@ export class BookingsService {
       throw new BadRequestException(
         `Não foi possível inserir o aluno: a aula atingiu o limite máximo de ${maxStudents} alunos.`,
       );
+    }
+
+    if (wasOnWaitlist) {
+      const court = await this.courtModel.findById(booking.court).exec();
+      await this.notifyPromotedStudents([student], {
+        courtName: court?.name ?? 'Quadra',
+        date: booking.date,
+        startTime: booking.startTime,
+        endTime: booking.endTime,
+        classLevel: booking.classLevel,
+      });
     }
 
     return this.findOne(bookingId, visibility);
@@ -2073,18 +2115,41 @@ export class BookingsService {
     }
 
     const court = booking.court as unknown as Court;
-    for (const student of promoted) {
-      await this.mailService.notifyPromotedFromWaitlist({
-        student: { name: student.name, email: student.email },
-        courtName: court?.name ?? 'Quadra',
-        date: booking.date,
-        startTime: booking.startTime,
-        endTime: booking.endTime,
-        classLevel: booking.classLevel,
-      });
-    }
+    await this.notifyPromotedStudents(promoted, {
+      courtName: court?.name ?? 'Quadra',
+      date: booking.date,
+      startTime: booking.startTime,
+      endTime: booking.endTime,
+      classLevel: booking.classLevel,
+    });
 
     return promoted;
+  }
+
+  private async notifyPromotedStudents(
+    students: Array<Pick<Student, 'name' | 'email' | 'phone'>>,
+    classInfo: {
+      courtName: string;
+      date: string;
+      startTime: string;
+      endTime: string;
+      classLevel?: string;
+    },
+  ): Promise<void> {
+    if (students.length === 0) return;
+
+    await Promise.allSettled(
+      students.flatMap((student) => [
+        this.mailService.notifyPromotedFromWaitlist({
+          student: { name: student.name, email: student.email },
+          ...classInfo,
+        }),
+        this.whatsAppService.notifyPromotedFromWaitlist({
+          student: { name: student.name, phone: student.phone },
+          ...classInfo,
+        }),
+      ]),
+    );
   }
 
   private serializeBookingForVisibility(
