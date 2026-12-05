@@ -872,4 +872,114 @@ describe('BookingsService', () => {
       '2026-12-02T21:00:00.000Z',
     );
   });
+
+  it('deve apagar TODAS as aulas da série que ainda não aconteceram ao usar scope=future (independente da data clicada)', async () => {
+    const groupId = 'series-group-abc';
+    const clickedFutureId = new Types.ObjectId();
+    const todayUpcomingId = new Types.ObjectId();
+    const nextWeekId = new Types.ObjectId();
+
+    mockBookingModel.findById.mockReturnValueOnce({
+      populate: vi.fn().mockReturnValue({
+        populate: vi.fn().mockReturnValue({
+          exec: vi.fn().mockResolvedValue({
+            _id: clickedFutureId,
+            court: mockCourt,
+            students: [],
+            date: '2026-12-18',
+            startTime: '18:00',
+            endTime: '19:00',
+            status: BookingStatus.CONFIRMED,
+            recurrenceGroupId: groupId,
+          }),
+        }),
+      }),
+    });
+
+    mockBookingModel.find.mockReturnValueOnce({
+      sort: vi.fn().mockReturnValue({
+        populate: vi.fn().mockReturnValue({
+          populate: vi.fn().mockReturnValue({
+            exec: vi.fn().mockResolvedValue([
+              {
+                _id: todayUpcomingId,
+                court: mockCourt,
+                students: [mockStudent],
+                date: '2026-12-04',
+                startTime: '20:00',
+                endTime: '21:00',
+                classLevel: ClassLevel.INTERMEDIARIO,
+                status: BookingStatus.CONFIRMED,
+              },
+              {
+                _id: nextWeekId,
+                court: mockCourt,
+                students: [mockStudent],
+                date: '2026-12-11',
+                startTime: '20:00',
+                endTime: '21:00',
+                classLevel: ClassLevel.INTERMEDIARIO,
+                status: BookingStatus.CONFIRMED,
+              },
+              {
+                _id: clickedFutureId,
+                court: mockCourt,
+                students: [mockStudent],
+                date: '2026-12-18',
+                startTime: '20:00',
+                endTime: '21:00',
+                classLevel: ClassLevel.INTERMEDIARIO,
+                status: BookingStatus.CONFIRMED,
+              },
+            ]),
+          }),
+        }),
+      }),
+    });
+
+    mockBookingModel.deleteMany.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue({ deletedCount: 3 }),
+    });
+
+    mockBookingModel.findOne.mockReturnValueOnce({
+      sort: vi.fn().mockReturnValue({
+        select: vi.fn().mockReturnValue({
+          exec: vi.fn().mockResolvedValue({ date: '2026-12-02' }),
+        }),
+      }),
+    });
+
+    mockBookingModel.updateMany.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue({ modifiedCount: 2 }),
+    });
+
+    const res = await service.remove(clickedFutureId.toString(), 'future');
+
+    // Query must filter by Brasília current date/time ($or) instead of existing.date
+    const findQuery = mockBookingModel.find.mock.calls[0][0] as {
+      recurrenceGroupId: string;
+      status: { $ne: BookingStatus };
+      $or: Array<Record<string, unknown>>;
+    };
+    expect(findQuery.recurrenceGroupId).toBe(groupId);
+    expect(findQuery.status).toEqual({ $ne: BookingStatus.COMPLETED });
+    expect(findQuery.$or).toHaveLength(2);
+    expect(findQuery.$or[0]).toHaveProperty('date.$gt');
+    expect(findQuery.$or[1]).toHaveProperty('startTime.$gt');
+
+    expect(mockBookingModel.deleteMany).toHaveBeenCalledWith({
+      _id: { $in: [todayUpcomingId, nextWeekId, clickedFutureId] },
+    });
+    expect(mockBookingModel.updateMany).toHaveBeenCalledWith(
+      { recurrenceGroupId: groupId },
+      { $set: { recurrenceEndDate: '2026-12-02' } },
+    );
+    // Consolidated email sent once for deduplicated student instead of 3 times
+    expect(mockMailService.notifyClassCancelled).toHaveBeenCalledTimes(1);
+    expect(res).toEqual({
+      deleted: true,
+      id: clickedFutureId.toString(),
+      deletedCount: 3,
+    });
+  });
 });

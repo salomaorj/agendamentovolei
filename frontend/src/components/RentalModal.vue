@@ -462,7 +462,7 @@ function handleDelete(scope: 'single' | 'future' = 'single') {
 
   confirm.require({
     message: isFutureScope
-      ? `Deseja apagar o horário de aluguel de ${formatDateShortPtBR(target.date)} e TODOS os horários futuros desta série recorrente?`
+      ? 'Deseja apagar TODOS os horários de aluguel desta série recorrente que ainda não aconteceram? Horários anteriores serão mantidos.'
       : `Deseja apagar permanentemente o horário de aluguel das ${target.startTime}–${target.endTime} na ${target.court?.name ?? 'quadra'}?`,
     header: isFutureScope ? 'Encerrar Série Recorrente' : 'Apagar Aluguel',
     icon: 'pi pi-trash',
@@ -472,7 +472,7 @@ function handleDelete(scope: 'single' | 'future' = 'single') {
       outlined: true,
     },
     acceptProps: {
-      label: isFutureScope ? 'Apagar Este e Futuros' : 'Apagar',
+      label: isFutureScope ? 'Apagar Horários Futuros' : 'Apagar',
       severity: 'danger',
     },
     accept: async () => {
@@ -482,7 +482,9 @@ function handleDelete(scope: 'single' | 'future' = 'single') {
           severity: 'info',
           summary: isFutureScope ? 'Série encerrada' : 'Aluguel apagado',
           detail: isFutureScope
-            ? `${res.deletedCount ?? 1} horário(s) de aluguel removido(s) a partir de ${formatDateShortPtBR(target.date)}.`
+            ? (res.deletedCount ?? 0) > 0
+              ? `${res.deletedCount} horário(s) futuro(s) de aluguel removido(s) desta série.`
+              : 'Não havia horários futuros pendentes nesta série.'
             : 'O horário foi removido da grade de aluguel.',
           life: 3500,
         });

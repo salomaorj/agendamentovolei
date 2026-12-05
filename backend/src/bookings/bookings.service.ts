@@ -1385,22 +1385,41 @@ export class BookingsService {
     }
 
     if (scope === 'future' && existing.recurrenceGroupId) {
+      const { dateISO: todayBrasilia, timeHHMM: nowTimeBrasilia } =
+        this.getBrasiliaNowParts();
+
       const targets = await this.bookingModel
         .find({
           recurrenceGroupId: existing.recurrenceGroupId,
-          date: { $gte: existing.date },
+          status: { $ne: BookingStatus.COMPLETED },
+          $or: [
+            { date: { $gt: todayBrasilia } },
+            { date: todayBrasilia, startTime: { $gt: nowTimeBrasilia } },
+          ],
         })
+        .sort({ date: 1, startTime: 1 })
         .populate('court')
         .populate('students')
         .exec();
+
+      if (targets.length === 0) {
+        return { deleted: true, id, deletedCount: 0 };
+      }
 
       const idsToDelete = targets.map((t) => t._id);
       await this.bookingModel
         .deleteMany({ _id: { $in: idsToDelete } })
         .exec();
 
-      // Update recurrenceEndDate on any remaining earlier occurrences
-      const newEndDate = this.addDaysISO(existing.date, -1);
+      // Update recurrenceEndDate on any remaining earlier occurrences to the last kept date
+      const latestRemaining = await this.bookingModel
+        .findOne({ recurrenceGroupId: existing.recurrenceGroupId })
+        .sort({ date: -1 })
+        .select('date')
+        .exec();
+
+      const newEndDate =
+        latestRemaining?.date ?? this.addDaysISO(todayBrasilia, -1);
       await this.bookingModel
         .updateMany(
           { recurrenceGroupId: existing.recurrenceGroupId },
@@ -1408,27 +1427,45 @@ export class BookingsService {
         )
         .exec();
 
+      // Deduplicate affected students across all removed future occurrences to avoid email spam and HTTP timeouts
+      const affectedStudentMap = new Map<
+        string,
+        { name: string; email?: string }
+      >();
+      let firstAffectedTarget: (typeof targets)[number] | null = null;
+
       for (const target of targets) {
+        if (target.status === BookingStatus.CANCELLED) continue;
         const enrolledStudents = (target.students ?? []) as unknown as Student[];
-        const court = target.court as unknown as Court;
-        if (
-          target.status !== BookingStatus.CANCELLED &&
-          target.status !== BookingStatus.COMPLETED &&
-          enrolledStudents.length > 0
-        ) {
-          await this.mailService.notifyClassCancelled({
-            students: enrolledStudents.map((s) => ({
-              name: s.name,
-              email: s.email,
-            })),
-            courtName: court?.name ?? 'Quadra',
-            date: target.date,
-            startTime: target.startTime,
-            endTime: target.endTime,
-            classLevel: target.classLevel,
-            reason: 'Aula recorrente encerrada e removida da grade pela administração.',
-          });
+        if (enrolledStudents.length === 0) continue;
+
+        if (!firstAffectedTarget) {
+          firstAffectedTarget = target;
         }
+        for (const s of enrolledStudents) {
+          const key =
+            (s as unknown as { _id?: Types.ObjectId | string })._id?.toString() ||
+            s.email ||
+            s.name;
+          if (!affectedStudentMap.has(key)) {
+            affectedStudentMap.set(key, { name: s.name, email: s.email });
+          }
+        }
+      }
+
+      if (firstAffectedTarget && affectedStudentMap.size > 0) {
+        const court = firstAffectedTarget.court as unknown as Court;
+        void this.mailService
+          .notifyClassCancelled({
+            students: Array.from(affectedStudentMap.values()),
+            courtName: court?.name ?? 'Quadra',
+            date: firstAffectedTarget.date,
+            startTime: firstAffectedTarget.startTime,
+            endTime: firstAffectedTarget.endTime,
+            classLevel: firstAffectedTarget.classLevel,
+            reason: `Série recorrente encerrada (${targets.length} aula(s) futura(s) removida(s) pela administração).`,
+          })
+          .catch(() => undefined);
       }
 
       return { deleted: true, id, deletedCount: targets.length };
@@ -2108,6 +2145,33 @@ export class BookingsService {
         `Check-in ainda não liberado. As inscrições abrem automaticamente em ${this.formatBrasiliaDateTime(opensAt)}.`,
       );
     }
+  }
+
+  private getBrasiliaNowParts(referenceDate: Date = new Date()): {
+    dateISO: string;
+    timeHHMM: string;
+  } {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Sao_Paulo',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).formatToParts(referenceDate);
+
+    const get = (type: Intl.DateTimeFormatPartTypes) =>
+      parts.find((p) => p.type === type)?.value ?? '';
+
+    const rawHour = get('hour');
+    const hour = rawHour === '24' ? '00' : rawHour.padStart(2, '0');
+    const minute = get('minute').padStart(2, '0');
+
+    return {
+      dateISO: `${get('year')}-${get('month')}-${get('day')}`,
+      timeHHMM: `${hour}:${minute}`,
+    };
   }
 
   private formatBrasiliaDateTime(date: Date): string {

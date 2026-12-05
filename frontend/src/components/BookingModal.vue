@@ -691,7 +691,7 @@ function handleDelete(scope: 'single' | 'future' = 'single') {
 
   confirm.require({
     message: isFutureScope
-      ? `Deseja apagar a aula de ${formatDateShortPtBR(target.date)} e TODAS as aulas futuras desta série recorrente? Aulas anteriores serão mantidas no histórico.`
+      ? 'Deseja apagar TODAS as aulas desta série recorrente que ainda não aconteceram? Aulas já realizadas serão mantidas no histórico.'
       : `Deseja apagar permanentemente a aula das ${target.startTime}–${target.endTime} na ${target.court?.name ?? 'quadra'}?`,
     header: isFutureScope ? 'Encerrar Série Recorrente' : 'Apagar Aula',
     icon: 'pi pi-trash',
@@ -701,7 +701,7 @@ function handleDelete(scope: 'single' | 'future' = 'single') {
       outlined: true,
     },
     acceptProps: {
-      label: isFutureScope ? 'Apagar Esta e Futuras' : 'Apagar',
+      label: isFutureScope ? 'Apagar Aulas Futuras' : 'Apagar',
       severity: 'danger',
     },
     accept: async () => {
@@ -711,7 +711,9 @@ function handleDelete(scope: 'single' | 'future' = 'single') {
           severity: 'info',
           summary: isFutureScope ? 'Série encerrada' : 'Aula apagada',
           detail: isFutureScope
-            ? `${res.deletedCount ?? 1} aula(s) removida(s) a partir de ${formatDateShortPtBR(target.date)}.`
+            ? (res.deletedCount ?? 0) > 0
+              ? `${res.deletedCount} aula(s) futura(s) removida(s) desta série recorrente.`
+              : 'Não havia aulas futuras pendentes nesta série.'
             : 'O horário foi liberado na grade da quadra.',
           life: 3500,
         });

@@ -747,14 +747,27 @@ export class RentalsService {
     }
 
     if (scope === 'future' && existing.recurrenceGroupId) {
+      const { dateISO: todayBrasilia, timeHHMM: nowTimeBrasilia } =
+        this.getBrasiliaNowParts();
+
       const delRes = await this.rentalModel
         .deleteMany({
           recurrenceGroupId: existing.recurrenceGroupId,
-          date: { $gte: existing.date },
+          $or: [
+            { date: { $gt: todayBrasilia } },
+            { date: todayBrasilia, startTime: { $gt: nowTimeBrasilia } },
+          ],
         })
         .exec();
 
-      const newEndDate = this.addDaysISO(existing.date, -1);
+      const latestRemaining = await this.rentalModel
+        .findOne({ recurrenceGroupId: existing.recurrenceGroupId })
+        .sort({ date: -1 })
+        .select('date')
+        .exec();
+
+      const newEndDate =
+        latestRemaining?.date ?? this.addDaysISO(todayBrasilia, -1);
       await this.rentalModel
         .updateMany(
           { recurrenceGroupId: existing.recurrenceGroupId },
@@ -765,7 +778,7 @@ export class RentalsService {
       return {
         deleted: true,
         id,
-        deletedCount: delRes.deletedCount ?? 1,
+        deletedCount: delRes.deletedCount ?? 0,
       };
     }
 
@@ -945,6 +958,33 @@ export class RentalsService {
     const startMs = this.parseUTCDate(startISO).getTime();
     const endMs = this.parseUTCDate(endISO).getTime();
     return Math.round((endMs - startMs) / (24 * 60 * 60 * 1000));
+  }
+
+  private getBrasiliaNowParts(referenceDate: Date = new Date()): {
+    dateISO: string;
+    timeHHMM: string;
+  } {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Sao_Paulo',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).formatToParts(referenceDate);
+
+    const get = (type: Intl.DateTimeFormatPartTypes) =>
+      parts.find((p) => p.type === type)?.value ?? '';
+
+    const rawHour = get('hour');
+    const hour = rawHour === '24' ? '00' : rawHour.padStart(2, '0');
+    const minute = get('minute').padStart(2, '0');
+
+    return {
+      dateISO: `${get('year')}-${get('month')}-${get('day')}`,
+      timeHHMM: `${hour}:${minute}`,
+    };
   }
 
   private generateRecurringDates(
