@@ -1,12 +1,16 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, shallowRef, watch } from 'vue';
 import Button from 'primevue/button';
 import DatePicker from 'primevue/datepicker';
 import Select from 'primevue/select';
 import Tag from 'primevue/tag';
 import Skeleton from 'primevue/skeleton';
 import { useToast } from 'primevue/usetoast';
-import { extractErrorMessage, rentalsApi } from '../services/api';
+import {
+  extractErrorMessage,
+  isRequestCanceled,
+  rentalsApi,
+} from '../services/api';
 import type {
   CourtDailyRentalSchedule,
   CourtRental,
@@ -41,7 +45,7 @@ const canManageRentals = computed(
   () => isAdmin.value || isCoordinator.value,
 );
 
-const selectedDateISO = ref<string>(formatDateISO(new Date()));
+const selectedDateISO = shallowRef<string>(formatDateISO(new Date()));
 const selectedDateObj = computed({
   get: () => parseDateISO(selectedDateISO.value),
   set: (val: Date | null) => {
@@ -51,13 +55,13 @@ const selectedDateObj = computed({
   },
 });
 
-const schedule = ref<DailyRentalScheduleResponse | null>(null);
-const myRentals = ref<CourtRental[]>([]);
-const loading = ref(true);
+const schedule = shallowRef<DailyRentalScheduleResponse | null>(null);
+const myRentals = shallowRef<CourtRental[]>([]);
+const loading = shallowRef(true);
 
 // null = Todas as quadras
-const selectedCourtId = ref<string | null>(null);
-const staffStatusFilter = ref<RentalStatus | null>(null);
+const selectedCourtId = shallowRef<string | null>(null);
+const staffStatusFilter = shallowRef<RentalStatus | null>(null);
 
 const staffStatusOptions: { label: string; value: RentalStatus }[] = [
   { label: 'Disponível', value: 'available' },
@@ -65,8 +69,10 @@ const staffStatusOptions: { label: string; value: RentalStatus }[] = [
   { label: 'Cancelado', value: 'cancelled' },
 ];
 
-const studentModalVisible = ref(false);
-const selectedStudentRental = ref<CourtRental | null>(null);
+const studentModalVisible = shallowRef(false);
+const selectedStudentRental = shallowRef<CourtRental | null>(null);
+
+let activeController: AbortController | null = null;
 
 const formattedLongDate = computed(() =>
   formatDateLongPtBR(selectedDateISO.value),
@@ -123,15 +129,23 @@ const upcomingMyRentals = computed<CourtRental[]>(() => {
 });
 
 async function fetchData() {
+  activeController?.abort();
+  const controller = new AbortController();
+  activeController = controller;
+
   loading.value = true;
   try {
     const [scheduleData, mineData] = await Promise.all([
-      rentalsApi.getDailySchedule(selectedDateISO.value),
-      isStudent.value ? rentalsApi.listMine() : Promise.resolve([]),
+      rentalsApi.getDailySchedule(selectedDateISO.value, controller.signal),
+      isStudent.value
+        ? rentalsApi.listMine(controller.signal)
+        : Promise.resolve([]),
     ]);
+    if (controller.signal.aborted) return;
     schedule.value = scheduleData;
     myRentals.value = mineData;
   } catch (err) {
+    if (isRequestCanceled(err)) return;
     toast.add({
       severity: 'error',
       summary: 'Erro ao carregar aluguéis',
@@ -139,7 +153,9 @@ async function fetchData() {
       life: 4000,
     });
   } finally {
-    loading.value = false;
+    if (activeController === controller) {
+      loading.value = false;
+    }
   }
 }
 
@@ -185,9 +201,13 @@ watch(
   { immediate: true },
 );
 
-watch([selectedDateISO, isAuthenticated, isStudent, canManageRentals], () => {
-  fetchData();
-});
+watch(
+  [selectedDateISO, isAuthenticated, isStudent, canManageRentals],
+  () => {
+    fetchData();
+  },
+  { immediate: true },
+);
 
 watch(
   () => modalState.refreshCounter,
@@ -196,8 +216,8 @@ watch(
   },
 );
 
-onMounted(() => {
-  fetchData();
+onBeforeUnmount(() => {
+  activeController?.abort();
 });
 </script>
 
@@ -214,7 +234,7 @@ onMounted(() => {
           }}
         </p>
       </div>
-      <div v-if="canManageRentals" style="display: flex; gap: 0.5rem">
+      <div v-if="canManageRentals" class="header-actions">
         <Button
           id="btn-rentals-new"
           label="Criar Aluguel"
@@ -256,12 +276,9 @@ onMounted(() => {
             {{ item.reservedCount === 1 ? 'reservado' : 'reservados' }}
           </span>
         </div>
-        <div
-          class="tabular-nums"
-          style="font-size: 0.78rem; color: var(--ink-500)"
-        >
+        <div class="tabular-nums summary-sub">
           Receita reservada no dia:
-          <strong style="color: var(--ink-900)">
+          <strong class="summary-revenue-strong">
             {{ formatCurrencyBRL(item.reservedRevenue) }}
           </strong>
         </div>
@@ -284,7 +301,7 @@ onMounted(() => {
             {{ schedule?.totalRentals ?? 0 }} reservados
           </span>
         </div>
-        <div style="font-size: 0.78rem; color: var(--ink-500)">
+        <div class="summary-sub">
           Grade exclusiva de aluguel — separada das aulas da escolinha
         </div>
       </div>
@@ -296,17 +313,8 @@ onMounted(() => {
       class="student-day-classes"
     >
       <div class="student-day-classes-header">
-        <div
-          style="
-            display: flex;
-            align-items: center;
-            gap: 0.5rem;
-            flex-wrap: wrap;
-          "
-        >
-          <h2 style="font-size: 1.05rem; font-weight: 800">
-            Minhas Reservas de Quadra
-          </h2>
+        <div class="my-rentals-title-group">
+          <h2 class="my-rentals-title">Minhas Reservas de Quadra</h2>
           <Tag :value="`${upcomingMyRentals.length}`" severity="success" />
         </div>
       </div>
@@ -321,29 +329,26 @@ onMounted(() => {
           <div class="team-card-header">
             <div class="class-card-identity">
               <span
-                class="court-badge-num"
+                class="court-badge-num no-shrink"
                 :class="`court-${item.court?.number ?? 1}`"
-                style="flex-shrink: 0"
               >
                 Q{{ item.court?.number }}
               </span>
-              <div style="min-width: 0">
+              <div class="card-identity-text">
                 <h3 class="class-card-title-row">
                   <span>{{ item.court?.name }}</span>
-                  <span style="color: var(--ink-400)">·</span>
+                  <span class="title-dot">·</span>
                   <span class="time-range-nowrap">
                     {{ item.startTime }} – {{ item.endTime }}
                   </span>
                 </h3>
-                <div style="font-size: 0.78rem; color: var(--ink-500)">
+                <div class="card-sub-meta">
                   {{ formatDateLongPtBR(item.date) }}
                 </div>
               </div>
             </div>
 
-            <span class="class-enrolled-pill" style="flex-shrink: 0">
-              Reservado ✓
-            </span>
+            <span class="class-enrolled-pill no-shrink">Reservado ✓</span>
           </div>
 
           <div class="class-card-pills">
@@ -356,17 +361,12 @@ onMounted(() => {
             />
           </div>
 
-          <div
-            v-if="item.notes"
-            style="font-size: 0.8rem; color: var(--ink-500)"
-          >
+          <div v-if="item.notes" class="card-notes">
             {{ item.notes }}
           </div>
 
           <div class="team-card-footer">
-            <span style="font-size: 0.78rem; color: var(--ink-500)">
-              Toque para ver detalhes
-            </span>
+            <span class="footer-hint">Toque para ver detalhes</span>
             <Button
               label="Ver detalhes"
               icon="pi pi-eye"
@@ -424,10 +424,7 @@ onMounted(() => {
         </div>
 
         <div class="schedule-toolbar-end">
-          <span
-            class="tabular-nums"
-            style="font-size: 0.8rem; color: var(--ink-500); font-weight: 600"
-          >
+          <span class="tabular-nums toolbar-count">
             {{ displayedRentals.length }}
             {{
               canManageRentals
@@ -498,8 +495,7 @@ onMounted(() => {
             <span>{{ courtItem.court.name }}</span>
             <i
               v-if="courtItem.court.status === 'maintenance'"
-              class="pi pi-wrench"
-              style="font-size: 0.74rem; color: #c87a19"
+              class="pi pi-wrench maintenance-tab-icon"
               v-tooltip.top="'Quadra em manutenção'"
             />
             <span class="court-tab-count tabular-nums">
@@ -510,7 +506,7 @@ onMounted(() => {
 
         <div v-if="canManageRentals" class="level-filter-group">
           <label for="rental-filter-status" class="level-filter-label">
-            <i class="pi pi-filter" style="font-size: 0.78rem" />
+            <i class="pi pi-filter filter-label-icon" />
             <span>Status</span>
           </label>
           <Select
@@ -522,7 +518,7 @@ onMounted(() => {
             placeholder="Todos os status"
             showClear
             size="small"
-            style="min-width: 170px"
+            class="status-filter-select"
           />
         </div>
       </div>
@@ -541,36 +537,21 @@ onMounted(() => {
         <div class="rental-empty-icon">
           <i class="pi pi-key" />
         </div>
-        <h3 style="font-size: 1.02rem; font-weight: 800">
+        <h3 class="empty-title">
           {{
             canManageRentals
               ? 'Nenhum horário de aluguel encontrado para este dia'
               : 'Nenhum horário disponível para aluguel neste dia'
           }}
         </h3>
-        <p
-          style="
-            margin: 0.25rem 0 0;
-            max-width: 32rem;
-            font-size: 0.86rem;
-            color: var(--ink-500);
-          "
-        >
+        <p class="empty-description">
           {{
             canManageRentals
               ? 'Clique em "Criar Aluguel" para habilitar um horário avulso ou recorrente nesta data.'
               : 'Experimente selecionar outro dia acima para conferir novos horários liberados pela administração.'
           }}
         </p>
-        <div
-          style="
-            display: flex;
-            gap: 0.5rem;
-            margin-top: 1rem;
-            flex-wrap: wrap;
-            justify-content: center;
-          "
-        >
+        <div class="empty-actions">
           <Button
             v-if="canManageRentals"
             label="Criar Aluguel"
@@ -620,24 +601,20 @@ onMounted(() => {
             <div class="team-card-header">
               <div class="class-card-identity">
                 <span
-                  class="court-badge-num"
+                  class="court-badge-num no-shrink"
                   :class="`court-${rental.court?.number ?? 1}`"
-                  style="flex-shrink: 0"
                 >
                   Q{{ rental.court?.number }}
                 </span>
-                <div style="min-width: 0">
+                <div class="card-identity-text">
                   <h3 class="class-card-title-row">
                     <span>{{ rental.court?.name }}</span>
-                    <span style="color: var(--ink-400)">·</span>
+                    <span class="title-dot">·</span>
                     <span class="time-range-nowrap">
                       {{ rental.startTime }} – {{ rental.endTime }}
                     </span>
                   </h3>
-                  <div
-                    class="tabular-nums"
-                    style="font-size: 0.78rem; color: var(--ink-500)"
-                  >
+                  <div class="tabular-nums card-sub-meta">
                     {{ formatDurationLabel(rental.startTime, rental.endTime) }}
                     ·
                     {{ rental.court?.isCovered ? 'Coberta' : 'Ao ar livre' }}
@@ -647,8 +624,7 @@ onMounted(() => {
 
               <span
                 v-if="rental.status === 'available'"
-                class="rental-available-pill"
-                style="flex-shrink: 0"
+                class="rental-available-pill no-shrink"
               >
                 Disponível
               </span>
@@ -658,8 +634,7 @@ onMounted(() => {
                   isStudent &&
                   isMyRental(rental)
                 "
-                class="class-enrolled-pill"
-                style="flex-shrink: 0"
+                class="class-enrolled-pill no-shrink"
               >
                 Reservado por você ✓
               </span>
@@ -667,7 +642,7 @@ onMounted(() => {
                 v-else
                 :value="getRentalStatusMeta(rental.status).label"
                 :severity="getRentalStatusMeta(rental.status).severity"
-                style="flex-shrink: 0"
+                class="no-shrink"
               />
             </div>
 
@@ -683,7 +658,7 @@ onMounted(() => {
                 v-if="canManageRentals && rental.recurrenceGroupId"
                 class="recurrence-pill"
               >
-                <i class="pi pi-replay" style="font-size: 0.64rem" />
+                <i class="pi pi-replay recurrence-icon" />
                 Recorrente
               </span>
             </div>
@@ -707,14 +682,7 @@ onMounted(() => {
                 isStaff &&
                 rental.reservedByStudent
               "
-              style="
-                display: flex;
-                align-items: center;
-                gap: 0.45rem;
-                font-size: 0.83rem;
-                color: #17664c;
-                font-weight: 600;
-              "
+              class="renter-line"
             >
               <i class="pi pi-user" />
               <span>
@@ -725,18 +693,13 @@ onMounted(() => {
               </span>
             </div>
 
-            <div
-              v-if="rental.notes"
-              style="font-size: 0.82rem; color: var(--ink-600, var(--ink-500))"
-            >
+            <div v-if="rental.notes" class="rental-slot-notes">
               {{ rental.notes }}
             </div>
 
             <div class="team-card-footer">
               <template v-if="canManageRentals">
-                <span style="font-size: 0.78rem; color: var(--ink-500)">
-                  Toque para editar
-                </span>
+                <span class="footer-hint">Toque para editar</span>
                 <Button
                   label="Gerenciar"
                   icon="pi pi-pencil"
@@ -747,9 +710,7 @@ onMounted(() => {
                 />
               </template>
               <template v-else-if="isStudent && rental.status === 'available'">
-                <span style="font-size: 0.78rem; color: var(--ocean-600); font-weight: 600">
-                  Livre para reserva
-                </span>
+                <span class="footer-hint-available">Livre para reserva</span>
                 <Button
                   label="Reservar"
                   icon="pi pi-check"
@@ -758,7 +719,7 @@ onMounted(() => {
                 />
               </template>
               <template v-else>
-                <span style="font-size: 0.78rem; color: var(--ink-500)">
+                <span class="footer-hint">
                   {{
                     !isAuthenticated
                       ? 'Entre para reservar'
@@ -787,3 +748,121 @@ onMounted(() => {
     />
   </section>
 </template>
+
+<style scoped>
+.header-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.summary-sub {
+  font-size: 0.78rem;
+  color: var(--ink-500);
+}
+
+.summary-revenue-strong {
+  color: var(--ink-900);
+}
+
+.my-rentals-title-group {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.my-rentals-title {
+  font-size: 1.05rem;
+  font-weight: 800;
+}
+
+.no-shrink {
+  flex-shrink: 0;
+}
+
+.card-identity-text {
+  min-width: 0;
+}
+
+.title-dot {
+  color: var(--ink-400);
+}
+
+.card-sub-meta {
+  font-size: 0.78rem;
+  color: var(--ink-500);
+}
+
+.card-notes {
+  font-size: 0.8rem;
+  color: var(--ink-500);
+}
+
+.footer-hint {
+  font-size: 0.78rem;
+  color: var(--ink-500);
+}
+
+.footer-hint-available {
+  font-size: 0.78rem;
+  color: var(--ocean-600);
+  font-weight: 600;
+}
+
+.toolbar-count {
+  font-size: 0.8rem;
+  color: var(--ink-500);
+  font-weight: 600;
+}
+
+.maintenance-tab-icon {
+  font-size: 0.74rem;
+  color: #c87a19;
+}
+
+.filter-label-icon {
+  font-size: 0.78rem;
+}
+
+.status-filter-select {
+  min-width: 170px;
+}
+
+.empty-title {
+  font-size: 1.02rem;
+  font-weight: 800;
+}
+
+.empty-description {
+  margin: 0.25rem 0 0;
+  max-width: 32rem;
+  font-size: 0.86rem;
+  color: var(--ink-500);
+}
+
+.empty-actions {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 1rem;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.recurrence-icon {
+  font-size: 0.64rem;
+}
+
+.renter-line {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.83rem;
+  color: #17664c;
+  font-weight: 600;
+}
+
+.rental-slot-notes {
+  font-size: 0.82rem;
+  color: var(--ink-600, var(--ink-500));
+}
+</style>

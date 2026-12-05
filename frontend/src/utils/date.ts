@@ -1,4 +1,35 @@
-import type { BookingStatus, RentalStatus } from '../types';
+import {
+  WEEKDAY_OPTIONS,
+  type BookingStatus,
+  type RentalStatus,
+} from '../types';
+
+export function formatWeekdaysLabel(days: number[]): string {
+  const sorted = [...days].sort((a, b) => a - b);
+  return sorted
+    .map((d) => WEEKDAY_OPTIONS.find((opt) => opt.value === d)?.short ?? '')
+    .filter(Boolean)
+    .join(', ');
+}
+
+export function countRecurringDates(
+  startISO: string,
+  endISO: string,
+  daysOfWeek: number[],
+): number {
+  if (daysOfWeek.length === 0 || endISO < startISO) return 0;
+  const daySet = new Set(daysOfWeek);
+  const [sy, sm, sd] = startISO.split('-').map(Number);
+  const [ey, em, ed] = endISO.split('-').map(Number);
+  const cursor = new Date(Date.UTC(sy, sm - 1, sd));
+  const endMs = Date.UTC(ey, em - 1, ed);
+  let count = 0;
+  while (cursor.getTime() <= endMs && count < 1000) {
+    if (daySet.has(cursor.getUTCDay())) count += 1;
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
+  }
+  return count;
+}
 
 export function formatCurrencyBRL(value: number | null | undefined): string {
   const num = Number(value ?? 0);
@@ -55,6 +86,32 @@ export function formatDateLongPtBR(iso: string): string {
 export function formatDateShortPtBR(iso: string): string {
   const [y, m, d] = iso.split('-');
   return `${d}/${m}/${y}`;
+}
+
+const brasiliaShortDateTimeFormatter = new Intl.DateTimeFormat('pt-BR', {
+  timeZone: 'America/Sao_Paulo',
+  day: '2-digit',
+  month: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+});
+
+export function formatBrasiliaDateTimeShort(
+  timestamp: string | Date | null | undefined,
+): string {
+  if (!timestamp) return '—';
+  const d = timestamp instanceof Date ? timestamp : new Date(timestamp);
+  if (Number.isNaN(d.getTime())) return '—';
+  return brasiliaShortDateTimeFormatter.format(d);
+}
+
+export function isFutureTimestamp(
+  timestamp: string | Date | null | undefined,
+  nowMs: number = Date.now(),
+): boolean {
+  if (!timestamp) return false;
+  const d = timestamp instanceof Date ? timestamp : new Date(timestamp);
+  return !Number.isNaN(d.getTime()) && d.getTime() > nowMs;
 }
 
 export function formatDateTimePtBR(timestamp: string | Date): string {

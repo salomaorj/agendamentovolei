@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { reactive, ref, watch } from 'vue';
+import { reactive, shallowRef, watch } from 'vue';
 import Dialog from 'primevue/dialog';
 import InputText from 'primevue/inputtext';
 import Textarea from 'primevue/textarea';
@@ -12,19 +12,19 @@ import { courtsApi, extractErrorMessage } from '../services/api';
 import type { Court, CourtStatus } from '../types';
 import { generateTimeOptions } from '../utils/date';
 
-const props = defineProps<{
-  visible: boolean;
+const visible = defineModel<boolean>('visible', { required: true });
+
+const { court } = defineProps<{
   court: Court | null;
 }>();
 
 const emit = defineEmits<{
-  (e: 'update:visible', value: boolean): void;
-  (e: 'saved'): void;
+  saved: [];
 }>();
 
 const toast = useToast();
-const saving = ref(false);
-const errorMessage = ref('');
+const saving = shallowRef(false);
+const errorMessage = shallowRef('');
 
 const timeOptions = generateTimeOptions(5, 23, 60);
 
@@ -55,25 +55,22 @@ const form = reactive<{
   maintenanceNote: '',
 });
 
-watch(
-  () => props.visible,
-  (open) => {
-    if (!open || !props.court) return;
-    errorMessage.value = '';
-    form.name = props.court.name;
-    form.description = props.court.description;
-    form.surface = props.court.surface;
-    form.openTime = props.court.openTime;
-    form.closeTime = props.court.closeTime;
-    form.hasLighting = props.court.hasLighting;
-    form.isCovered = props.court.isCovered;
-    form.status = props.court.status;
-    form.maintenanceNote = props.court.maintenanceNote ?? '';
-  },
-);
+watch(visible, (open) => {
+  if (!open || !court) return;
+  errorMessage.value = '';
+  form.name = court.name;
+  form.description = court.description;
+  form.surface = court.surface;
+  form.openTime = court.openTime;
+  form.closeTime = court.closeTime;
+  form.hasLighting = court.hasLighting;
+  form.isCovered = court.isCovered;
+  form.status = court.status;
+  form.maintenanceNote = court.maintenanceNote ?? '';
+});
 
 async function handleSubmit() {
-  if (!props.court) return;
+  if (!court) return;
   errorMessage.value = '';
 
   const trimmedName = form.name.trim();
@@ -84,7 +81,7 @@ async function handleSubmit() {
 
   saving.value = true;
   try {
-    await courtsApi.update(props.court._id, {
+    await courtsApi.update(court._id, {
       name: trimmedName,
       description: form.description.trim(),
       surface: form.surface.trim(),
@@ -103,7 +100,7 @@ async function handleSubmit() {
       life: 3000,
     });
     emit('saved');
-    emit('update:visible', false);
+    visible.value = false;
   } catch (err) {
     errorMessage.value = extractErrorMessage(err);
   } finally {
@@ -114,12 +111,11 @@ async function handleSubmit() {
 
 <template>
   <Dialog
-    :visible="visible"
+    v-model:visible="visible"
     modal
     :header="`Configurar ${court?.name ?? 'Quadra'}`"
     :style="{ width: '34rem', maxWidth: '94vw' }"
     :draggable="false"
-    @update:visible="emit('update:visible', $event)"
   >
     <form id="court-form" class="form-grid" @submit.prevent="handleSubmit">
       <Message v-if="errorMessage" severity="error" :closable="false">
@@ -177,7 +173,7 @@ async function handleSubmit() {
       <div class="form-row">
         <div class="form-field">
           <label>Iluminação Noturna</label>
-          <div style="display: flex; align-items: center; gap: 0.5rem">
+          <div class="toggle-row">
             <ToggleSwitch v-model="form.hasLighting" />
             <span>{{ form.hasLighting ? 'LED Ativo' : 'Sem iluminação' }}</span>
           </div>
@@ -185,7 +181,7 @@ async function handleSubmit() {
 
         <div class="form-field">
           <label>Cobertura</label>
-          <div style="display: flex; align-items: center; gap: 0.5rem">
+          <div class="toggle-row">
             <ToggleSwitch v-model="form.isCovered" />
             <span>{{ form.isCovered ? 'Coberta' : 'Ao ar livre' }}</span>
           </div>
@@ -221,7 +217,7 @@ async function handleSubmit() {
         label="Cancelar"
         severity="secondary"
         outlined
-        @click="emit('update:visible', false)"
+        @click="visible = false"
       />
       <Button
         type="submit"
@@ -233,3 +229,11 @@ async function handleSubmit() {
     </template>
   </Dialog>
 </template>
+
+<style scoped>
+.toggle-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+</style>

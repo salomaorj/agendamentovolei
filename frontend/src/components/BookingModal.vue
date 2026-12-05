@@ -1,12 +1,10 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue';
+import { computed, reactive, shallowRef, watch } from 'vue';
 import Dialog from 'primevue/dialog';
 import Select from 'primevue/select';
-import MultiSelect from 'primevue/multiselect';
 import DatePicker from 'primevue/datepicker';
 import InputText from 'primevue/inputtext';
 import Textarea from 'primevue/textarea';
-import ToggleSwitch from 'primevue/toggleswitch';
 import Button from 'primevue/button';
 import Message from 'primevue/message';
 import Tag from 'primevue/tag';
@@ -24,7 +22,6 @@ import {
   CLASS_LEVELS,
   CLASS_TYPES,
   MAX_STUDENTS_PER_CLASS,
-  WEEKDAY_OPTIONS,
   type BookingStatus,
   type ClassLevel,
   type ClassType,
@@ -35,9 +32,9 @@ import {
 import {
   addDaysISO,
   addOneHour,
+  countRecurringDates,
   formatDateISO,
   formatDateShortPtBR,
-  formatDateTimePtBR,
   formatDurationLabel,
   getClassLevelStyle,
   getClassTypeStyle,
@@ -48,42 +45,35 @@ import {
 } from '../utils/date';
 import { useBookingModal } from '../composables/useBookingModal';
 import { useExportBookingModal } from '../composables/useExportBookingModal';
+import BookingRecurrenceSection from './booking/BookingRecurrenceSection.vue';
+import BookingCheckinSchedulerSection from './booking/BookingCheckinSchedulerSection.vue';
+import BookingStudentsSection from './booking/BookingStudentsSection.vue';
+import BookingAuditPanels from './booking/BookingAuditPanels.vue';
 
 const toast = useToast();
 const confirm = useConfirm();
-const { state, close, notifyChanged, openDuplicate } = useBookingModal();
+const {
+  state,
+  setVisible,
+  setEditingBooking,
+  close,
+  notifyChanged,
+  openDuplicate,
+} = useBookingModal();
 const { openExport } = useExportBookingModal();
 
-const courts = ref<Court[]>([]);
-const students = ref<Student[]>([]);
-const coaches = ref<CoachAccount[]>([]);
-const loadingOptions = ref(false);
-const saving = ref(false);
-const updatingRecurrenceEnd = ref(false);
-const errorMessage = ref('');
-
-// Quick-register student inline inside the class modal
-const showQuickAdd = ref(false);
-const quickAddSaving = ref(false);
-const quickStudent = reactive({
-  name: '',
-  phone: '',
-});
+const courts = shallowRef<Court[]>([]);
+const students = shallowRef<Student[]>([]);
+const coaches = shallowRef<CoachAccount[]>([]);
+const loadingOptions = shallowRef(false);
+const saving = shallowRef(false);
+const errorMessage = shallowRef('');
 
 const statusOptions: { label: string; value: BookingStatus }[] = [
   { label: 'Confirmada', value: 'confirmed' },
   { label: 'Pendente', value: 'pending' },
   { label: 'Concluída', value: 'completed' },
   { label: 'Cancelada', value: 'cancelled' },
-];
-
-const checkinReleaseDayOptions: { label: string; value: number | null }[] = [
-  { label: 'Imediato (sempre liberado)', value: null },
-  { label: 'No próprio dia da aula', value: 0 },
-  { label: 'No dia anterior (1 dia antes)', value: 1 },
-  { label: '2 dias antes', value: 2 },
-  { label: '3 dias antes', value: 3 },
-  { label: '7 dias antes', value: 7 },
 ];
 
 const form = reactive<{
@@ -122,8 +112,6 @@ const form = reactive<{
   applyToFutureSeries: false,
 });
 
-const editRecurrenceEndObj = ref<Date | null>(null);
-
 const isEditing = computed(() => Boolean(state.editingBooking));
 const isEditingRecurring = computed(() =>
   Boolean(state.editingBooking?.recurrenceGroupId),
@@ -131,6 +119,16 @@ const isEditingRecurring = computed(() =>
 const isEditSeriesMode = computed(
   () => isEditing.value && isEditingRecurring.value && state.editSeriesMode,
 );
+const isDuplicating = computed(
+  () => !isEditing.value && Boolean(state.preset.isDuplicate),
+);
+
+const modalTitle = computed(() => {
+  if (isEditSeriesMode.value) return 'Editar Recorrência';
+  if (isEditing.value) return 'Gerenciar Aula';
+  if (isDuplicating.value) return 'Duplicar Aula';
+  return 'Nova Aula';
+});
 
 const selectedCourt = computed(() =>
   courts.value.find((c) => c._id === form.courtId),
@@ -156,13 +154,6 @@ function handleStartTimeChange(nextStart: string | undefined) {
       ? minutesToTime(autoEndMins)
       : minutesToTime(Math.min(startMins + 60, 23 * 60 + 59));
 }
-
-const selectableStudents = computed(() => {
-  const enrolledIds = new Set(
-    (state.editingBooking?.students ?? []).map((s) => s._id),
-  );
-  return students.value.filter((s) => s.active || enrolledIds.has(s._id));
-});
 
 interface CoachOption {
   name: string;
@@ -199,6 +190,10 @@ const coachOptions = computed<CoachOption[]>(() => {
   return options;
 });
 
+const enrolledStudentIds = computed(() =>
+  (state.editingBooking?.students ?? []).map((s) => s._id),
+);
+
 const selectedStudentsList = computed(() => {
   const map = new Map(students.value.map((s) => [s._id, s]));
   return form.studentIds
@@ -206,65 +201,10 @@ const selectedStudentsList = computed(() => {
     .filter((s): s is Student => Boolean(s));
 });
 
-const remainingSpots = computed(() =>
-  Math.max(0, MAX_STUDENTS_PER_CLASS - form.studentIds.length),
-);
-
-const capacityPercent = computed(() =>
-  Math.min(
-    100,
-    Math.round((form.studentIds.length / MAX_STUDENTS_PER_CLASS) * 100),
-  ),
-);
-
-const isClassFull = computed(
-  () => form.studentIds.length >= MAX_STUDENTS_PER_CLASS,
-);
-
 const waitlistEntries = computed(() => state.editingBooking?.waitlist ?? []);
 const withdrawalHistory = computed(
   () => state.editingBooking?.withdrawalHistory ?? [],
 );
-
-function formatWeekdaysLabel(days: number[]): string {
-  const sorted = [...days].sort((a, b) => a - b);
-  return sorted
-    .map((d) => WEEKDAY_OPTIONS.find((opt) => opt.value === d)?.short ?? '')
-    .filter(Boolean)
-    .join(', ');
-}
-
-const editingRecurrenceDaysLabel = computed(() => {
-  const days =
-    isEditSeriesMode.value || form.applyToFutureSeries
-      ? form.repeatDaysOfWeek
-      : (state.editingBooking?.recurrenceDaysOfWeek ?? []);
-  return formatWeekdaysLabel(days);
-});
-
-const editSeriesWeekdaysChanged = computed(() => {
-  if (!isEditingRecurring.value) return false;
-  const original = [
-    ...(state.editingBooking?.recurrenceDaysOfWeek ?? []),
-  ].sort((a, b) => a - b);
-  const current = [...form.repeatDaysOfWeek].sort((a, b) => a - b);
-  return original.join(',') !== current.join(',');
-});
-
-const editSeriesWeekdaysHint = computed(() => {
-  if (!isEditingRecurring.value) return '';
-  if (form.repeatDaysOfWeek.length === 0) {
-    return 'Selecione pelo menos um dia da semana para a recorrência.';
-  }
-  const daysText = formatWeekdaysLabel(form.repeatDaysOfWeek);
-  const endText = state.editingBooking?.recurrenceEndDate
-    ? ` até ${formatDateShortPtBR(state.editingBooking.recurrenceEndDate)}`
-    : '';
-  if (editSeriesWeekdaysChanged.value) {
-    return `Novos dias: ${daysText}${endText}. Aulas futuras dos dias desmarcados serão removidas e novas aulas futuras serão criadas nos dias adicionados.`;
-  }
-  return `Aulas futuras acontecem em: ${daysText}${endText}. Marque ou desmarque os dias acima para alterar a recorrência.`;
-});
 
 const recurrenceCount = computed(() => {
   if (form.repeatDaysOfWeek.length === 0) return 0;
@@ -272,45 +212,39 @@ const recurrenceCount = computed(() => {
   const endISO = form.repeatEndDateObj
     ? formatDateISO(form.repeatEndDateObj)
     : addDaysISO(startISO, 364);
-  if (endISO < startISO) return 0;
-
-  const daySet = new Set(form.repeatDaysOfWeek);
-  const [sy, sm, sd] = startISO.split('-').map(Number);
-  const [ey, em, ed] = endISO.split('-').map(Number);
-  const cursor = new Date(Date.UTC(sy, sm - 1, sd));
-  const endMs = Date.UTC(ey, em - 1, ed);
-  let count = 0;
-  while (cursor.getTime() <= endMs && count < 1000) {
-    if (daySet.has(cursor.getUTCDay())) count += 1;
-    cursor.setUTCDate(cursor.getUTCDate() + 1);
-  }
-  return count;
+  return countRecurringDates(startISO, endISO, form.repeatDaysOfWeek);
 });
 
-const recurrencePreview = computed(() => {
-  if (form.repeatDaysOfWeek.length === 0) return '';
-  const startISO = formatDateISO(form.dateObj);
-  const endISO = form.repeatEndDateObj
-    ? formatDateISO(form.repeatEndDateObj)
-    : addDaysISO(startISO, 364);
-  if (endISO < startISO) {
-    return 'A data de término deve ser igual ou posterior à data inicial.';
+const submitButtonLabel = computed(() => {
+  if (isEditing.value) {
+    if (form.status === 'cancelled') {
+      return form.applyToFutureSeries && isEditingRecurring.value
+        ? 'Cancelar Toda a Série Futura'
+        : 'Confirmar Cancelamento';
+    }
+    return form.applyToFutureSeries && isEditingRecurring.value
+      ? 'Salvar em Toda a Série Futura'
+      : 'Salvar Alterações';
   }
-
-  const count = recurrenceCount.value;
-  const daysText = formatWeekdaysLabel(form.repeatDaysOfWeek);
-  const rangeText = `${formatDateShortPtBR(startISO)} até ${formatDateShortPtBR(endISO)}`;
-  return `Repete em ${daysText} (${rangeText}) — ${count} ${count === 1 ? 'aula será criada' : 'aulas serão criadas'} automaticamente.`;
+  if (form.repeatDaysOfWeek.length > 0 && recurrenceCount.value > 1) {
+    return `Criar ${recurrenceCount.value} Aulas Recorrentes`;
+  }
+  return 'Criar Aula';
 });
 
-function toggleRepeatDay(day: number) {
-  if (form.repeatDaysOfWeek.includes(day)) {
-    form.repeatDaysOfWeek = form.repeatDaysOfWeek.filter((d) => d !== day);
-  } else {
-    form.repeatDaysOfWeek = [...form.repeatDaysOfWeek, day].sort(
-      (a, b) => a - b,
-    );
-  }
+function handleStudentCreated(created: Student) {
+  students.value = [...students.value, created].sort((a, b) =>
+    a.name.localeCompare(b.name, 'pt-BR'),
+  );
+}
+
+function handleRecurrenceEndUpdated(recurrenceEndDate: string) {
+  if (!state.editingBooking) return;
+  setEditingBooking({
+    ...state.editingBooking,
+    recurrenceEndDate,
+  });
+  notifyChanged();
 }
 
 async function handleRemoveFromWaitlist(studentId: string) {
@@ -321,7 +255,7 @@ async function handleRemoveFromWaitlist(studentId: string) {
       state.editingBooking._id,
       studentId,
     );
-    state.editingBooking = updated;
+    setEditingBooking(updated);
     notifyChanged();
     toast.add({
       severity: 'info',
@@ -333,7 +267,7 @@ async function handleRemoveFromWaitlist(studentId: string) {
   }
 }
 
-async function loadOptions() {
+async function loadOptions(isActive: () => boolean) {
   loadingOptions.value = true;
   try {
     const [courtList, studentList, coachList] = await Promise.all([
@@ -341,49 +275,26 @@ async function loadOptions() {
       studentsApi.list(),
       authApi.listCoaches(),
     ]);
+    if (!isActive()) return;
     courts.value = courtList;
     students.value = studentList;
     coaches.value = coachList;
   } catch (err) {
-    errorMessage.value = extractErrorMessage(err);
+    if (isActive()) {
+      errorMessage.value = extractErrorMessage(err);
+    }
   } finally {
-    loadingOptions.value = false;
+    if (isActive()) {
+      loadingOptions.value = false;
+    }
   }
 }
-
-const checkinReleasePreview = computed(() => {
-  if (form.checkinOpenDaysBefore === null) {
-    return 'Check-in liberado imediatamente assim que a aula for publicada.';
-  }
-  const classDateISO = formatDateISO(form.dateObj);
-  const releaseDateISO = addDaysISO(classDateISO, -form.checkinOpenDaysBefore);
-  const openTime = form.checkinOpenTime?.trim() || '08:00';
-  const dayLabel =
-    form.checkinOpenDaysBefore === 0
-      ? 'no próprio dia'
-      : form.checkinOpenDaysBefore === 1
-        ? 'no dia anterior'
-        : `${form.checkinOpenDaysBefore} dias antes`;
-
-  if (!isEditing.value && form.repeatDaysOfWeek.length > 0) {
-    return `Cada aula da série libera automaticamente ${dayLabel} às ${openTime} (ex: aula de ${formatDateShortPtBR(classDateISO)} libera em ${formatDateShortPtBR(releaseDateISO)} às ${openTime}).`;
-  }
-  return `O check-in para esta aula abre automaticamente em ${formatDateShortPtBR(releaseDateISO)} às ${openTime} (${dayLabel}, horário de Brasília).`;
-});
-
-const isDuplicating = computed(
-  () => !isEditing.value && Boolean(state.preset.isDuplicate),
-);
 
 function handleDuplicateCurrent() {
   if (!state.editingBooking) return;
   const current = state.editingBooking;
   const selectedCourtObj =
     courts.value.find((c) => c._id === form.courtId) ?? current.court;
-  const studentMap = new Map(students.value.map((s) => [s._id, s]));
-  const selectedStudentObjs = form.studentIds
-    .map((id) => studentMap.get(id))
-    .filter((s): s is Student => Boolean(s));
 
   openDuplicate({
     ...current,
@@ -393,7 +304,7 @@ function handleDuplicateCurrent() {
     endTime: form.endTime,
     classLevel: form.classLevel,
     classType: form.classType,
-    students: selectedStudentObjs,
+    students: selectedStudentsList.value,
     coachName: (form.coachName ?? '').trim(),
     notes: form.notes.trim(),
     status: form.status,
@@ -431,9 +342,6 @@ function handleExportCurrent() {
 
 function hydrateFormFromModalState() {
   errorMessage.value = '';
-  showQuickAdd.value = false;
-  quickStudent.name = '';
-  quickStudent.phone = '';
 
   if (state.editingBooking) {
     const b = state.editingBooking;
@@ -463,9 +371,6 @@ function hydrateFormFromModalState() {
     form.applyToFutureSeries = Boolean(
       state.editSeriesMode && b.recurrenceGroupId,
     );
-    editRecurrenceEndObj.value = b.recurrenceEndDate
-      ? parseDateISO(b.recurrenceEndDate)
-      : null;
   } else {
     const firstAvailableCourt =
       courts.value.find((c) => c.status === 'available') ?? courts.value[0];
@@ -498,32 +403,38 @@ function hydrateFormFromModalState() {
         : null;
     form.checkinOpenTime = state.preset.checkinOpenTime || '08:00';
     form.applyToFutureSeries = false;
-    editRecurrenceEndObj.value = null;
   }
 }
 
 watch(
   () => [state.visible, state.openNonce] as const,
-  async ([isVisible, nonce]) => {
+  async ([isVisible, nonce], _prev, onCleanup) => {
     if (!isVisible) return;
+    let active = true;
+    onCleanup(() => {
+      active = false;
+    });
+
     // Hydrate immediately and synchronously BEFORE awaiting network options
     // so fast clicks (e.g., selecting weekdays right after clicking Duplicar) are NEVER overwritten.
     hydrateFormFromModalState();
 
-    await loadOptions();
+    await loadOptions(() => active);
 
     // Only fill default courtId if still empty and modal hasn't been reopened since
-    if (nonce === state.openNonce && !form.courtId && courts.value.length > 0) {
+    if (
+      active &&
+      nonce === state.openNonce &&
+      !form.courtId &&
+      courts.value.length > 0
+    ) {
       const firstAvailableCourt =
         courts.value.find((c) => c.status === 'available') ?? courts.value[0];
       form.courtId = firstAvailableCourt?._id || '';
     }
   },
+  { immediate: true },
 );
-
-function removeStudent(studentId: string) {
-  form.studentIds = form.studentIds.filter((id) => id !== studentId);
-}
 
 function triggerQuickCancel() {
   form.status = 'cancelled';
@@ -532,79 +443,11 @@ function triggerQuickCancel() {
   }
 }
 
-async function handleQuickAddStudent() {
-  if (!quickStudent.name.trim() || !quickStudent.phone.trim()) {
-    errorMessage.value =
-      'Informe o nome e o telefone para cadastrar o aluno rapidamente.';
-    return;
-  }
-  errorMessage.value = '';
-  quickAddSaving.value = true;
-  try {
-    const created = await studentsApi.create({
-      name: quickStudent.name.trim(),
-      phone: quickStudent.phone.trim(),
-      level: form.classLevel,
-      active: true,
-    });
-    students.value = [...students.value, created].sort((a, b) =>
-      a.name.localeCompare(b.name, 'pt-BR'),
-    );
-    if (form.studentIds.length < MAX_STUDENTS_PER_CLASS) {
-      form.studentIds = [...form.studentIds, created._id];
-    }
-    quickStudent.name = '';
-    quickStudent.phone = '';
-    showQuickAdd.value = false;
-    toast.add({
-      severity: 'success',
-      summary: 'Aluno cadastrado e adicionado',
-      detail: `"${created.name}" foi incluído nesta aula.`,
-      life: 2800,
-    });
-  } catch (err) {
-    errorMessage.value = extractErrorMessage(err);
-  } finally {
-    quickAddSaving.value = false;
-  }
-}
-
-async function handleUpdateRecurrenceEnd() {
-  if (!state.editingBooking || !editRecurrenceEndObj.value) return;
-  errorMessage.value = '';
-  updatingRecurrenceEnd.value = true;
-  try {
-    const repeatEndDate = formatDateISO(editRecurrenceEndObj.value);
-    const res = await bookingsApi.updateRecurrenceEnd(
-      state.editingBooking._id,
-      repeatEndDate,
-    );
-    state.editingBooking = {
-      ...state.editingBooking,
-      recurrenceEndDate: res.recurrenceEndDate,
-    };
-    const parts: string[] = [];
-    if (res.removedCount > 0) parts.push(`${res.removedCount} removida(s)`);
-    if (res.addedCount > 0) parts.push(`${res.addedCount} criada(s)`);
-    toast.add({
-      severity: 'success',
-      summary: 'Término da recorrência atualizado',
-      detail: `Série definida até ${formatDateShortPtBR(res.recurrenceEndDate)}${parts.length ? ` (${parts.join(', ')})` : ''}.`,
-      life: 4000,
-    });
-    notifyChanged();
-  } catch (err) {
-    errorMessage.value = extractErrorMessage(err);
-  } finally {
-    updatingRecurrenceEnd.value = false;
-  }
-}
-
 async function handleSubmit() {
   errorMessage.value = '';
 
   if (!form.courtId) {
-    errorMessage.value = 'Selecione Quadra 1 ou Quadra 2.';
+    errorMessage.value = 'Selecione uma quadra.';
     return;
   }
   if (
@@ -701,9 +544,7 @@ async function handleSubmit() {
         if (addedCount > 0) summaryParts.push(`${addedCount} criada(s)`);
         if (removedCount > 0) summaryParts.push(`${removedCount} removida(s)`);
         if (skippedCount > 0) {
-          summaryParts.push(
-            `${skippedCount} com conflito de horário/quadra`,
-          );
+          summaryParts.push(`${skippedCount} com conflito de horário/quadra`);
         }
         toast.add({
           severity: skippedCount > 0 ? 'warn' : 'success',
@@ -711,7 +552,7 @@ async function handleSubmit() {
           detail:
             summaryParts.length > 0
               ? `Série futura atualizada: ${summaryParts.join(', ')}.`
-              : `Aula atualizada (não havia outras aulas futuras nesta série).`,
+              : 'Aula atualizada (não havia outras aulas futuras nesta série).',
           life: 5000,
         });
       } else {
@@ -816,30 +657,15 @@ function handleDelete(scope: 'single' | 'future' = 'single') {
 
 <template>
   <Dialog
-    v-model:visible="state.visible"
+    :visible="state.visible"
     modal
     :style="{ width: '38rem', maxWidth: '95vw' }"
     :draggable="false"
+    @update:visible="setVisible"
   >
     <template #header>
-      <div style="display: flex; align-items: center; gap: 0.65rem">
-        <span
-          style="
-            font-family: var(--font-display);
-            font-weight: 800;
-            font-size: 1.15rem;
-          "
-        >
-          {{
-            isEditSeriesMode
-              ? 'Editar Recorrência'
-              : isEditing
-                ? 'Gerenciar Aula'
-                : isDuplicating
-                  ? 'Duplicar Aula'
-                  : 'Nova Aula'
-          }}
-        </span>
+      <div class="modal-header-row">
+        <span class="modal-title">{{ modalTitle }}</span>
         <Tag
           v-if="isEditSeriesMode"
           value="Série Futura"
@@ -887,15 +713,7 @@ function handleDelete(scope: 'single' | 'future' = 'single') {
             fluid
           >
             <template #option="{ option }">
-              <div
-                style="
-                  display: flex;
-                  align-items: center;
-                  justify-content: space-between;
-                  width: 100%;
-                  gap: 0.5rem;
-                "
-              >
+              <div class="select-option-row">
                 <span>{{ option.name }}</span>
                 <Tag
                   v-if="option.status === 'maintenance'"
@@ -918,10 +736,7 @@ function handleDelete(scope: 'single' | 'future' = 'single') {
             class="compact-datepicker"
             :disabled="isEditSeriesMode"
           />
-          <span
-            v-if="isEditSeriesMode"
-            style="font-size: 0.72rem; color: var(--ink-500)"
-          >
+          <span v-if="isEditSeriesMode" class="field-caption">
             Cada aula futura mantém sua própria data
           </span>
         </div>
@@ -944,12 +759,7 @@ function handleDelete(scope: 'single' | 'future' = 'single') {
             Horário Final *
             <span
               v-if="durationLabel && durationLabel !== '—'"
-              class="tabular-nums"
-              style="
-                font-weight: 500;
-                color: var(--ink-500);
-                margin-left: 0.25rem;
-              "
+              class="duration-caption tabular-nums"
             >
               ({{ durationLabel }})
             </span>
@@ -1017,282 +827,28 @@ function handleDelete(scope: 'single' | 'future' = 'single') {
         </div>
       </div>
 
-      <!-- Weekly Recurrence Controls (Create Mode) -->
-      <div v-if="!isEditing" class="recurrence-box">
-        <div
-          style="
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 0.5rem;
-            flex-wrap: wrap;
-          "
-        >
-          <span
-            style="
-              font-size: 0.82rem;
-              font-weight: 700;
-              color: var(--ink-900);
-              display: inline-flex;
-              align-items: center;
-              gap: 0.35rem;
-            "
-          >
-            <i class="pi pi-replay" style="color: var(--sun-500)" />
-            Repetir esta aula nos dias da semana (opcional)
-          </span>
-          <Button
-            v-if="form.repeatDaysOfWeek.length > 0"
-            type="button"
-            label="Limpar repetição"
-            severity="secondary"
-            text
-            size="small"
-            @click="
-              form.repeatDaysOfWeek = [];
-              form.repeatEndDateObj = null;
-            "
-          />
-        </div>
+      <BookingRecurrenceSection
+        v-model:repeatDaysOfWeek="form.repeatDaysOfWeek"
+        v-model:repeatEndDateObj="form.repeatEndDateObj"
+        :isEditing="isEditing"
+        :isEditingRecurring="isEditingRecurring"
+        :isEditSeriesMode="isEditSeriesMode"
+        :applyToFutureSeries="form.applyToFutureSeries"
+        :dateObj="form.dateObj"
+        :editingBooking="state.editingBooking"
+        @recurrence-end-updated="handleRecurrenceEndUpdated"
+        @error="errorMessage = $event"
+      />
 
-        <div class="weekday-picker" role="group" aria-label="Dias da semana">
-          <button
-            v-for="day in WEEKDAY_OPTIONS"
-            :key="day.value"
-            type="button"
-            class="weekday-btn"
-            :class="{ active: form.repeatDaysOfWeek.includes(day.value) }"
-            :aria-pressed="form.repeatDaysOfWeek.includes(day.value)"
-            @click="toggleRepeatDay(day.value)"
-          >
-            {{ day.short }}
-          </button>
-        </div>
-
-        <template v-if="form.repeatDaysOfWeek.length > 0">
-          <div class="form-field" style="margin-top: 0.15rem">
-            <label for="booking-repeat-end">
-              Data de término da aula recorrente (opcional)
-            </label>
-            <DatePicker
-              id="booking-repeat-end"
-              v-model="form.repeatEndDateObj"
-              :minDate="form.dateObj"
-              dateFormat="dd/mm/yy"
-              placeholder="Sem data de término (repete por 12 meses)"
-              showIcon
-              iconDisplay="input"
-              showButtonBar
-              fluid
-            />
-          </div>
-          <div
-            style="
-              font-size: 0.78rem;
-              color: var(--ocean-600);
-              font-weight: 600;
-            "
-          >
-            <i class="pi pi-info-circle" style="margin-right: 0.3rem" />
-            {{ recurrencePreview }}
-          </div>
-        </template>
-      </div>
-
-      <!-- Recurring Series Info & End-Date Editor (Edit Mode) -->
-      <div v-else-if="isEditingRecurring" class="recurrence-box">
-        <div
-          style="
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 0.5rem;
-            flex-wrap: wrap;
-          "
-        >
-          <span
-            style="
-              font-size: 0.82rem;
-              font-weight: 700;
-              color: var(--ink-900);
-              display: inline-flex;
-              align-items: center;
-              gap: 0.35rem;
-            "
-          >
-            <i class="pi pi-replay" style="color: var(--ocean-500)" />
-            Aula Recorrente
-            <span v-if="editingRecurrenceDaysLabel" class="recurrence-pill">
-              {{ editingRecurrenceDaysLabel }}
-            </span>
-          </span>
-          <span
-            v-if="state.editingBooking?.recurrenceEndDate"
-            class="tabular-nums"
-            style="font-size: 0.76rem; color: var(--ink-500); font-weight: 600"
-          >
-            Término atual:
-            {{ formatDateShortPtBR(state.editingBooking.recurrenceEndDate) }}
-          </span>
-        </div>
-
-        <div
-          v-if="isEditSeriesMode || form.applyToFutureSeries"
-          class="form-field"
-          style="gap: 0.45rem"
-        >
-          <label style="font-size: 0.8rem">
-            Dias da semana em que as aulas acontecem *
-          </label>
-          <div
-            class="weekday-picker"
-            role="group"
-            aria-label="Dias da semana da recorrência"
-          >
-            <button
-              v-for="day in WEEKDAY_OPTIONS"
-              :key="day.value"
-              type="button"
-              class="weekday-btn"
-              :class="{ active: form.repeatDaysOfWeek.includes(day.value) }"
-              :aria-pressed="form.repeatDaysOfWeek.includes(day.value)"
-              @click="toggleRepeatDay(day.value)"
-            >
-              {{ day.short }}
-            </button>
-          </div>
-          <div
-            v-if="editSeriesWeekdaysHint"
-            :style="{
-              fontSize: '0.78rem',
-              fontWeight: 600,
-              color:
-                form.repeatDaysOfWeek.length === 0
-                  ? '#b42318'
-                  : 'var(--ocean-600)',
-            }"
-          >
-            <i
-              :class="
-                form.repeatDaysOfWeek.length === 0
-                  ? 'pi pi-exclamation-triangle'
-                  : 'pi pi-info-circle'
-              "
-              style="margin-right: 0.3rem"
-            />
-            {{ editSeriesWeekdaysHint }}
-          </div>
-        </div>
-
-        <div
-          style="
-            display: flex;
-            gap: 0.5rem;
-            align-items: flex-end;
-            flex-wrap: wrap;
-          "
-        >
-          <div class="form-field" style="flex: 1; min-width: 190px">
-            <label for="booking-edit-repeat-end">
-              Alterar data de término da série
-            </label>
-            <DatePicker
-              id="booking-edit-repeat-end"
-              v-model="editRecurrenceEndObj"
-              dateFormat="dd/mm/yy"
-              placeholder="Selecione a data final"
-              showIcon
-              iconDisplay="input"
-              fluid
-            />
-          </div>
-          <Button
-            type="button"
-            label="Salvar término"
-            icon="pi pi-calendar-times"
-            severity="secondary"
-            outlined
-            size="small"
-            :disabled="!editRecurrenceEndObj"
-            :loading="updatingRecurrenceEnd"
-            @click="handleUpdateRecurrenceEnd"
-          />
-        </div>
-      </div>
-
-      <!-- Check-in Release Scheduler (Available in Create & Edit Modes) -->
-      <div class="recurrence-box">
-        <span
-          style="
-            font-size: 0.82rem;
-            font-weight: 700;
-            color: var(--ink-900);
-            display: inline-flex;
-            align-items: center;
-            gap: 0.35rem;
-          "
-        >
-          <i class="pi pi-clock" style="color: var(--sun-500)" />
-          Scheduler de Liberação do Check-in para Alunos
-        </span>
-
-        <div class="form-row">
-          <div class="form-field">
-            <label for="booking-checkin-days">Dia de liberação</label>
-            <Select
-              id="booking-checkin-days"
-              v-model="form.checkinOpenDaysBefore"
-              :options="checkinReleaseDayOptions"
-              optionLabel="label"
-              optionValue="value"
-              fluid
-            />
-          </div>
-
-          <div v-if="form.checkinOpenDaysBefore !== null" class="form-field">
-            <label for="booking-checkin-time">
-              Horário de liberação (Brasília)
-            </label>
-            <InputText
-              id="booking-checkin-time"
-              v-model="form.checkinOpenTime"
-              type="time"
-              fluid
-            />
-          </div>
-        </div>
-
-        <div
-          style="
-            font-size: 0.78rem;
-            color: var(--ocean-600);
-            font-weight: 600;
-          "
-        >
-          <i class="pi pi-info-circle" style="margin-right: 0.3rem" />
-          {{ checkinReleasePreview }}
-        </div>
-
-        <label
-          v-if="isEditing && isEditingRecurring"
-          style="
-            display: inline-flex;
-            align-items: center;
-            gap: 0.5rem;
-            font-size: 0.8rem;
-            font-weight: 600;
-            color: var(--ink-700);
-            cursor: pointer;
-            margin-top: 0.15rem;
-          "
-        >
-          <ToggleSwitch v-model="form.applyToFutureSeries" />
-          <span>
-            Aplicar todas as alterações feitas nesta aula também em todas as
-            aulas futuras desta série
-          </span>
-        </label>
-      </div>
+      <BookingCheckinSchedulerSection
+        v-model:checkinOpenDaysBefore="form.checkinOpenDaysBefore"
+        v-model:checkinOpenTime="form.checkinOpenTime"
+        v-model:applyToFutureSeries="form.applyToFutureSeries"
+        :dateObj="form.dateObj"
+        :isEditing="isEditing"
+        :isEditingRecurring="isEditingRecurring"
+        :hasRepeatDays="form.repeatDaysOfWeek.length > 0"
+      />
 
       <div class="form-row">
         <div class="form-field">
@@ -1325,21 +881,10 @@ function handleDelete(scope: 'single' | 'future' = 'single') {
             fluid
           >
             <template #option="{ option }">
-              <div
-                style="
-                  display: flex;
-                  align-items: center;
-                  justify-content: space-between;
-                  width: 100%;
-                  gap: 0.5rem;
-                "
-              >
-                <div style="min-width: 0">
-                  <div style="font-weight: 600">{{ option.name }}</div>
-                  <div
-                    v-if="option.email"
-                    style="font-size: 0.74rem; color: var(--ink-500)"
-                  >
+              <div class="select-option-row">
+                <div class="option-text">
+                  <div class="option-name">{{ option.name }}</div>
+                  <div v-if="option.email" class="option-sub">
                     {{ option.email }}
                   </div>
                 </div>
@@ -1361,10 +906,10 @@ function handleDelete(scope: 'single' | 'future' = 'single') {
 
       <!-- Cancellation Reason Section (shown when status is cancelled) -->
       <div v-if="form.status === 'cancelled'" class="cancel-box">
-        <label for="booking-cancel-reason" style="font-size: 0.82rem; font-weight: 700; color: #8a2c17">
+        <label for="booking-cancel-reason" class="cancel-label">
           Motivo do Cancelamento
         </label>
-        <div style="display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0.4rem 0">
+        <div class="cancel-presets">
           <Button
             v-for="preset in CANCELLATION_REASON_PRESETS"
             :key="preset"
@@ -1384,164 +929,16 @@ function handleDelete(scope: 'single' | 'future' = 'single') {
         />
       </div>
 
-      <!-- Student Selection (Pre-enrolled / Enrolled up to 16 per class) -->
-      <div class="form-field">
-        <div
-          style="
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 0.5rem;
-            flex-wrap: wrap;
-          "
-        >
-          <label for="booking-students" style="margin: 0">
-            Alunos Pré-Cadastrados / Inscritos na Aula
-          </label>
-          <div style="display: flex; align-items: center; gap: 0.5rem">
-            <span
-              class="capacity-badge tabular-nums"
-              :class="{ 'is-full': isClassFull }"
-            >
-              <i class="pi pi-users" style="font-size: 0.72rem" />
-              {{ form.studentIds.length }} / {{ MAX_STUDENTS_PER_CLASS }}
-              <template v-if="isClassFull">· Lotada</template>
-              <template v-else>
-                · {{ remainingSpots }}
-                {{ remainingSpots === 1 ? 'vaga' : 'vagas' }}
-              </template>
-            </span>
-            <Button
-              type="button"
-              :label="showQuickAdd ? 'Fechar' : 'Novo aluno'"
-              :icon="showQuickAdd ? 'pi pi-times' : 'pi pi-user-plus'"
-              size="small"
-              severity="secondary"
-              text
-              @click="showQuickAdd = !showQuickAdd"
-            />
-          </div>
-        </div>
-
-        <div class="occupancy-track" style="height: 6px; margin-bottom: 0.15rem">
-          <div
-            class="occupancy-fill"
-            :class="{ 'is-full': isClassFull }"
-            :style="{ width: `${capacityPercent}%` }"
-          />
-        </div>
-
-        <MultiSelect
-          id="booking-students"
-          v-model="form.studentIds"
-          :options="selectableStudents"
-          optionLabel="name"
-          optionValue="_id"
-          placeholder="Selecione até 16 alunos cadastrados..."
-          filter
-          filterPlaceholder="Buscar aluno pelo nome ou telefone..."
-          :selectionLimit="MAX_STUDENTS_PER_CLASS"
-          :loading="loadingOptions"
-          :maxSelectedLabels="3"
-          selectedItemsLabel="{0} alunos selecionados"
-          emptyMessage="Nenhum aluno cadastrado. Clique em 'Novo aluno' acima."
-          emptyFilterMessage="Nenhum aluno encontrado."
-          fluid
-        >
-          <template #option="{ option }">
-            <div
-              style="
-                display: flex;
-                align-items: center;
-                justify-content: space-between;
-                width: 100%;
-                gap: 0.75rem;
-              "
-            >
-              <div>
-                <div style="font-weight: 600">{{ option.name }}</div>
-                <div
-                  class="tabular-nums"
-                  style="font-size: 0.76rem; color: var(--ink-500)"
-                >
-                  {{ option.phone }} · {{ option.level }}
-                </div>
-              </div>
-              <Tag
-                v-if="!option.active"
-                value="Inativo"
-                severity="danger"
-              />
-            </div>
-          </template>
-        </MultiSelect>
-
-        <!-- Inline Quick Student Registration -->
-        <div v-if="showQuickAdd" class="quick-add-box">
-          <div
-            style="
-              font-size: 0.78rem;
-              font-weight: 700;
-              color: var(--ink-700);
-              margin-bottom: 0.45rem;
-            "
-          >
-            Cadastro rápido de aluno
-          </div>
-          <div class="form-row">
-            <InputText
-              v-model="quickStudent.name"
-              placeholder="Nome completo *"
-              size="small"
-              fluid
-            />
-            <InputText
-              v-model="quickStudent.phone"
-              placeholder="WhatsApp / Telefone *"
-              size="small"
-              fluid
-              @keydown.enter.prevent="handleQuickAddStudent"
-            />
-          </div>
-          <div
-            style="
-              display: flex;
-              justify-content: flex-end;
-              margin-top: 0.5rem;
-            "
-          >
-            <Button
-              type="button"
-              label="Cadastrar e adicionar à aula"
-              icon="pi pi-check"
-              size="small"
-              :loading="quickAddSaving"
-              @click="handleQuickAddStudent"
-            />
-          </div>
-        </div>
-
-        <!-- Selected Students Roster with 1-click removal -->
-        <div v-if="selectedStudentsList.length > 0" class="student-roster">
-          <div
-            v-for="(student, idx) in selectedStudentsList"
-            :key="student._id"
-            class="student-roster-chip"
-          >
-            <span class="student-roster-index tabular-nums">{{ idx + 1 }}.</span>
-            <span class="student-roster-name">{{ student.name }}</span>
-            <button
-              type="button"
-              class="student-roster-remove"
-              :aria-label="`Remover ${student.name}`"
-              v-tooltip.top="'Remover aluno da aula'"
-              @click="removeStudent(student._id)"
-            >
-              <i class="pi pi-times" style="font-size: 0.72rem" />
-            </button>
-          </div>
-        </div>
-      </div>
+      <BookingStudentsSection
+        v-model:studentIds="form.studentIds"
+        :students="students"
+        :enrolledStudentIds="enrolledStudentIds"
+        :classLevel="form.classLevel"
+        :loadingOptions="loadingOptions"
+        :resetNonce="state.openNonce"
+        @student-created="handleStudentCreated"
+        @error="errorMessage = $event"
+      />
 
       <div class="form-field">
         <label for="booking-notes">Observações (opcional)</label>
@@ -1555,112 +952,17 @@ function handleDelete(scope: 'single' | 'future' = 'single') {
         />
       </div>
 
-      <!-- Waitlist (Admin view when editing) -->
-      <div v-if="isEditing && waitlistEntries.length > 0" class="waitlist-box">
-        <div class="staff-section-header">
-          <span>
-            <i class="pi pi-clock" style="color: #b55200; margin-right: 0.35rem" />
-            Fila de Espera (ordem de chegada)
-          </span>
-          <span class="waitlist-count-pill tabular-nums">
-            {{ waitlistEntries.length }} na fila
-          </span>
-        </div>
-
-        <div class="waitlist-list">
-          <div
-            v-for="(entry, idx) in waitlistEntries"
-            :key="entry.student?._id ?? idx"
-            class="waitlist-row"
-          >
-            <div style="display: flex; align-items: center; gap: 0.45rem">
-              <span class="waitlist-pos tabular-nums">{{ idx + 1 }}º</span>
-              <span style="font-weight: 600; font-size: 0.83rem">
-                {{ entry.student?.name ?? 'Aluno' }}
-              </span>
-            </div>
-            <div style="display: flex; align-items: center; gap: 0.4rem">
-              <span class="tabular-nums" style="font-size: 0.73rem; color: var(--ink-500)">
-                {{ formatDateTimePtBR(entry.joinedAt) }}
-              </span>
-              <button
-                v-if="entry.student?._id"
-                type="button"
-                class="student-roster-remove"
-                aria-label="Remover da fila de espera"
-                v-tooltip.top="'Remover da fila'"
-                @click="handleRemoveFromWaitlist(entry.student._id)"
-              >
-                <i class="pi pi-times" style="font-size: 0.72rem" />
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Withdrawal History (Admin & Professors only) -->
-      <div v-if="isEditing" class="history-box">
-        <div class="staff-section-header">
-          <span>
-            <i class="pi pi-history" style="color: #9b1c1c; margin-right: 0.35rem" />
-            Histórico de Saídas / Remoções
-          </span>
-          <span class="history-count-pill tabular-nums">
-            {{ withdrawalHistory.length }}
-            {{ withdrawalHistory.length === 1 ? 'registro' : 'registros' }}
-          </span>
-        </div>
-
-        <div v-if="withdrawalHistory.length > 0" class="history-list">
-          <div
-            v-for="(record, idx) in withdrawalHistory"
-            :key="`${record.student}-${record.removedAt}-${idx}`"
-            class="history-row"
-          >
-            <div style="min-width: 0">
-              <div style="display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap">
-                <strong style="font-size: 0.82rem">{{ record.studentName }}</strong>
-                <Tag
-                  :value="
-                    record.removedBy === 'self'
-                      ? 'Saiu da aula'
-                      : 'Removido pelo Admin'
-                  "
-                  :severity="record.removedBy === 'self' ? 'warn' : 'danger'"
-                />
-              </div>
-              <div
-                v-if="record.promotedStudentName"
-                style="font-size: 0.75rem; color: #17664c; margin-top: 0.2rem"
-              >
-                <i class="pi pi-arrow-right" style="font-size: 0.68rem" />
-                Entrou automaticamente da fila:
-                <strong>{{ record.promotedStudentName }}</strong>
-              </div>
-            </div>
-            <span class="tabular-nums" style="font-size: 0.73rem; color: var(--ink-500); flex-shrink: 0">
-              {{ formatDateTimePtBR(record.removedAt) }}
-            </span>
-          </div>
-        </div>
-        <div v-else style="font-size: 0.79rem; color: var(--ink-500)">
-          Nenhum aluno saiu ou foi removido desta aula.
-        </div>
-      </div>
+      <BookingAuditPanels
+        v-if="isEditing"
+        :waitlist="waitlistEntries"
+        :withdrawalHistory="withdrawalHistory"
+        @remove-waitlist="handleRemoveFromWaitlist"
+      />
     </form>
 
     <template #footer>
-      <div
-        style="
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          width: 100%;
-          gap: 0.5rem;
-          flex-wrap: wrap;
-        "
-      >
-        <div style="display: flex; gap: 0.25rem; flex-wrap: wrap">
+      <div class="modal-footer-bar">
+        <div class="modal-footer-secondary">
           <Button
             v-if="isEditing"
             id="btn-modal-export-booking"
@@ -1710,7 +1012,7 @@ function handleDelete(scope: 'single' | 'future' = 'single') {
           />
         </div>
 
-        <div style="display: flex; gap: 0.5rem">
+        <div class="modal-footer-primary">
           <Button
             type="button"
             label="Fechar"
@@ -1721,19 +1023,7 @@ function handleDelete(scope: 'single' | 'future' = 'single') {
           <Button
             type="submit"
             form="booking-form"
-            :label="
-              isEditing
-                ? form.status === 'cancelled'
-                  ? form.applyToFutureSeries && isEditingRecurring
-                    ? 'Cancelar Toda a Série Futura'
-                    : 'Confirmar Cancelamento'
-                  : form.applyToFutureSeries && isEditingRecurring
-                    ? 'Salvar em Toda a Série Futura'
-                    : 'Salvar Alterações'
-                : form.repeatDaysOfWeek.length > 0 && recurrenceCount > 1
-                  ? `Criar ${recurrenceCount} Aulas Recorrentes`
-                  : 'Criar Aula'
-            "
+            :label="submitButtonLabel"
             :severity="form.status === 'cancelled' ? 'warn' : undefined"
             icon="pi pi-check"
             :loading="saving"
@@ -1743,3 +1033,82 @@ function handleDelete(scope: 'single' | 'future' = 'single') {
     </template>
   </Dialog>
 </template>
+
+<style scoped>
+.modal-header-row {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.modal-title {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 1.15rem;
+}
+
+.select-option-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  gap: 0.5rem;
+}
+
+.option-text {
+  min-width: 0;
+}
+
+.option-name {
+  font-weight: 600;
+}
+
+.option-sub {
+  font-size: 0.74rem;
+  color: var(--ink-500);
+}
+
+.field-caption {
+  font-size: 0.72rem;
+  color: var(--ink-500);
+}
+
+.duration-caption {
+  font-weight: 500;
+  color: var(--ink-500);
+  margin-left: 0.25rem;
+}
+
+.cancel-label {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #8a2c17;
+}
+
+.cancel-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin: 0.4rem 0;
+}
+
+.modal-footer-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.modal-footer-secondary {
+  display: flex;
+  gap: 0.25rem;
+  flex-wrap: wrap;
+}
+
+.modal-footer-primary {
+  display: flex;
+  gap: 0.5rem;
+}
+</style>

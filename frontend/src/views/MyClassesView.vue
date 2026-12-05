@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, shallowRef } from 'vue';
 import { RouterLink } from 'vue-router';
 import Button from 'primevue/button';
 import Tag from 'primevue/tag';
@@ -20,11 +20,11 @@ import StudentClassModal from '../components/StudentClassModal.vue';
 const toast = useToast();
 const { studentId } = useAuth();
 
-const classes = ref<Booking[]>([]);
-const loading = ref(true);
+const classes = shallowRef<Booking[]>([]);
+const loading = shallowRef(true);
 
-const studentModalVisible = ref(false);
-const selectedBooking = ref<Booking | null>(null);
+const studentModalVisible = shallowRef(false);
+const selectedBooking = shallowRef<Booking | null>(null);
 
 function openClassModal(booking: Booking) {
   selectedBooking.value = booking;
@@ -106,7 +106,7 @@ onMounted(() => {
           de cancelamento.
         </p>
       </div>
-      <RouterLink to="/" style="text-decoration: none">
+      <RouterLink to="/" class="schedule-link">
         <Button label="Ver Grade de Horários" icon="pi pi-calendar" />
       </RouterLink>
     </div>
@@ -125,7 +125,7 @@ onMounted(() => {
           Você ainda não reservou vaga nem entrou na fila de espera de nenhuma
           aula.
         </div>
-        <RouterLink to="/" style="text-decoration: none">
+        <RouterLink to="/" class="schedule-link">
           <Button
             label="Escolher um horário"
             icon="pi pi-calendar"
@@ -135,10 +135,10 @@ onMounted(() => {
       </div>
     </div>
 
-    <div v-else style="display: flex; flex-direction: column; gap: 1.75rem">
+    <div v-else class="classes-sections">
       <!-- Enrolled Classes -->
       <div v-if="enrolledClasses.length > 0">
-        <h2 style="font-size: 1.1rem; margin-bottom: 0.85rem">
+        <h2 class="section-heading">
           Vagas Reservadas ({{ enrolledClasses.length }})
         </h2>
         <div class="teams-grid">
@@ -152,21 +152,20 @@ onMounted(() => {
             <div class="team-card-header">
               <div class="class-card-identity">
                 <span
-                  class="court-badge-num"
+                  class="court-badge-num badge-no-shrink"
                   :class="`court-${item.court?.number ?? 1}`"
-                  style="flex-shrink: 0"
                 >
                   Q{{ item.court?.number }}
                 </span>
-                <div style="min-width: 0">
+                <div class="class-identity-text">
                   <h3 class="class-card-title-row">
                     <span>{{ item.court?.name }}</span>
-                    <span style="color: var(--ink-400)">·</span>
+                    <span class="title-dot">·</span>
                     <span class="time-range-nowrap">
                       {{ item.startTime }} – {{ item.endTime }}
                     </span>
                   </h3>
-                  <div style="font-size: 0.78rem; color: var(--ink-500)">
+                  <div class="class-date-sub">
                     {{ formatDateLongPtBR(item.date) }}
                   </div>
                 </div>
@@ -175,7 +174,7 @@ onMounted(() => {
               <Tag
                 :value="getStatusMeta(item.status).label"
                 :severity="getStatusMeta(item.status).severity"
-                style="flex-shrink: 0"
+                class="badge-no-shrink"
               />
             </div>
 
@@ -207,17 +206,9 @@ onMounted(() => {
               </span>
             </div>
 
-            <div
-              style="
-                display: flex;
-                flex-direction: column;
-                gap: 0.35rem;
-                font-size: 0.84rem;
-                color: var(--ink-700);
-              "
-            >
-              <div style="display: flex; align-items: center; gap: 0.5rem">
-                <i class="pi pi-users" style="color: var(--ocean-500)" />
+            <div class="class-details-list">
+              <div class="class-detail-row">
+                <i class="pi pi-users icon-ocean" />
                 <span class="tabular-nums">
                   <strong>
                     {{ item.students?.length ?? 0 }} /
@@ -226,25 +217,17 @@ onMounted(() => {
                   alunos inscritos
                 </span>
               </div>
-              <div
-                v-if="item.coachName"
-                style="display: flex; align-items: center; gap: 0.5rem"
-              >
-                <i class="pi pi-user" style="color: var(--ink-400)" />
+              <div v-if="item.coachName" class="class-detail-row">
+                <i class="pi pi-user icon-muted" />
                 <span>{{ item.coachName }}</span>
               </div>
-              <div
-                v-if="item.notes"
-                style="font-size: 0.8rem; color: var(--ink-500)"
-              >
+              <div v-if="item.notes" class="class-notes">
                 {{ item.notes }}
               </div>
             </div>
 
             <div class="team-card-footer">
-              <span style="font-size: 0.78rem; color: var(--ink-500)">
-                Duração: 1h
-              </span>
+              <span class="duration-label">Duração: 1h</span>
               <Button
                 label="Ver detalhes"
                 icon="pi pi-eye"
@@ -260,35 +243,33 @@ onMounted(() => {
 
       <!-- Waitlisted Classes -->
       <div v-if="waitlistedClasses.length > 0">
-        <h2 style="font-size: 1.1rem; margin-bottom: 0.85rem">
+        <h2 class="section-heading">
           Na Fila de Espera ({{ waitlistedClasses.length }})
         </h2>
         <div class="teams-grid">
           <article
             v-for="item in waitlistedClasses"
             :key="`wl-${item._id}`"
-            class="team-card student-day-card"
-            style="border-color: #f5c68a; background: #fffdf9"
+            class="team-card student-day-card waitlist-card"
             @click="openClassModal(item)"
           >
             <div class="team-card-header">
               <div class="class-card-identity">
                 <span
-                  class="court-badge-num"
+                  class="court-badge-num badge-no-shrink"
                   :class="`court-${item.court?.number ?? 1}`"
-                  style="flex-shrink: 0"
                 >
                   Q{{ item.court?.number }}
                 </span>
-                <div style="min-width: 0">
+                <div class="class-identity-text">
                   <h3 class="class-card-title-row">
                     <span>{{ item.court?.name }}</span>
-                    <span style="color: var(--ink-400)">·</span>
+                    <span class="title-dot">·</span>
                     <span class="time-range-nowrap">
                       {{ item.startTime }} – {{ item.endTime }}
                     </span>
                   </h3>
-                  <div style="font-size: 0.78rem; color: var(--ink-500)">
+                  <div class="class-date-sub">
                     {{ formatDateLongPtBR(item.date) }}
                   </div>
                 </div>
@@ -296,8 +277,7 @@ onMounted(() => {
 
               <span
                 v-if="getMyWaitlistEntry(item)"
-                class="waitlist-count-pill tabular-nums"
-                style="flex-shrink: 0"
+                class="waitlist-count-pill tabular-nums badge-no-shrink"
               >
                 {{ getMyWaitlistEntry(item)?.position }}º na fila
               </span>
@@ -318,9 +298,9 @@ onMounted(() => {
               </span>
             </div>
 
-            <div style="font-size: 0.82rem; color: var(--ink-700)">
+            <div class="waitlist-info">
               <div>
-                <i class="pi pi-clock" style="color: #b55200; margin-right: 0.35rem" />
+                <i class="pi pi-clock icon-amber" />
                 Aplicação registrada em
                 <strong class="tabular-nums">
                   {{
@@ -330,7 +310,7 @@ onMounted(() => {
                   }}
                 </strong>
               </div>
-              <div style="font-size: 0.78rem; color: var(--ink-500); margin-top: 0.25rem">
+              <div class="waitlist-hint">
                 Se abrir uma vaga, você entra automaticamente e recebe um e-mail
                 de confirmação.
               </div>
@@ -366,3 +346,90 @@ onMounted(() => {
     />
   </section>
 </template>
+
+<style scoped>
+.schedule-link {
+  text-decoration: none;
+}
+
+.classes-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 1.75rem;
+}
+
+.section-heading {
+  font-size: 1.1rem;
+  margin-bottom: 0.85rem;
+}
+
+.badge-no-shrink {
+  flex-shrink: 0;
+}
+
+.class-identity-text {
+  min-width: 0;
+}
+
+.title-dot {
+  color: var(--ink-400);
+}
+
+.class-date-sub {
+  font-size: 0.78rem;
+  color: var(--ink-500);
+}
+
+.class-details-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  font-size: 0.84rem;
+  color: var(--ink-700);
+}
+
+.class-detail-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.icon-ocean {
+  color: var(--ocean-500);
+}
+
+.icon-muted {
+  color: var(--ink-400);
+}
+
+.icon-amber {
+  color: #b55200;
+  margin-right: 0.35rem;
+}
+
+.class-notes {
+  font-size: 0.8rem;
+  color: var(--ink-500);
+}
+
+.duration-label {
+  font-size: 0.78rem;
+  color: var(--ink-500);
+}
+
+.waitlist-card {
+  border-color: #f5c68a;
+  background: #fffdf9;
+}
+
+.waitlist-info {
+  font-size: 0.82rem;
+  color: var(--ink-700);
+}
+
+.waitlist-hint {
+  font-size: 0.78rem;
+  color: var(--ink-500);
+  margin-top: 0.25rem;
+}
+</style>

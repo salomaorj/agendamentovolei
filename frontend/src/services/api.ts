@@ -63,6 +63,17 @@ api.interceptors.response.use(
   },
 );
 
+export function isRequestCanceled(error: unknown): boolean {
+  if (axios.isCancel(error)) return true;
+  if (
+    error instanceof Error &&
+    (error.name === 'CanceledError' || error.name === 'AbortError')
+  ) {
+    return true;
+  }
+  return false;
+}
+
 export function extractErrorMessage(
   error: unknown,
   fallback = 'Ocorreu um erro inesperado. Tente novamente.',
@@ -201,47 +212,59 @@ export const studentsApi = {
 };
 
 export const bookingsApi = {
-  async list(params?: {
-    date?: string;
-    startDate?: string;
-    endDate?: string;
-    courtId?: string;
-    studentId?: string;
-    classLevel?: string;
-    status?: BookingStatus;
-  }): Promise<Booking[]> {
-    const { data } = await api.get<Booking[]>('/bookings', { params });
+  async list(
+    params?: {
+      date?: string;
+      startDate?: string;
+      endDate?: string;
+      courtId?: string;
+      studentId?: string;
+      classLevel?: string;
+      status?: BookingStatus;
+    },
+    signal?: AbortSignal,
+  ): Promise<Booking[]> {
+    const { data } = await api.get<Booking[]>('/bookings', { params, signal });
     return data;
   },
-  async listMine(): Promise<Booking[]> {
-    const { data } = await api.get<Booking[]>('/bookings/mine');
+  async listMine(signal?: AbortSignal): Promise<Booking[]> {
+    const { data } = await api.get<Booking[]>('/bookings/mine', { signal });
     return data;
   },
-  async getHistory(params?: {
-    date?: string;
-    startDate?: string;
-    endDate?: string;
-    courtId?: string;
-    studentId?: string;
-    classLevel?: string;
-    status?: BookingStatus;
-    includeFuture?: 'true' | 'false';
-    search?: string;
-  }): Promise<ClassHistoryResponse> {
+  async getHistory(
+    params?: {
+      date?: string;
+      startDate?: string;
+      endDate?: string;
+      courtId?: string;
+      studentId?: string;
+      classLevel?: string;
+      status?: BookingStatus;
+      includeFuture?: 'true' | 'false';
+      search?: string;
+    },
+    signal?: AbortSignal,
+  ): Promise<ClassHistoryResponse> {
     const { data } = await api.get<ClassHistoryResponse>('/bookings/history', {
       params,
+      signal,
     });
     return data;
   },
-  async getDailySchedule(date: string): Promise<DailyScheduleResponse> {
+  async getDailySchedule(
+    date: string,
+    signal?: AbortSignal,
+  ): Promise<DailyScheduleResponse> {
     const { data } = await api.get<DailyScheduleResponse>('/bookings/schedule', {
       params: { date },
+      signal,
     });
     return data;
   },
-  async getStats(date?: string): Promise<StatsResponse> {
+  async getStats(date?: string, signal?: AbortSignal): Promise<StatsResponse> {
     const { data } = await api.get<StatsResponse>('/bookings/stats', {
       params: date ? { date } : undefined,
+      signal,
     });
     return data;
   },
@@ -351,17 +374,21 @@ export const bookingsApi = {
 };
 
 export const rentalsApi = {
-  async getDailySchedule(date: string): Promise<DailyRentalScheduleResponse> {
+  async getDailySchedule(
+    date: string,
+    signal?: AbortSignal,
+  ): Promise<DailyRentalScheduleResponse> {
     const { data } = await api.get<DailyRentalScheduleResponse>(
       '/rentals/schedule',
       {
         params: { date },
+        signal,
       },
     );
     return data;
   },
-  async listMine(): Promise<CourtRental[]> {
-    const { data } = await api.get<CourtRental[]>('/rentals/mine');
+  async listMine(signal?: AbortSignal): Promise<CourtRental[]> {
+    const { data } = await api.get<CourtRental[]>('/rentals/mine', { signal });
     return data;
   },
   async create(payload: CreateRentalPayload): Promise<CreateRentalResponse> {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { reactive, ref, watch } from 'vue';
+import { reactive, shallowRef, watch } from 'vue';
 import Dialog from 'primevue/dialog';
 import Password from 'primevue/password';
 import Button from 'primevue/button';
@@ -7,17 +7,11 @@ import Message from 'primevue/message';
 import { useToast } from 'primevue/usetoast';
 import { authApi, extractErrorMessage } from '../services/api';
 
-const props = defineProps<{
-  visible: boolean;
-}>();
-
-const emit = defineEmits<{
-  (e: 'update:visible', value: boolean): void;
-}>();
+const visible = defineModel<boolean>('visible', { required: true });
 
 const toast = useToast();
-const saving = ref(false);
-const errorMessage = ref('');
+const saving = shallowRef(false);
+const errorMessage = shallowRef('');
 
 const form = reactive({
   currentPassword: '',
@@ -25,16 +19,13 @@ const form = reactive({
   confirmPassword: '',
 });
 
-watch(
-  () => props.visible,
-  (open) => {
-    if (!open) return;
-    errorMessage.value = '';
-    form.currentPassword = '';
-    form.newPassword = '';
-    form.confirmPassword = '';
-  },
-);
+watch(visible, (open) => {
+  if (!open) return;
+  errorMessage.value = '';
+  form.currentPassword = '';
+  form.newPassword = '';
+  form.confirmPassword = '';
+}, { immediate: true });
 
 async function handleSubmit() {
   errorMessage.value = '';
@@ -63,7 +54,7 @@ async function handleSubmit() {
       detail: 'Sua nova senha foi salva com sucesso.',
       life: 3200,
     });
-    emit('update:visible', false);
+    visible.value = false;
   } catch (err) {
     errorMessage.value = extractErrorMessage(err);
   } finally {
@@ -74,12 +65,11 @@ async function handleSubmit() {
 
 <template>
   <Dialog
-    :visible="visible"
+    v-model:visible="visible"
     modal
     header="Alterar Senha"
     :style="{ width: '28rem', maxWidth: '94vw' }"
     :draggable="false"
-    @update:visible="emit('update:visible', $event)"
   >
     <form
       id="change-password-form"
@@ -131,7 +121,7 @@ async function handleSubmit() {
         label="Cancelar"
         severity="secondary"
         outlined
-        @click="emit('update:visible', false)"
+        @click="visible = false"
       />
       <Button
         type="submit"

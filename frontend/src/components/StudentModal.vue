@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue';
+import { computed, reactive, shallowRef, watch } from 'vue';
 import Dialog from 'primevue/dialog';
 import InputText from 'primevue/inputtext';
 import Textarea from 'primevue/textarea';
@@ -11,21 +11,21 @@ import { useToast } from 'primevue/usetoast';
 import { extractErrorMessage, studentsApi } from '../services/api';
 import { STUDENT_LEVELS, type Student, type StudentLevel } from '../types';
 
-const props = defineProps<{
-  visible: boolean;
+const visible = defineModel<boolean>('visible', { required: true });
+
+const { student } = defineProps<{
   student: Student | null;
 }>();
 
 const emit = defineEmits<{
-  (e: 'update:visible', value: boolean): void;
-  (e: 'saved', student: Student): void;
+  saved: [student: Student];
 }>();
 
 const toast = useToast();
-const saving = ref(false);
-const errorMessage = ref('');
+const saving = shallowRef(false);
+const errorMessage = shallowRef('');
 
-const isEditing = computed(() => Boolean(props.student));
+const isEditing = computed(() => Boolean(student));
 
 const form = reactive<{
   name: string;
@@ -43,29 +43,26 @@ const form = reactive<{
   active: true,
 });
 
-watch(
-  () => props.visible,
-  (open) => {
-    if (!open) return;
-    errorMessage.value = '';
+watch(visible, (open) => {
+  if (!open) return;
+  errorMessage.value = '';
 
-    if (props.student) {
-      form.name = props.student.name;
-      form.phone = props.student.phone ?? '';
-      form.email = props.student.email ?? '';
-      form.level = props.student.level;
-      form.notes = props.student.notes ?? '';
-      form.active = props.student.active;
-    } else {
-      form.name = '';
-      form.phone = '';
-      form.email = '';
-      form.level = 'Iniciante';
-      form.notes = '';
-      form.active = true;
-    }
-  },
-);
+  if (student) {
+    form.name = student.name;
+    form.phone = student.phone ?? '';
+    form.email = student.email ?? '';
+    form.level = student.level;
+    form.notes = student.notes ?? '';
+    form.active = student.active;
+  } else {
+    form.name = '';
+    form.phone = '';
+    form.email = '';
+    form.level = 'Iniciante';
+    form.notes = '';
+    form.active = true;
+  }
+});
 
 async function handleSubmit() {
   errorMessage.value = '';
@@ -86,8 +83,8 @@ async function handleSubmit() {
     };
 
     let saved: Student;
-    if (props.student) {
-      saved = await studentsApi.update(props.student._id, payload);
+    if (student) {
+      saved = await studentsApi.update(student._id, payload);
       toast.add({
         severity: 'success',
         summary: 'Aluno atualizado',
@@ -104,7 +101,7 @@ async function handleSubmit() {
       });
     }
     emit('saved', saved);
-    emit('update:visible', false);
+    visible.value = false;
   } catch (err) {
     errorMessage.value = extractErrorMessage(err);
   } finally {
@@ -115,12 +112,11 @@ async function handleSubmit() {
 
 <template>
   <Dialog
-    :visible="visible"
+    v-model:visible="visible"
     modal
     :header="isEditing ? 'Editar Aluno' : 'Cadastrar Novo Aluno'"
     :style="{ width: '34rem', maxWidth: '94vw' }"
     :draggable="false"
-    @update:visible="emit('update:visible', $event)"
   >
     <form id="student-form" class="form-grid" @submit.prevent="handleSubmit">
       <Message v-if="errorMessage" severity="error" :closable="false">
@@ -184,9 +180,9 @@ async function handleSubmit() {
 
       <div class="form-field">
         <label for="student-active">Situação na Escolinha</label>
-        <div style="display: flex; align-items: center; gap: 0.6rem">
+        <div class="active-toggle-row">
           <ToggleSwitch id="student-active" v-model="form.active" />
-          <span style="font-size: 0.85rem; color: var(--ink-700)">
+          <span class="active-toggle-label">
             {{ form.active ? 'Ativo para matrícula em aulas' : 'Inativo' }}
           </span>
         </div>
@@ -199,7 +195,7 @@ async function handleSubmit() {
         label="Cancelar"
         severity="secondary"
         outlined
-        @click="emit('update:visible', false)"
+        @click="visible = false"
       />
       <Button
         type="submit"
@@ -211,3 +207,16 @@ async function handleSubmit() {
     </template>
   </Dialog>
 </template>
+
+<style scoped>
+.active-toggle-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.active-toggle-label {
+  font-size: 0.85rem;
+  color: var(--ink-700);
+}
+</style>

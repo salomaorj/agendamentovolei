@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref, watch } from 'vue';
+import { computed, onUnmounted, shallowRef, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import Dialog from 'primevue/dialog';
 import Button from 'primevue/button';
@@ -17,24 +17,33 @@ import {
   getStatusMeta,
 } from '../utils/date';
 
-const props = defineProps<{
-  visible: boolean;
+const checkinOpensAtFormatter = new Intl.DateTimeFormat('pt-BR', {
+  timeZone: 'America/Sao_Paulo',
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+});
+
+const visible = defineModel<boolean>('visible', { required: true });
+
+const { booking } = defineProps<{
   booking: Booking | null;
 }>();
 
 const emit = defineEmits<{
-  (e: 'update:visible', value: boolean): void;
-  (e: 'updated', booking: Booking): void;
+  updated: [booking: Booking];
 }>();
 
 const router = useRouter();
 const toast = useToast();
 const { isAuthenticated, studentId } = useAuth();
 
-const localBooking = ref<Booking | null>(null);
-const submitting = ref(false);
-const errorMessage = ref('');
-const nowMs = ref(Date.now());
+const localBooking = shallowRef<Booking | null>(null);
+const submitting = shallowRef(false);
+const errorMessage = shallowRef('');
+const nowMs = shallowRef(Date.now());
 let timerId: ReturnType<typeof setInterval> | null = null;
 
 function stopTimer() {
@@ -45,11 +54,11 @@ function stopTimer() {
 }
 
 watch(
-  () => [props.visible, props.booking] as const,
-  ([open, booking]) => {
+  [visible, () => booking] as const,
+  ([open, nextBooking]) => {
     stopTimer();
     if (open) {
-      localBooking.value = booking;
+      localBooking.value = nextBooking;
       errorMessage.value = '';
       nowMs.value = Date.now();
       timerId = setInterval(() => {
@@ -126,18 +135,11 @@ const isCheckinLocked = computed(() => {
 
 const checkinOpensAtLabel = computed(() => {
   if (!checkinOpensAtDate.value) return '';
-  return new Intl.DateTimeFormat('pt-BR', {
-    timeZone: 'America/Sao_Paulo',
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(checkinOpensAtDate.value);
+  return checkinOpensAtFormatter.format(checkinOpensAtDate.value);
 });
 
 function goToLogin() {
-  emit('update:visible', false);
+  visible.value = false;
   router.push({ name: 'auth' });
 }
 
@@ -235,25 +237,23 @@ async function handleLeaveWaitlist() {
 
 <template>
   <Dialog
-    :visible="visible"
+    v-model:visible="visible"
     modal
     :style="{ width: '36rem', maxWidth: '94vw' }"
     :draggable="false"
-    @update:visible="emit('update:visible', $event)"
   >
     <template #header>
       <div v-if="localBooking" class="class-modal-header">
         <div class="class-modal-header-main">
           <span
             class="court-badge-num"
-            :class="`court-${localBooking.court?.number ?? 1}`"
-            style="width: 28px; height: 28px; font-size: 0.8rem; flex-shrink: 0"
+            :class="['modal-court-badge', `court-${localBooking.court?.number ?? 1}`]"
           >
             Q{{ localBooking.court?.number }}
           </span>
           <span class="class-modal-header-title">
             <span>{{ localBooking.court?.name }}</span>
-            <span style="color: var(--ink-400)">·</span>
+            <span class="header-dot">·</span>
             <span class="time-range-nowrap">
               {{ localBooking.startTime }} – {{ localBooking.endTime }}
             </span>
@@ -294,7 +294,7 @@ async function handleLeaveWaitlist() {
       <Message v-if="isCancelled" severity="warn" :closable="false">
         <div>
           <strong>Esta aula foi cancelada.</strong>
-          <div v-if="localBooking.cancellationReason" style="margin-top: 0.2rem">
+          <div v-if="localBooking.cancellationReason" class="message-sub">
             Motivo: {{ localBooking.cancellationReason }}
           </div>
         </div>
@@ -307,7 +307,7 @@ async function handleLeaveWaitlist() {
       >
         <div>
           <strong>Check-in ainda não liberado.</strong>
-          <div style="font-size: 0.82rem; margin-top: 0.2rem">
+          <div class="message-detail">
             As inscrições para esta aula serão liberadas automaticamente em
             <strong class="tabular-nums">{{ checkinOpensAtLabel }}</strong>
             (horário de Brasília).
@@ -324,7 +324,7 @@ async function handleLeaveWaitlist() {
           <strong>
             Você está em {{ myWaitlistPosition }}º lugar na fila de espera.
           </strong>
-          <div style="font-size: 0.82rem; margin-top: 0.2rem">
+          <div class="message-detail">
             Assim que uma vaga abrir, você entra automaticamente na aula e
             recebe uma notificação por e-mail.
           </div>
@@ -338,7 +338,7 @@ async function handleLeaveWaitlist() {
       >
         <div>
           <strong>Turma lotada ({{ maxStudents }}/{{ maxStudents }}).</strong>
-          <div style="font-size: 0.82rem; margin-top: 0.2rem">
+          <div class="message-detail">
             <template v-if="isAuthenticated">
               Entre na fila de espera por ordem de chegada — se alguém sair,
               você entra automaticamente e é avisado por e-mail.
@@ -350,67 +350,30 @@ async function handleLeaveWaitlist() {
         </div>
       </Message>
 
-      <div
-        style="
-          display: flex;
-          flex-direction: column;
-          gap: 0.45rem;
-          font-size: 0.88rem;
-          color: var(--ink-700);
-        "
-      >
-        <div style="display: flex; align-items: center; gap: 0.5rem">
-          <i class="pi pi-calendar" style="color: var(--sun-500)" />
+      <div class="class-meta-list">
+        <div class="class-meta-row">
+          <i class="pi pi-calendar icon-sun" />
           <span>{{ formatDateLongPtBR(localBooking.date) }}</span>
         </div>
-        <div
-          v-if="localBooking.coachName"
-          style="display: flex; align-items: center; gap: 0.5rem"
-        >
-          <i class="pi pi-user" style="color: var(--ocean-500)" />
+        <div v-if="localBooking.coachName" class="class-meta-row">
+          <i class="pi pi-user icon-ocean" />
           <span><strong>Professor:</strong> {{ localBooking.coachName }}</span>
         </div>
-        <div
-          v-if="localBooking.notes"
-          style="display: flex; align-items: flex-start; gap: 0.5rem"
-        >
-          <i
-            class="pi pi-info-circle"
-            style="color: var(--ink-400); margin-top: 0.15rem"
-          />
+        <div v-if="localBooking.notes" class="class-meta-row is-notes">
+          <i class="pi pi-info-circle icon-notes" />
           <span>{{ localBooking.notes }}</span>
         </div>
       </div>
 
       <!-- Capacity Meter -->
-      <div
-        style="
-          padding: 0.85rem 1rem;
-          border-radius: 12px;
-          background: var(--sand-50);
-          border: 1px solid var(--border);
-        "
-      >
-        <div
-          style="
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            margin-bottom: 0.5rem;
-            gap: 0.5rem;
-            flex-wrap: wrap;
-          "
-        >
-          <span
-            style="font-weight: 700; font-size: 0.85rem; color: var(--ink-900)"
-          >
-            Vagas da Aula
-          </span>
+      <div class="capacity-card">
+        <div class="capacity-header">
+          <span class="capacity-title">Vagas da Aula</span>
           <span
             class="capacity-badge tabular-nums"
             :class="{ 'is-full': isFull }"
           >
-            <i class="pi pi-users" style="font-size: 0.72rem" />
+            <i class="pi pi-users capacity-users-icon" />
             {{ enrolledCount }} / {{ maxStudents }}
             <template v-if="isFull">· Lotada</template>
             <template v-else>
@@ -432,8 +395,7 @@ async function handleLeaveWaitlist() {
         <template v-if="isAuthenticated">
           <div
             v-if="localBooking.students && localBooking.students.length > 0"
-            class="student-roster"
-            style="margin-top: 0.75rem"
+            class="student-roster capacity-roster"
           >
             <div
               v-for="(student, idx) in localBooking.students"
@@ -450,17 +412,11 @@ async function handleLeaveWaitlist() {
               </span>
             </div>
           </div>
-          <div
-            v-else
-            style="font-size: 0.8rem; color: var(--ink-500); margin-top: 0.6rem"
-          >
+          <div v-else class="capacity-empty-hint">
             Nenhum aluno fez check-in ainda. Seja o primeiro a reservar!
           </div>
         </template>
-        <div
-          v-else
-          style="font-size: 0.8rem; color: var(--ink-500); margin-top: 0.6rem"
-        >
+        <div v-else class="capacity-empty-hint">
           Entre ou crie sua conta de aluno para reservar sua vaga ou entrar na
           fila de espera.
         </div>
@@ -471,18 +427,9 @@ async function handleLeaveWaitlist() {
         v-if="waitlistCount > 0 || (isFull && !isCancelled && !isCompleted)"
         class="waitlist-box"
       >
-        <div
-          style="
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            margin-bottom: 0.45rem;
-            gap: 0.5rem;
-            flex-wrap: wrap;
-          "
-        >
-          <span style="font-weight: 700; font-size: 0.84rem; color: var(--ink-900)">
-            <i class="pi pi-clock" style="color: #b55200; margin-right: 0.3rem" />
+        <div class="waitlist-header">
+          <span class="waitlist-title">
+            <i class="pi pi-clock waitlist-clock-icon" />
             Fila de Espera (por ordem de chegada)
           </span>
           <span class="waitlist-count-pill tabular-nums">
@@ -499,23 +446,23 @@ async function handleLeaveWaitlist() {
               class="waitlist-row"
               :class="{ 'is-me': entry.student?._id === studentId }"
             >
-              <div style="display: flex; align-items: baseline; gap: 0.45rem">
+              <div class="waitlist-entry-identity">
                 <span class="waitlist-pos tabular-nums">{{ idx + 1 }}º</span>
-                <span style="font-weight: 600">
+                <span class="waitlist-entry-name">
                   {{ entry.student?.name ?? 'Aluno' }}
                   <strong v-if="entry.student?._id === studentId">(Você)</strong>
                 </span>
               </div>
-              <span class="tabular-nums" style="font-size: 0.74rem; color: var(--ink-500)">
+              <span class="tabular-nums waitlist-entry-time">
                 {{ formatDateTimePtBR(entry.joinedAt) }}
               </span>
             </div>
           </div>
-          <div v-else style="font-size: 0.8rem; color: var(--ink-500)">
+          <div v-else class="waitlist-empty-hint">
             Ninguém na fila ainda — você será o 1º da lista!
           </div>
         </template>
-        <div v-else style="font-size: 0.8rem; color: var(--ink-500)">
+        <div v-else class="waitlist-empty-hint">
           {{
             waitlistCount === 0
               ? 'Fila de espera aberta (nenhum aluno aguardando ainda).'
@@ -526,16 +473,7 @@ async function handleLeaveWaitlist() {
     </div>
 
     <template #footer>
-      <div
-        style="
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          width: 100%;
-          gap: 0.5rem;
-          flex-wrap: wrap;
-        "
-      >
+      <div class="modal-footer-bar">
         <template
           v-if="
             localBooking &&
@@ -570,7 +508,7 @@ async function handleLeaveWaitlist() {
             label="Fechar"
             severity="secondary"
             outlined
-            @click="emit('update:visible', false)"
+            @click="visible = false"
           />
         </template>
 
@@ -580,7 +518,7 @@ async function handleLeaveWaitlist() {
             label="Fechar"
             severity="secondary"
             outlined
-            @click="emit('update:visible', false)"
+            @click="visible = false"
           />
 
           <div v-if="localBooking && !isCancelled && !isCompleted">
@@ -632,3 +570,141 @@ async function handleLeaveWaitlist() {
     </template>
   </Dialog>
 </template>
+
+<style scoped>
+.modal-court-badge {
+  width: 28px;
+  height: 28px;
+  font-size: 0.8rem;
+  flex-shrink: 0;
+}
+
+.header-dot {
+  color: var(--ink-400);
+}
+
+.message-sub {
+  margin-top: 0.2rem;
+}
+
+.message-detail {
+  font-size: 0.82rem;
+  margin-top: 0.2rem;
+}
+
+.class-meta-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  font-size: 0.88rem;
+  color: var(--ink-700);
+}
+
+.class-meta-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.class-meta-row.is-notes {
+  align-items: flex-start;
+}
+
+.icon-sun {
+  color: var(--sun-500);
+}
+
+.icon-ocean {
+  color: var(--ocean-500);
+}
+
+.icon-notes {
+  color: var(--ink-400);
+  margin-top: 0.15rem;
+}
+
+.capacity-card {
+  padding: 0.85rem 1rem;
+  border-radius: 12px;
+  background: var(--sand-50);
+  border: 1px solid var(--border);
+}
+
+.capacity-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.5rem;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.capacity-title {
+  font-weight: 700;
+  font-size: 0.85rem;
+  color: var(--ink-900);
+}
+
+.capacity-users-icon {
+  font-size: 0.72rem;
+}
+
+.capacity-roster {
+  margin-top: 0.75rem;
+}
+
+.capacity-empty-hint {
+  font-size: 0.8rem;
+  color: var(--ink-500);
+  margin-top: 0.6rem;
+}
+
+.waitlist-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.45rem;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.waitlist-title {
+  font-weight: 700;
+  font-size: 0.84rem;
+  color: var(--ink-900);
+}
+
+.waitlist-clock-icon {
+  color: #b55200;
+  margin-right: 0.3rem;
+}
+
+.waitlist-entry-identity {
+  display: flex;
+  align-items: baseline;
+  gap: 0.45rem;
+}
+
+.waitlist-entry-name {
+  font-weight: 600;
+}
+
+.waitlist-entry-time {
+  font-size: 0.74rem;
+  color: var(--ink-500);
+}
+
+.waitlist-empty-hint {
+  font-size: 0.8rem;
+  color: var(--ink-500);
+}
+
+.modal-footer-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+</style>

@@ -1,12 +1,11 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue';
+import { computed, reactive, shallowRef, watch } from 'vue';
 import Dialog from 'primevue/dialog';
 import Select from 'primevue/select';
 import DatePicker from 'primevue/datepicker';
 import InputText from 'primevue/inputtext';
 import InputNumber from 'primevue/inputnumber';
 import Textarea from 'primevue/textarea';
-import ToggleSwitch from 'primevue/toggleswitch';
 import Button from 'primevue/button';
 import Message from 'primevue/message';
 import Tag from 'primevue/tag';
@@ -15,13 +14,13 @@ import { useConfirm } from 'primevue/useconfirm';
 import { courtsApi, extractErrorMessage, rentalsApi } from '../services/api';
 import {
   CANCELLATION_REASON_PRESETS,
-  WEEKDAY_OPTIONS,
   type Court,
   type RentalStatus,
 } from '../types';
 import {
   addDaysISO,
   addOneHour,
+  countRecurringDates,
   formatCurrencyBRL,
   formatDateISO,
   formatDateShortPtBR,
@@ -33,17 +32,24 @@ import {
   timeToMinutes,
 } from '../utils/date';
 import { useRentalModal } from '../composables/useRentalModal';
+import RentalRecurrenceSection from './rental/RentalRecurrenceSection.vue';
 
 const toast = useToast();
 const confirm = useConfirm();
-const { state, close, notifyChanged, openDuplicate } = useRentalModal();
+const {
+  state,
+  setVisible,
+  setEditingRental,
+  close,
+  notifyChanged,
+  openDuplicate,
+} = useRentalModal();
 
-const courts = ref<Court[]>([]);
-const loadingOptions = ref(false);
-const saving = ref(false);
-const updatingRecurrenceEnd = ref(false);
-const releasingReservation = ref(false);
-const errorMessage = ref('');
+const courts = shallowRef<Court[]>([]);
+const loadingOptions = shallowRef(false);
+const saving = shallowRef(false);
+const releasingReservation = shallowRef(false);
+const errorMessage = shallowRef('');
 
 const form = reactive<{
   courtId: string;
@@ -70,8 +76,6 @@ const form = reactive<{
   repeatEndDateObj: null,
   applyToFutureSeries: false,
 });
-
-const editRecurrenceEndObj = ref<Date | null>(null);
 
 const isEditing = computed(() => Boolean(state.editingRental));
 const isEditingRecurring = computed(() =>
@@ -122,73 +126,29 @@ function handleStartTimeChange(nextStart: string | undefined) {
       : minutesToTime(Math.min(startMins + 60, 23 * 60 + 59));
 }
 
-function formatWeekdaysLabel(days: number[]): string {
-  const sorted = [...days].sort((a, b) => a - b);
-  return sorted
-    .map((d) => WEEKDAY_OPTIONS.find((opt) => opt.value === d)?.short ?? '')
-    .filter(Boolean)
-    .join(', ');
-}
-
-const editingRecurrenceDaysLabel = computed(() =>
-  formatWeekdaysLabel(state.editingRental?.recurrenceDaysOfWeek ?? []),
-);
-
 const recurrenceCount = computed(() => {
   if (form.repeatDaysOfWeek.length === 0) return 0;
   const startISO = formatDateISO(form.dateObj);
   const endISO = form.repeatEndDateObj
     ? formatDateISO(form.repeatEndDateObj)
     : addDaysISO(startISO, 364);
-  if (endISO < startISO) return 0;
-
-  const daySet = new Set(form.repeatDaysOfWeek);
-  const [sy, sm, sd] = startISO.split('-').map(Number);
-  const [ey, em, ed] = endISO.split('-').map(Number);
-  const cursor = new Date(Date.UTC(sy, sm - 1, sd));
-  const endMs = Date.UTC(ey, em - 1, ed);
-  let count = 0;
-  while (cursor.getTime() <= endMs && count < 1000) {
-    if (daySet.has(cursor.getUTCDay())) count += 1;
-    cursor.setUTCDate(cursor.getUTCDate() + 1);
-  }
-  return count;
+  return countRecurringDates(startISO, endISO, form.repeatDaysOfWeek);
 });
 
-const recurrencePreview = computed(() => {
-  if (form.repeatDaysOfWeek.length === 0) return '';
-  const startISO = formatDateISO(form.dateObj);
-  const endISO = form.repeatEndDateObj
-    ? formatDateISO(form.repeatEndDateObj)
-    : addDaysISO(startISO, 364);
-  if (endISO < startISO) {
-    return 'A data de término deve ser igual ou posterior à data inicial.';
-  }
-
-  const count = recurrenceCount.value;
-  const daysText = formatWeekdaysLabel(form.repeatDaysOfWeek);
-  const rangeText = `${formatDateShortPtBR(startISO)} até ${formatDateShortPtBR(endISO)}`;
-  return `Repete em ${daysText} (${rangeText}) — ${count} ${count === 1 ? 'horário de aluguel será criado' : 'horários de aluguel serão criados'} automaticamente.`;
-});
-
-function toggleRepeatDay(day: number) {
-  if (form.repeatDaysOfWeek.includes(day)) {
-    form.repeatDaysOfWeek = form.repeatDaysOfWeek.filter((d) => d !== day);
-  } else {
-    form.repeatDaysOfWeek = [...form.repeatDaysOfWeek, day].sort(
-      (a, b) => a - b,
-    );
-  }
-}
-
-async function loadOptions() {
+async function loadOptions(isActive: () => boolean) {
   loadingOptions.value = true;
   try {
-    courts.value = await courtsApi.list();
+    const result = await courtsApi.list();
+    if (!isActive()) return;
+    courts.value = result;
   } catch (err) {
-    errorMessage.value = extractErrorMessage(err);
+    if (isActive()) {
+      errorMessage.value = extractErrorMessage(err);
+    }
   } finally {
-    loadingOptions.value = false;
+    if (isActive()) {
+      loadingOptions.value = false;
+    }
   }
 }
 
@@ -208,9 +168,6 @@ function hydrateFormFromModalState() {
     form.repeatDaysOfWeek = [];
     form.repeatEndDateObj = null;
     form.applyToFutureSeries = false;
-    editRecurrenceEndObj.value = r.recurrenceEndDate
-      ? parseDateISO(r.recurrenceEndDate)
-      : null;
   } else {
     const firstAvailableCourt =
       courts.value.find((c) => c.status === 'available') ?? courts.value[0];
@@ -232,24 +189,34 @@ function hydrateFormFromModalState() {
       ? parseDateISO(state.preset.repeatEndDate)
       : null;
     form.applyToFutureSeries = false;
-    editRecurrenceEndObj.value = null;
   }
 }
 
 watch(
   () => [state.visible, state.openNonce] as const,
-  async ([isVisible, nonce]) => {
+  async ([isVisible, nonce], _prev, onCleanup) => {
     if (!isVisible) return;
+    let active = true;
+    onCleanup(() => {
+      active = false;
+    });
+
     hydrateFormFromModalState();
 
-    await loadOptions();
+    await loadOptions(() => active);
 
-    if (nonce === state.openNonce && !form.courtId && courts.value.length > 0) {
+    if (
+      active &&
+      nonce === state.openNonce &&
+      !form.courtId &&
+      courts.value.length > 0
+    ) {
       const firstAvailableCourt =
         courts.value.find((c) => c.status === 'available') ?? courts.value[0];
       form.courtId = firstAvailableCourt?._id || '';
     }
   },
+  { immediate: true },
 );
 
 function triggerQuickCancel() {
@@ -293,7 +260,7 @@ async function handleReleaseReservation() {
     const updated = await rentalsApi.releaseReservation(
       state.editingRental._id,
     );
-    state.editingRental = updated;
+    setEditingRental(updated);
     form.status = updated.status;
     toast.add({
       severity: 'info',
@@ -309,35 +276,13 @@ async function handleReleaseReservation() {
   }
 }
 
-async function handleUpdateRecurrenceEnd() {
-  if (!state.editingRental || !editRecurrenceEndObj.value) return;
-  errorMessage.value = '';
-  updatingRecurrenceEnd.value = true;
-  try {
-    const repeatEndDate = formatDateISO(editRecurrenceEndObj.value);
-    const res = await rentalsApi.updateRecurrenceEnd(
-      state.editingRental._id,
-      repeatEndDate,
-    );
-    state.editingRental = {
-      ...state.editingRental,
-      recurrenceEndDate: res.recurrenceEndDate,
-    };
-    const parts: string[] = [];
-    if (res.removedCount > 0) parts.push(`${res.removedCount} removido(s)`);
-    if (res.addedCount > 0) parts.push(`${res.addedCount} criado(s)`);
-    toast.add({
-      severity: 'success',
-      summary: 'Término da recorrência atualizado',
-      detail: `Série definida até ${formatDateShortPtBR(res.recurrenceEndDate)}${parts.length ? ` (${parts.join(', ')})` : ''}.`,
-      life: 4000,
-    });
-    notifyChanged();
-  } catch (err) {
-    errorMessage.value = extractErrorMessage(err);
-  } finally {
-    updatingRecurrenceEnd.value = false;
-  }
+function handleRecurrenceEndUpdated(recurrenceEndDate: string) {
+  if (!state.editingRental) return;
+  setEditingRental({
+    ...state.editingRental,
+    recurrenceEndDate,
+  });
+  notifyChanged();
 }
 
 async function handleSubmit() {
@@ -505,20 +450,15 @@ function handleDelete(scope: 'single' | 'future' = 'single') {
 
 <template>
   <Dialog
-    v-model:visible="state.visible"
+    :visible="state.visible"
     modal
     :style="{ width: '36rem', maxWidth: '95vw' }"
     :draggable="false"
+    @update:visible="setVisible"
   >
     <template #header>
-      <div style="display: flex; align-items: center; gap: 0.65rem">
-        <span
-          style="
-            font-family: var(--font-display);
-            font-weight: 800;
-            font-size: 1.15rem;
-          "
-        >
+      <div class="rental-modal-header">
+        <span class="rental-modal-title">
           {{
             isEditing
               ? 'Gerenciar Aluguel'
@@ -560,15 +500,7 @@ function handleDelete(scope: 'single' | 'future' = 'single') {
             fluid
           >
             <template #option="{ option }">
-              <div
-                style="
-                  display: flex;
-                  align-items: center;
-                  justify-content: space-between;
-                  width: 100%;
-                  gap: 0.5rem;
-                "
-              >
+              <div class="court-option-row">
                 <span>{{ option.name }}</span>
                 <Tag
                   v-if="option.status === 'maintenance'"
@@ -610,12 +542,7 @@ function handleDelete(scope: 'single' | 'future' = 'single') {
             Horário Final *
             <span
               v-if="durationLabel && durationLabel !== '—'"
-              class="tabular-nums"
-              style="
-                font-weight: 500;
-                color: var(--ink-500);
-                margin-left: 0.25rem;
-              "
+              class="tabular-nums duration-hint"
             >
               ({{ durationLabel }})
             </span>
@@ -663,25 +590,8 @@ function handleDelete(scope: 'single' | 'future' = 'single') {
         v-if="isEditing && state.editingRental?.reservedByStudent"
         class="rental-renter-box"
       >
-        <div
-          style="
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 0.5rem;
-            flex-wrap: wrap;
-          "
-        >
-          <span
-            style="
-              font-size: 0.82rem;
-              font-weight: 700;
-              color: #17664c;
-              display: inline-flex;
-              align-items: center;
-              gap: 0.35rem;
-            "
-          >
+        <div class="renter-box-header">
+          <span class="renter-box-badge">
             <i class="pi pi-check-circle" />
             Quadra Reservada
           </span>
@@ -698,222 +608,47 @@ function handleDelete(scope: 'single' | 'future' = 'single') {
           />
         </div>
 
-        <div style="font-size: 0.84rem; color: var(--ink-900); font-weight: 600">
+        <div class="renter-box-name">
           {{ state.editingRental.reservedByStudent.name }}
         </div>
-        <div
-          style="
-            display: flex;
-            gap: 0.75rem;
-            flex-wrap: wrap;
-            font-size: 0.78rem;
-            color: var(--ink-500);
-          "
-        >
+        <div class="renter-box-meta">
           <span v-if="state.editingRental.reservedByStudent.phone">
-            <i class="pi pi-phone" style="font-size: 0.72rem" />
+            <i class="pi pi-phone renter-meta-icon" />
             {{ state.editingRental.reservedByStudent.phone }}
           </span>
           <span v-if="state.editingRental.reservedByStudent.email">
-            <i class="pi pi-envelope" style="font-size: 0.72rem" />
+            <i class="pi pi-envelope renter-meta-icon" />
             {{ state.editingRental.reservedByStudent.email }}
           </span>
           <span
             v-if="state.editingRental.reservedAt"
             class="tabular-nums"
           >
-            <i class="pi pi-clock" style="font-size: 0.72rem" />
+            <i class="pi pi-clock renter-meta-icon" />
             Reservado em
             {{ formatDateTimePtBR(state.editingRental.reservedAt) }}
           </span>
         </div>
       </div>
 
-      <!-- Weekly Recurrence Controls (Create Mode) -->
-      <div v-if="!isEditing" class="recurrence-box">
-        <div
-          style="
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 0.5rem;
-            flex-wrap: wrap;
-          "
-        >
-          <span
-            style="
-              font-size: 0.82rem;
-              font-weight: 700;
-              color: var(--ink-900);
-              display: inline-flex;
-              align-items: center;
-              gap: 0.35rem;
-            "
-          >
-            <i class="pi pi-replay" style="color: var(--sun-500)" />
-            Repetir este horário nos dias da semana (opcional)
-          </span>
-          <Button
-            v-if="form.repeatDaysOfWeek.length > 0"
-            type="button"
-            label="Limpar repetição"
-            severity="secondary"
-            text
-            size="small"
-            @click="
-              form.repeatDaysOfWeek = [];
-              form.repeatEndDateObj = null;
-            "
-          />
-        </div>
-
-        <div class="weekday-picker" role="group" aria-label="Dias da semana">
-          <button
-            v-for="day in WEEKDAY_OPTIONS"
-            :key="day.value"
-            type="button"
-            class="weekday-btn"
-            :class="{ active: form.repeatDaysOfWeek.includes(day.value) }"
-            :aria-pressed="form.repeatDaysOfWeek.includes(day.value)"
-            @click="toggleRepeatDay(day.value)"
-          >
-            {{ day.short }}
-          </button>
-        </div>
-
-        <template v-if="form.repeatDaysOfWeek.length > 0">
-          <div class="form-field" style="margin-top: 0.15rem">
-            <label for="rental-repeat-end">
-              Data de término da recorrência (opcional)
-            </label>
-            <DatePicker
-              id="rental-repeat-end"
-              v-model="form.repeatEndDateObj"
-              :minDate="form.dateObj"
-              dateFormat="dd/mm/yy"
-              placeholder="Sem data de término (repete por 12 meses)"
-              showIcon
-              iconDisplay="input"
-              showButtonBar
-              fluid
-            />
-          </div>
-          <div
-            style="
-              font-size: 0.78rem;
-              color: var(--ocean-600);
-              font-weight: 600;
-            "
-          >
-            <i class="pi pi-info-circle" style="margin-right: 0.3rem" />
-            {{ recurrencePreview }}
-          </div>
-        </template>
-      </div>
-
-      <!-- Recurring Series Info & End-Date Editor (Edit Mode) -->
-      <div v-else-if="isEditingRecurring" class="recurrence-box">
-        <div
-          style="
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 0.5rem;
-            flex-wrap: wrap;
-          "
-        >
-          <span
-            style="
-              font-size: 0.82rem;
-              font-weight: 700;
-              color: var(--ink-900);
-              display: inline-flex;
-              align-items: center;
-              gap: 0.35rem;
-            "
-          >
-            <i class="pi pi-replay" style="color: var(--ocean-500)" />
-            Aluguel Recorrente
-            <span v-if="editingRecurrenceDaysLabel" class="recurrence-pill">
-              {{ editingRecurrenceDaysLabel }}
-            </span>
-          </span>
-          <span
-            v-if="state.editingRental?.recurrenceEndDate"
-            class="tabular-nums"
-            style="font-size: 0.76rem; color: var(--ink-500); font-weight: 600"
-          >
-            Término atual:
-            {{ formatDateShortPtBR(state.editingRental.recurrenceEndDate) }}
-          </span>
-        </div>
-
-        <div
-          style="
-            display: flex;
-            gap: 0.5rem;
-            align-items: flex-end;
-            flex-wrap: wrap;
-          "
-        >
-          <div class="form-field" style="flex: 1; min-width: 190px">
-            <label for="rental-edit-repeat-end">
-              Alterar data de término da série
-            </label>
-            <DatePicker
-              id="rental-edit-repeat-end"
-              v-model="editRecurrenceEndObj"
-              dateFormat="dd/mm/yy"
-              placeholder="Selecione a data final"
-              showIcon
-              iconDisplay="input"
-              fluid
-            />
-          </div>
-          <Button
-            type="button"
-            label="Salvar término"
-            icon="pi pi-calendar-times"
-            severity="secondary"
-            outlined
-            size="small"
-            :disabled="!editRecurrenceEndObj"
-            :loading="updatingRecurrenceEnd"
-            @click="handleUpdateRecurrenceEnd"
-          />
-        </div>
-
-        <label
-          style="
-            display: inline-flex;
-            align-items: center;
-            gap: 0.5rem;
-            font-size: 0.8rem;
-            font-weight: 600;
-            color: var(--ink-700);
-            cursor: pointer;
-            margin-top: 0.15rem;
-          "
-        >
-          <ToggleSwitch v-model="form.applyToFutureSeries" />
-          <span>
-            Aplicar novo valor e observações também aos horários futuros desta
-            série
-          </span>
-        </label>
-      </div>
+      <RentalRecurrenceSection
+        v-model:repeatDaysOfWeek="form.repeatDaysOfWeek"
+        v-model:repeatEndDateObj="form.repeatEndDateObj"
+        v-model:applyToFutureSeries="form.applyToFutureSeries"
+        :isEditing="isEditing"
+        :isEditingRecurring="isEditingRecurring"
+        :dateObj="form.dateObj"
+        :editingRental="state.editingRental"
+        @recurrence-end-updated="handleRecurrenceEndUpdated"
+        @error="errorMessage = $event"
+      />
 
       <!-- Cancellation Reason Section -->
       <div v-if="form.status === 'cancelled'" class="cancel-box">
-        <label
-          for="rental-cancel-reason"
-          style="font-size: 0.82rem; font-weight: 700; color: #8a2c17"
-        >
+        <label for="rental-cancel-reason" class="cancel-box-label">
           Motivo do Cancelamento
         </label>
-        <div
-          style="display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0.4rem 0"
-        >
+        <div class="cancel-presets">
           <Button
             v-for="preset in CANCELLATION_REASON_PRESETS"
             :key="preset"
@@ -949,17 +684,8 @@ function handleDelete(scope: 'single' | 'future' = 'single') {
     </form>
 
     <template #footer>
-      <div
-        style="
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          width: 100%;
-          gap: 0.5rem;
-          flex-wrap: wrap;
-        "
-      >
-        <div style="display: flex; gap: 0.25rem; flex-wrap: wrap">
+      <div class="rental-modal-footer">
+        <div class="rental-modal-footer-left">
           <Button
             v-if="isEditing"
             id="btn-modal-duplicate-rental"
@@ -999,7 +725,7 @@ function handleDelete(scope: 'single' | 'future' = 'single') {
           />
         </div>
 
-        <div style="display: flex; gap: 0.5rem">
+        <div class="rental-modal-footer-right">
           <Button
             type="button"
             label="Fechar"
@@ -1028,3 +754,99 @@ function handleDelete(scope: 'single' | 'future' = 'single') {
     </template>
   </Dialog>
 </template>
+
+<style scoped>
+.rental-modal-header {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.rental-modal-title {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 1.15rem;
+}
+
+.court-option-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  gap: 0.5rem;
+}
+
+.duration-hint {
+  font-weight: 500;
+  color: var(--ink-500);
+  margin-left: 0.25rem;
+}
+
+.renter-box-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.renter-box-badge {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #17664c;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.renter-box-name {
+  font-size: 0.84rem;
+  color: var(--ink-900);
+  font-weight: 600;
+}
+
+.renter-box-meta {
+  display: flex;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  font-size: 0.78rem;
+  color: var(--ink-500);
+}
+
+.renter-meta-icon {
+  font-size: 0.72rem;
+}
+
+.cancel-box-label {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #8a2c17;
+}
+
+.cancel-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin: 0.4rem 0;
+}
+
+.rental-modal-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.rental-modal-footer-left {
+  display: flex;
+  gap: 0.25rem;
+  flex-wrap: wrap;
+}
+
+.rental-modal-footer-right {
+  display: flex;
+  gap: 0.5rem;
+}
+</style>

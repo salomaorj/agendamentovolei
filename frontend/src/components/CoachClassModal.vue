@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, shallowRef, watch } from 'vue';
 import Dialog from 'primevue/dialog';
 import Select from 'primevue/select';
 import Button from 'primevue/button';
@@ -17,41 +17,46 @@ import {
 } from '../utils/date';
 import { useExportBookingModal } from '../composables/useExportBookingModal';
 
-const props = defineProps<{
-  visible: boolean;
+const visible = defineModel<boolean>('visible', { required: true });
+
+const { booking } = defineProps<{
   booking: Booking | null;
 }>();
 
 const emit = defineEmits<{
-  (e: 'update:visible', value: boolean): void;
-  (e: 'updated', booking: Booking): void;
+  updated: [booking: Booking];
 }>();
 
 const toast = useToast();
 const { openExport } = useExportBookingModal();
 
-const localBooking = ref<Booking | null>(null);
-const allStudents = ref<Student[]>([]);
-const loadingStudents = ref(false);
-const selectedStudentId = ref<string | null>(null);
-const addingStudent = ref(false);
-const errorMessage = ref('');
+const localBooking = shallowRef<Booking | null>(null);
+const allStudents = shallowRef<Student[]>([]);
+const loadingStudents = shallowRef(false);
+const selectedStudentId = shallowRef<string | null>(null);
+const addingStudent = shallowRef(false);
+const errorMessage = shallowRef('');
 
 watch(
-  () => [props.visible, props.booking] as const,
-  async ([open, booking]) => {
+  [visible, () => booking] as const,
+  async ([open, nextBooking], _prev, onCleanup) => {
     if (!open) return;
-    localBooking.value = booking;
+    let active = true;
+    onCleanup(() => {
+      active = false;
+    });
+    localBooking.value = nextBooking;
     selectedStudentId.value = null;
     errorMessage.value = '';
 
     loadingStudents.value = true;
     try {
-      allStudents.value = await studentsApi.list({ active: 'true' });
+      const result = await studentsApi.list({ active: 'true' });
+      if (active) allStudents.value = result;
     } catch {
-      allStudents.value = [];
+      if (active) allStudents.value = [];
     } finally {
-      loadingStudents.value = false;
+      if (active) loadingStudents.value = false;
     }
   },
   { immediate: true },
@@ -82,6 +87,20 @@ const availableStudentsToAdd = computed(() => {
   return allStudents.value.filter((s) => s.active && !enrolledIds.has(s._id));
 });
 
+function handleExportCurrent() {
+  if (!localBooking.value) return;
+  openExport({
+    date: localBooking.value.date,
+    startTime: localBooking.value.startTime,
+    endTime: localBooking.value.endTime,
+    classLevel: localBooking.value.classLevel || 'Iniciante',
+    students: enrolledList.value,
+    waitlist: waitlistEntries.value
+      .map((entry) => ({ name: entry.student?.name ?? '' }))
+      .filter((w) => w.name.trim().length > 0),
+  });
+}
+
 async function handleAddStudent() {
   if (!localBooking.value || !selectedStudentId.value) return;
   errorMessage.value = '';
@@ -110,25 +129,23 @@ async function handleAddStudent() {
 
 <template>
   <Dialog
-    :visible="visible"
+    v-model:visible="visible"
     modal
     :style="{ width: '38rem', maxWidth: '95vw' }"
     :draggable="false"
-    @update:visible="emit('update:visible', $event)"
   >
     <template #header>
       <div v-if="localBooking" class="class-modal-header">
         <div class="class-modal-header-main">
           <span
             class="court-badge-num"
-            :class="`court-${localBooking.court?.number ?? 1}`"
-            style="width: 28px; height: 28px; font-size: 0.8rem; flex-shrink: 0"
+            :class="['modal-court-badge', `court-${localBooking.court?.number ?? 1}`]"
           >
             Q{{ localBooking.court?.number }}
           </span>
           <span class="class-modal-header-title">
             <span>{{ localBooking.court?.name }}</span>
-            <span style="color: var(--ink-400)">·</span>
+            <span class="header-dot">·</span>
             <span class="time-range-nowrap">
               {{ localBooking.startTime }} – {{ localBooking.endTime }}
             </span>
@@ -171,30 +188,16 @@ async function handleAddStudent() {
         </template>
       </Message>
 
-      <div
-        style="
-          display: flex;
-          flex-direction: column;
-          gap: 0.35rem;
-          font-size: 0.88rem;
-          color: var(--ink-700);
-        "
-      >
+      <div class="class-meta-list">
         <div>
-          <i
-            class="pi pi-calendar"
-            style="color: var(--sun-500); margin-right: 0.45rem"
-          />
+          <i class="pi pi-calendar icon-sun" />
           {{ formatDateLongPtBR(localBooking.date) }}
         </div>
         <div v-if="localBooking.coachName">
-          <i
-            class="pi pi-user"
-            style="color: var(--ocean-500); margin-right: 0.45rem"
-          />
+          <i class="pi pi-user icon-ocean" />
           <strong>Professor:</strong> {{ localBooking.coachName }}
         </div>
-        <div v-if="localBooking.notes" style="color: var(--ink-500)">
+        <div v-if="localBooking.notes" class="class-notes">
           {{ localBooking.notes }}
         </div>
       </div>
@@ -203,10 +206,7 @@ async function handleAddStudent() {
       <div class="staff-section-box">
         <div class="staff-section-header">
           <span>
-            <i
-              class="pi pi-users"
-              style="color: var(--ocean-600); margin-right: 0.35rem"
-            />
+            <i class="pi pi-users icon-section-ocean" />
             Alunos Inscritos
           </span>
           <span
@@ -217,16 +217,7 @@ async function handleAddStudent() {
           </span>
         </div>
 
-        <div
-          v-if="canAddStudent"
-          style="
-            display: flex;
-            gap: 0.5rem;
-            align-items: center;
-            margin-bottom: 0.65rem;
-            flex-wrap: wrap;
-          "
-        >
+        <div v-if="canAddStudent" class="add-student-row">
           <Select
             v-model="selectedStudentId"
             :options="availableStudentsToAdd"
@@ -238,11 +229,11 @@ async function handleAddStudent() {
             :loading="loadingStudents"
             emptyMessage="Todos os alunos ativos já estão nesta aula."
             emptyFilterMessage="Nenhum aluno encontrado."
-            style="flex: 1; min-width: 180px"
+            class="add-student-select"
           >
             <template #option="{ option }">
-              <div style="display: flex; align-items: center; justify-content: space-between; width: 100%; gap: 0.5rem">
-                <span style="font-weight: 600">{{ option.name }}</span>
+              <div class="student-option-row">
+                <span class="student-option-name">{{ option.name }}</span>
                 <span class="level-pill" :style="getClassLevelStyle(option.level)">
                   {{ option.level }}
                 </span>
@@ -256,7 +247,7 @@ async function handleAddStudent() {
             size="small"
             :disabled="!selectedStudentId"
             :loading="addingStudent"
-            style="flex-shrink: 0"
+            class="add-student-btn"
             @click="handleAddStudent"
           />
         </div>
@@ -271,7 +262,7 @@ async function handleAddStudent() {
             <span class="student-roster-name">{{ student.name }}</span>
           </div>
         </div>
-        <div v-else style="font-size: 0.8rem; color: var(--ink-500)">
+        <div v-else class="section-empty-hint">
           Nenhum aluno inscrito nesta aula.
         </div>
       </div>
@@ -280,10 +271,7 @@ async function handleAddStudent() {
       <div class="waitlist-box">
         <div class="staff-section-header">
           <span>
-            <i
-              class="pi pi-clock"
-              style="color: #b55200; margin-right: 0.35rem"
-            />
+            <i class="pi pi-clock icon-section-amber" />
             Fila de Espera (ordem de chegada)
           </span>
           <span class="waitlist-count-pill tabular-nums">
@@ -297,19 +285,16 @@ async function handleAddStudent() {
             :key="entry.student?._id ?? idx"
             class="waitlist-row"
           >
-            <div style="display: flex; align-items: center; gap: 0.45rem">
+            <div class="waitlist-entry-identity">
               <span class="waitlist-pos tabular-nums">{{ idx + 1 }}º</span>
-              <span style="font-weight: 600">{{ entry.student?.name }}</span>
+              <span class="waitlist-entry-name">{{ entry.student?.name }}</span>
             </div>
-            <span
-              class="tabular-nums"
-              style="font-size: 0.75rem; color: var(--ink-500)"
-            >
+            <span class="tabular-nums waitlist-entry-time">
               {{ formatDateTimePtBR(entry.joinedAt) }}
             </span>
           </div>
         </div>
-        <div v-else style="font-size: 0.8rem; color: var(--ink-500)">
+        <div v-else class="section-empty-hint">
           Nenhum aluno na fila de espera.
         </div>
       </div>
@@ -318,10 +303,7 @@ async function handleAddStudent() {
       <div class="history-box">
         <div class="staff-section-header">
           <span>
-            <i
-              class="pi pi-history"
-              style="color: #9b1c1c; margin-right: 0.35rem"
-            />
+            <i class="pi pi-history icon-section-danger" />
             Histórico de Saídas / Remoções
           </span>
           <span class="history-count-pill tabular-nums">
@@ -336,16 +318,9 @@ async function handleAddStudent() {
             :key="`${record.student}-${record.removedAt}-${idx}`"
             class="history-row"
           >
-            <div style="min-width: 0">
-              <div
-                style="
-                  display: flex;
-                  align-items: center;
-                  gap: 0.4rem;
-                  flex-wrap: wrap;
-                "
-              >
-                <strong style="font-size: 0.83rem">{{
+            <div class="history-entry-content">
+              <div class="history-entry-header">
+                <strong class="history-entry-name">{{
                   record.studentName
                 }}</strong>
                 <Tag
@@ -359,38 +334,26 @@ async function handleAddStudent() {
               </div>
               <div
                 v-if="record.promotedStudentName"
-                style="font-size: 0.76rem; color: #17664c; margin-top: 0.2rem"
+                class="history-promoted-line"
               >
-                <i class="pi pi-arrow-right" style="font-size: 0.68rem" />
+                <i class="pi pi-arrow-right history-promoted-icon" />
                 Entrou automaticamente da fila:
                 <strong>{{ record.promotedStudentName }}</strong>
               </div>
             </div>
-            <span
-              class="tabular-nums"
-              style="font-size: 0.74rem; color: var(--ink-500); flex-shrink: 0"
-            >
+            <span class="tabular-nums history-entry-time">
               {{ formatDateTimePtBR(record.removedAt) }}
             </span>
           </div>
         </div>
-        <div v-else style="font-size: 0.8rem; color: var(--ink-500)">
+        <div v-else class="section-empty-hint">
           Nenhuma saída ou remoção registrada nesta aula.
         </div>
       </div>
     </div>
 
     <template #footer>
-      <div
-        style="
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          width: 100%;
-          gap: 0.5rem;
-          flex-wrap: wrap;
-        "
-      >
+      <div class="modal-footer-bar">
         <Button
           v-if="localBooking"
           id="btn-coach-modal-export-booking"
@@ -399,27 +362,155 @@ async function handleAddStudent() {
           icon="pi pi-file-export"
           severity="secondary"
           outlined
-          @click="
-            openExport({
-              date: localBooking.date,
-              startTime: localBooking.startTime,
-              endTime: localBooking.endTime,
-              classLevel: localBooking.classLevel || 'Iniciante',
-              students: enrolledList,
-              waitlist: waitlistEntries
-                .map((entry) => ({ name: entry.student?.name ?? '' }))
-                .filter((w) => w.name.trim().length > 0),
-            })
-          "
+          @click="handleExportCurrent"
         />
         <Button
           type="button"
           label="Fechar"
           severity="secondary"
           outlined
-          @click="emit('update:visible', false)"
+          @click="visible = false"
         />
       </div>
     </template>
   </Dialog>
 </template>
+
+<style scoped>
+.modal-court-badge {
+  width: 28px;
+  height: 28px;
+  font-size: 0.8rem;
+  flex-shrink: 0;
+}
+
+.header-dot {
+  color: var(--ink-400);
+}
+
+.class-meta-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  font-size: 0.88rem;
+  color: var(--ink-700);
+}
+
+.icon-sun {
+  color: var(--sun-500);
+  margin-right: 0.45rem;
+}
+
+.icon-ocean {
+  color: var(--ocean-500);
+  margin-right: 0.45rem;
+}
+
+.class-notes {
+  color: var(--ink-500);
+}
+
+.icon-section-ocean {
+  color: var(--ocean-600);
+  margin-right: 0.35rem;
+}
+
+.icon-section-amber {
+  color: #b55200;
+  margin-right: 0.35rem;
+}
+
+.icon-section-danger {
+  color: #9b1c1c;
+  margin-right: 0.35rem;
+}
+
+.add-student-row {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  margin-bottom: 0.65rem;
+  flex-wrap: wrap;
+}
+
+.add-student-select {
+  flex: 1;
+  min-width: 180px;
+}
+
+.student-option-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  gap: 0.5rem;
+}
+
+.student-option-name {
+  font-weight: 600;
+}
+
+.add-student-btn {
+  flex-shrink: 0;
+}
+
+.section-empty-hint {
+  font-size: 0.8rem;
+  color: var(--ink-500);
+}
+
+.waitlist-entry-identity {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.waitlist-entry-name {
+  font-weight: 600;
+}
+
+.waitlist-entry-time {
+  font-size: 0.75rem;
+  color: var(--ink-500);
+}
+
+.history-entry-content {
+  min-width: 0;
+}
+
+.history-entry-header {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.history-entry-name {
+  font-size: 0.83rem;
+}
+
+.history-promoted-line {
+  font-size: 0.76rem;
+  color: #17664c;
+  margin-top: 0.2rem;
+}
+
+.history-promoted-icon {
+  font-size: 0.68rem;
+}
+
+.history-entry-time {
+  font-size: 0.74rem;
+  color: var(--ink-500);
+  flex-shrink: 0;
+}
+
+.modal-footer-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+</style>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, shallowRef, watch } from 'vue';
 import DataTable from 'primevue/datatable';
 import Column from 'primevue/column';
 import InputText from 'primevue/inputtext';
@@ -13,6 +13,7 @@ import {
   bookingsApi,
   courtsApi,
   extractErrorMessage,
+  isRequestCanceled,
 } from '../services/api';
 import {
   CLASS_LEVELS,
@@ -35,23 +36,25 @@ import CoachClassModal from '../components/CoachClassModal.vue';
 
 const toast = useToast();
 
-const activeTab = ref<'classes' | 'students'>('classes');
+const activeTab = shallowRef<'classes' | 'students'>('classes');
 
-const history = ref<ClassHistoryResponse | null>(null);
-const courts = ref<Court[]>([]);
-const loading = ref(true);
+const history = shallowRef<ClassHistoryResponse | null>(null);
+const courts = shallowRef<Court[]>([]);
+const loading = shallowRef(true);
 
-const searchTerm = ref('');
-const filterCourtId = ref<string | null>(null);
-const filterLevel = ref<ClassLevel | null>(null);
-const filterStatus = ref<BookingStatus | null>(null);
-const filterStartDate = ref<Date | null>(null);
-const filterEndDate = ref<Date | null>(null);
-const includeFuture = ref(false);
+const searchTerm = shallowRef('');
+const filterCourtId = shallowRef<string | null>(null);
+const filterLevel = shallowRef<ClassLevel | null>(null);
+const filterStatus = shallowRef<BookingStatus | null>(null);
+const filterStartDate = shallowRef<Date | null>(null);
+const filterEndDate = shallowRef<Date | null>(null);
+const includeFuture = shallowRef(false);
 
-const inspectModalVisible = ref(false);
-const inspectingBooking = ref<Booking | null>(null);
-const expandedStudentId = ref<string | null>(null);
+const inspectModalVisible = shallowRef(false);
+const inspectingBooking = shallowRef<Booking | null>(null);
+const expandedStudentId = shallowRef<string | null>(null);
+
+let activeController: AbortController | null = null;
 
 const statusOptions: { label: string; value: BookingStatus }[] = [
   { label: 'Confirmada', value: 'confirmed' },
@@ -126,21 +129,31 @@ async function fetchCourts() {
 }
 
 async function fetchHistory() {
+  activeController?.abort();
+  const controller = new AbortController();
+  activeController = controller;
+
   loading.value = true;
   try {
-    history.value = await bookingsApi.getHistory({
-      courtId: filterCourtId.value ?? undefined,
-      classLevel: filterLevel.value ?? undefined,
-      status: filterStatus.value ?? undefined,
-      startDate: filterStartDate.value
-        ? formatDateISO(filterStartDate.value)
-        : undefined,
-      endDate: filterEndDate.value
-        ? formatDateISO(filterEndDate.value)
-        : undefined,
-      includeFuture: includeFuture.value ? 'true' : 'false',
-    });
+    const result = await bookingsApi.getHistory(
+      {
+        courtId: filterCourtId.value ?? undefined,
+        classLevel: filterLevel.value ?? undefined,
+        status: filterStatus.value ?? undefined,
+        startDate: filterStartDate.value
+          ? formatDateISO(filterStartDate.value)
+          : undefined,
+        endDate: filterEndDate.value
+          ? formatDateISO(filterEndDate.value)
+          : undefined,
+        includeFuture: includeFuture.value ? 'true' : 'false',
+      },
+      controller.signal,
+    );
+    if (controller.signal.aborted) return;
+    history.value = result;
   } catch (err) {
+    if (isRequestCanceled(err)) return;
     toast.add({
       severity: 'error',
       summary: 'Erro ao carregar histórico',
@@ -148,7 +161,9 @@ async function fetchHistory() {
       life: 4000,
     });
   } finally {
-    loading.value = false;
+    if (activeController === controller) {
+      loading.value = false;
+    }
   }
 }
 
@@ -193,6 +208,10 @@ watch(
 
 onMounted(async () => {
   await Promise.all([fetchCourts(), fetchHistory()]);
+});
+
+onBeforeUnmount(() => {
+  activeController?.abort();
 });
 </script>
 
@@ -308,7 +327,7 @@ onMounted(async () => {
           id="history-search"
           v-model="searchTerm"
           placeholder="Buscar por aluno, professor, quadra ou observação..."
-          style="min-width: 240px; flex: 1"
+          class="filter-search"
         />
 
         <DatePicker
@@ -341,7 +360,7 @@ onMounted(async () => {
           optionValue="_id"
           placeholder="Todas as quadras"
           showClear
-          style="min-width: 155px"
+          class="filter-court"
         />
 
         <Select
@@ -350,7 +369,7 @@ onMounted(async () => {
           :options="CLASS_LEVELS"
           placeholder="Todos os níveis"
           showClear
-          style="min-width: 165px"
+          class="filter-level"
         />
 
         <Select
@@ -361,20 +380,10 @@ onMounted(async () => {
           optionValue="value"
           placeholder="Todos os status"
           showClear
-          style="min-width: 155px"
+          class="filter-status"
         />
 
-        <label
-          style="
-            display: inline-flex;
-            align-items: center;
-            gap: 0.45rem;
-            font-size: 0.82rem;
-            font-weight: 600;
-            color: var(--ink-700);
-            cursor: pointer;
-          "
-        >
+        <label class="include-future-toggle">
           <ToggleSwitch v-model="includeFuture" />
           <span>Incluir futuras</span>
         </label>
@@ -409,28 +418,17 @@ onMounted(async () => {
 
         <Column header="Data, Horário &amp; Nível" sortable sortField="date">
           <template #body="{ data }">
-            <div style="display: flex; align-items: center; gap: 0.4rem">
-              <span class="tabular-nums" style="font-weight: 700">
+            <div class="cell-date-row">
+              <span class="tabular-nums cell-date">
                 {{ formatDateShortPtBR(data.date) }}
               </span>
               <span v-if="data.recurrenceGroupId" class="recurrence-pill">
-                <i class="pi pi-replay" style="font-size: 0.65rem" />
+                <i class="pi pi-replay pill-icon-xs" />
                 Recorrente
               </span>
             </div>
-            <div
-              style="
-                display: flex;
-                align-items: center;
-                gap: 0.4rem;
-                flex-wrap: wrap;
-                margin-top: 0.2rem;
-              "
-            >
-              <span
-                class="time-range-nowrap"
-                style="font-size: 0.8rem; color: var(--ink-500)"
-              >
+            <div class="cell-row-wrap cell-sub-row">
+              <span class="time-range-nowrap cell-time">
                 {{ data.startTime }} – {{ data.endTime }}
               </span>
               <span
@@ -451,24 +449,16 @@ onMounted(async () => {
 
         <Column header="Quadra &amp; Professor">
           <template #body="{ data }">
-            <div style="display: flex; align-items: center; gap: 0.45rem">
+            <div class="court-cell">
               <span
-                class="court-badge-num"
+                class="court-badge-num table-court-badge"
                 :class="`court-${data.court?.number ?? 1}`"
-                style="width: 24px; height: 24px; font-size: 0.74rem"
               >
                 Q{{ data.court?.number }}
               </span>
-              <span style="font-weight: 600">{{ data.court?.name }}</span>
+              <span class="court-cell-name">{{ data.court?.name }}</span>
             </div>
-            <div
-              v-if="data.coachName"
-              style="
-                font-size: 0.78rem;
-                color: var(--ink-500);
-                margin-top: 0.2rem;
-              "
-            >
+            <div v-if="data.coachName" class="court-coach-sub">
               {{ data.coachName }}
             </div>
           </template>
@@ -476,15 +466,8 @@ onMounted(async () => {
 
         <Column header="Alunos que Jogaram">
           <template #body="{ data }">
-            <div style="display: flex; flex-direction: column; gap: 0.4rem">
-              <div
-                style="
-                  display: flex;
-                  align-items: center;
-                  gap: 0.4rem;
-                  flex-wrap: wrap;
-                "
-              >
+            <div class="students-cell">
+              <div class="cell-row-wrap">
                 <span
                   class="capacity-badge tabular-nums"
                   :class="{
@@ -493,7 +476,7 @@ onMounted(async () => {
                       (data.maxStudents || MAX_STUDENTS_PER_CLASS),
                   }"
                 >
-                  <i class="pi pi-users" style="font-size: 0.72rem" />
+                  <i class="pi pi-users users-icon-sm" />
                   {{ data.students?.length ?? 0 }} /
                   {{ data.maxStudents || MAX_STUDENTS_PER_CLASS }}
                 </span>
@@ -524,7 +507,7 @@ onMounted(async () => {
                   <span class="student-roster-name">{{ student.name }}</span>
                 </button>
               </div>
-              <span v-else style="font-size: 0.78rem; color: var(--ink-400)">
+              <span v-else class="cell-empty-text">
                 Nenhum aluno registrado nesta aula
               </span>
             </div>
@@ -539,19 +522,14 @@ onMounted(async () => {
             />
             <div
               v-if="data.status === 'cancelled' && data.cancellationReason"
-              style="
-                font-size: 0.74rem;
-                color: #a92626;
-                margin-top: 0.25rem;
-                max-width: 180px;
-              "
+              class="cancel-reason-cell"
             >
               {{ data.cancellationReason }}
             </div>
           </template>
         </Column>
 
-        <Column header="Detalhes" style="width: 90px">
+        <Column header="Detalhes" :style="{ width: '90px' }">
           <template #body="{ data }">
             <Button
               icon="pi pi-eye"
@@ -586,10 +564,8 @@ onMounted(async () => {
 
         <Column header="Aluno" sortable sortField="name">
           <template #body="{ data }">
-            <div style="font-weight: 700; color: var(--ink-900)">
-              {{ data.name }}
-            </div>
-            <div style="font-size: 0.78rem; color: var(--ink-500)">
+            <div class="student-name-cell">{{ data.name }}</div>
+            <div class="student-contact-cell">
               <span v-if="data.phone">{{ data.phone }}</span>
               <span v-if="data.phone && data.email"> · </span>
               <span v-if="data.email">{{ data.email }}</span>
@@ -619,13 +595,10 @@ onMounted(async () => {
 
         <Column header="Última Aula" sortable sortField="lastClassDate">
           <template #body="{ data }">
-            <span class="tabular-nums" style="font-weight: 600">
+            <span class="tabular-nums last-class-date">
               {{ formatDateShortPtBR(data.lastClassDate) }}
             </span>
-            <span
-              class="tabular-nums"
-              style="font-size: 0.8rem; color: var(--ink-500); margin-left: 0.35rem"
-            >
+            <span class="tabular-nums last-class-time">
               {{ data.lastClassTime }}
             </span>
           </template>
@@ -653,12 +626,7 @@ onMounted(async () => {
 
               <div
                 v-if="expandedStudentId === data.studentId"
-                style="
-                  display: flex;
-                  flex-wrap: wrap;
-                  gap: 0.35rem;
-                  margin-top: 0.4rem;
-                "
+                class="expanded-classes-list"
               >
                 <span
                   v-for="cls in data.classes"
@@ -684,3 +652,130 @@ onMounted(async () => {
     />
   </section>
 </template>
+
+<style scoped>
+.filter-search {
+  min-width: 240px;
+  flex: 1;
+}
+
+.filter-court,
+.filter-status {
+  min-width: 155px;
+}
+
+.filter-level {
+  min-width: 165px;
+}
+
+.include-future-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--ink-700);
+  cursor: pointer;
+}
+
+.cell-date-row {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.cell-date {
+  font-weight: 700;
+}
+
+.pill-icon-xs {
+  font-size: 0.65rem;
+}
+
+.cell-row-wrap {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.cell-sub-row {
+  margin-top: 0.2rem;
+}
+
+.cell-time {
+  font-size: 0.8rem;
+  color: var(--ink-500);
+}
+
+.court-cell {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.table-court-badge {
+  width: 24px;
+  height: 24px;
+  font-size: 0.74rem;
+}
+
+.court-cell-name {
+  font-weight: 600;
+}
+
+.court-coach-sub {
+  font-size: 0.78rem;
+  color: var(--ink-500);
+  margin-top: 0.2rem;
+}
+
+.students-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.users-icon-sm {
+  font-size: 0.72rem;
+}
+
+.cell-empty-text {
+  font-size: 0.78rem;
+  color: var(--ink-400);
+}
+
+.cancel-reason-cell {
+  font-size: 0.74rem;
+  color: #a92626;
+  margin-top: 0.25rem;
+  max-width: 180px;
+}
+
+.student-name-cell {
+  font-weight: 700;
+  color: var(--ink-900);
+}
+
+.student-contact-cell {
+  font-size: 0.78rem;
+  color: var(--ink-500);
+}
+
+.last-class-date {
+  font-weight: 600;
+}
+
+.last-class-time {
+  font-size: 0.8rem;
+  color: var(--ink-500);
+  margin-left: 0.35rem;
+}
+
+.expanded-classes-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-top: 0.4rem;
+}
+</style>

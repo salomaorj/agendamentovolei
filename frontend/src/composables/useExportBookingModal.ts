@@ -1,4 +1,4 @@
-import { reactive } from 'vue';
+import { reactive, shallowReadonly } from 'vue';
 import type { ExportBookingInput } from '../utils/exportBooking';
 
 const state = reactive<{
@@ -27,13 +27,18 @@ export function useExportBookingModal() {
     state.visible = true;
   }
 
+  function setVisible(visible: boolean) {
+    state.visible = visible;
+  }
+
   function close() {
-    state.visible = false;
+    setVisible(false);
   }
 
   return {
-    state,
+    state: shallowReadonly(state),
     openExport,
+    setVisible,
     close,
   };
 }

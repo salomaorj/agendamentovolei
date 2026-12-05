@@ -1,22 +1,38 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, defineAsyncComponent, shallowRef, watch } from 'vue';
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router';
 import Button from 'primevue/button';
 import Toast from 'primevue/toast';
 import ConfirmDialog from 'primevue/confirmdialog';
-import BookingModal from './components/BookingModal.vue';
-import RentalModal from './components/RentalModal.vue';
-import ExportBookingModal from './components/ExportBookingModal.vue';
-import ChangePasswordModal from './components/ChangePasswordModal.vue';
-import UserProfileModal from './components/UserProfileModal.vue';
 import { useBookingModal } from './composables/useBookingModal';
 import { useRentalModal } from './composables/useRentalModal';
+import { useExportBookingModal } from './composables/useExportBookingModal';
 import { useAuth } from './composables/useAuth';
+import { useNavigationLoading } from './composables/useNavigationLoading';
+
+const BookingModal = defineAsyncComponent(
+  () => import('./components/BookingModal.vue'),
+);
+const RentalModal = defineAsyncComponent(
+  () => import('./components/RentalModal.vue'),
+);
+const ExportBookingModal = defineAsyncComponent(
+  () => import('./components/ExportBookingModal.vue'),
+);
+const ChangePasswordModal = defineAsyncComponent(
+  () => import('./components/ChangePasswordModal.vue'),
+);
+const UserProfileModal = defineAsyncComponent(
+  () => import('./components/UserProfileModal.vue'),
+);
 
 const route = useRoute();
 const router = useRouter();
-const { openCreate } = useBookingModal();
-const { openCreate: openCreateRental } = useRentalModal();
+const { isNavigating } = useNavigationLoading();
+const { state: bookingModalState, openCreate } = useBookingModal();
+const { state: rentalModalState, openCreate: openCreateRental } =
+  useRentalModal();
+const { state: exportModalState } = useExportBookingModal();
 const {
   state: authState,
   isAuthenticated,
@@ -26,8 +42,41 @@ const {
   logout,
 } = useAuth();
 
-const passwordModalVisible = ref(false);
-const profileModalVisible = ref(false);
+const passwordModalVisible = shallowRef(false);
+const profileModalVisible = shallowRef(false);
+
+// Latch flags: download & mount each async modal only when first opened,
+// then keep mounted while authenticated so Dialog close animations stay smooth.
+const bookingModalLoaded = shallowRef(false);
+const rentalModalLoaded = shallowRef(false);
+const exportModalLoaded = shallowRef(false);
+const passwordModalLoaded = shallowRef(false);
+const profileModalLoaded = shallowRef(false);
+
+watch(
+  () => bookingModalState.visible,
+  (open) => {
+    if (open) bookingModalLoaded.value = true;
+  },
+);
+watch(
+  () => rentalModalState.visible,
+  (open) => {
+    if (open) rentalModalLoaded.value = true;
+  },
+);
+watch(
+  () => exportModalState.visible,
+  (open) => {
+    if (open) exportModalLoaded.value = true;
+  },
+);
+watch(passwordModalVisible, (open) => {
+  if (open) passwordModalLoaded.value = true;
+});
+watch(profileModalVisible, (open) => {
+  if (open) profileModalLoaded.value = true;
+});
 
 const adminNavItems = [
   { to: '/', label: 'Grade', icon: 'pi pi-calendar' },
@@ -77,6 +126,11 @@ watch(isAuthenticated, (loggedIn) => {
   if (!loggedIn) {
     profileModalVisible.value = false;
     passwordModalVisible.value = false;
+    bookingModalLoaded.value = false;
+    rentalModalLoaded.value = false;
+    exportModalLoaded.value = false;
+    passwordModalLoaded.value = false;
+    profileModalLoaded.value = false;
   }
   if (!loggedIn && route.meta.requiresAuth) {
     router.replace({ name: 'auth' });
@@ -91,19 +145,26 @@ async function handleLogout() {
 
 <template>
   <div class="app-shell">
+    <div v-if="isNavigating" class="route-loading-bar" aria-hidden="true" />
     <Toast position="top-right" />
     <ConfirmDialog />
-    <BookingModal v-if="isAuthenticated && isAdmin" />
-    <RentalModal v-if="isAuthenticated && (isAdmin || isCoordinator)" />
+    <BookingModal v-if="isAuthenticated && isAdmin && bookingModalLoaded" />
+    <RentalModal
+      v-if="isAuthenticated && (isAdmin || isCoordinator) && rentalModalLoaded"
+    />
     <ExportBookingModal
-      v-if="isAuthenticated && (isAdmin || isCoach || isCoordinator)"
+      v-if="
+        isAuthenticated &&
+        (isAdmin || isCoach || isCoordinator) &&
+        exportModalLoaded
+      "
     />
     <ChangePasswordModal
-      v-if="isAuthenticated"
+      v-if="isAuthenticated && passwordModalLoaded"
       v-model:visible="passwordModalVisible"
     />
     <UserProfileModal
-      v-if="isAuthenticated"
+      v-if="isAuthenticated && profileModalLoaded"
       v-model:visible="profileModalVisible"
       :user="authState.user"
       @change-password="passwordModalVisible = true"
@@ -177,10 +238,7 @@ async function handleLogout() {
                 v-tooltip.bottom="'Ver meu perfil'"
                 @click="profileModalVisible = true"
               >
-                <i
-                  class="pi pi-user"
-                  style="font-size: 0.78rem; color: var(--sun-600)"
-                />
+                <i class="pi pi-user user-chip-icon" />
                 <span class="user-chip-name">{{ userFirstName }}</span>
               </button>
               <Button
@@ -196,7 +254,7 @@ async function handleLogout() {
             </div>
           </template>
 
-          <RouterLink v-else to="/entrar" style="text-decoration: none">
+          <RouterLink v-else to="/entrar" class="header-login-link">
             <Button
               id="btn-header-login"
               label="Entrar"
@@ -213,3 +271,35 @@ async function handleLogout() {
     </main>
   </div>
 </template>
+
+<style scoped>
+.route-loading-bar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  z-index: 100;
+  background: linear-gradient(90deg, var(--sun-500), var(--ocean-500), var(--sun-500));
+  background-size: 200% 100%;
+  animation: route-loading-slide 1.1s linear infinite;
+}
+
+.user-chip-icon {
+  font-size: 0.78rem;
+  color: var(--sun-600);
+}
+
+.header-login-link {
+  text-decoration: none;
+}
+
+@keyframes route-loading-slide {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: 0% 0;
+  }
+}
+</style>

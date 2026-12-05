@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, shallowRef, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import Dialog from 'primevue/dialog';
 import Button from 'primevue/button';
@@ -17,29 +17,29 @@ import {
   getRentalStatusMeta,
 } from '../utils/date';
 
-const props = defineProps<{
-  visible: boolean;
+const visible = defineModel<boolean>('visible', { required: true });
+
+const { rental } = defineProps<{
   rental: CourtRental | null;
 }>();
 
 const emit = defineEmits<{
-  (e: 'update:visible', value: boolean): void;
-  (e: 'updated', rental: CourtRental): void;
+  updated: [rental: CourtRental];
 }>();
 
 const router = useRouter();
 const toast = useToast();
 const { isAuthenticated, isStudent, isStaff, studentId } = useAuth();
 
-const localRental = ref<CourtRental | null>(null);
-const submitting = ref(false);
-const errorMessage = ref('');
+const localRental = shallowRef<CourtRental | null>(null);
+const submitting = shallowRef(false);
+const errorMessage = shallowRef('');
 
 watch(
-  () => [props.visible, props.rental] as const,
-  ([open, rental]) => {
+  [visible, () => rental] as const,
+  ([open, nextRental]) => {
     if (open) {
-      localRental.value = rental;
+      localRental.value = nextRental;
       errorMessage.value = '';
     }
   },
@@ -68,7 +68,7 @@ const durationLabel = computed(() => {
 });
 
 function goToLogin() {
-  emit('update:visible', false);
+  visible.value = false;
   router.push({ name: 'auth' });
 }
 
@@ -117,25 +117,23 @@ async function handleCancelReservation() {
 
 <template>
   <Dialog
-    :visible="visible"
+    v-model:visible="visible"
     modal
     :style="{ width: '34rem', maxWidth: '94vw' }"
     :draggable="false"
-    @update:visible="emit('update:visible', $event)"
   >
     <template #header>
       <div v-if="localRental" class="class-modal-header">
         <div class="class-modal-header-main">
           <span
             class="court-badge-num"
-            :class="`court-${localRental.court?.number ?? 1}`"
-            style="width: 28px; height: 28px; font-size: 0.8rem; flex-shrink: 0"
+            :class="['modal-court-badge', `court-${localRental.court?.number ?? 1}`]"
           >
             Q{{ localRental.court?.number }}
           </span>
           <span class="class-modal-header-title">
             <span>{{ localRental.court?.name }}</span>
-            <span style="color: var(--ink-400)">·</span>
+            <span class="header-dot">·</span>
             <span class="time-range-nowrap">
               {{ localRental.startTime }} – {{ localRental.endTime }}
             </span>
@@ -168,7 +166,7 @@ async function handleCancelReservation() {
       <Message v-if="isCancelled" severity="warn" :closable="false">
         <div>
           <strong>Este horário de aluguel foi cancelado.</strong>
-          <div v-if="localRental.cancellationReason" style="margin-top: 0.2rem">
+          <div v-if="localRental.cancellationReason" class="message-sub">
             Motivo: {{ localRental.cancellationReason }}
           </div>
         </div>
@@ -190,34 +188,21 @@ async function handleCancelReservation() {
             {{ formatCurrencyBRL(localRental.price) }}
           </div>
         </div>
-        <div style="text-align: right">
-          <div style="font-size: 0.76rem; color: var(--ink-500); font-weight: 600">
-            Duração
-          </div>
-          <div
-            class="tabular-nums"
-            style="font-weight: 700; font-size: 0.92rem; color: var(--ink-900)"
-          >
+        <div class="rental-duration-col">
+          <div class="rental-duration-label">Duração</div>
+          <div class="tabular-nums rental-duration-value">
             {{ durationLabel }}
           </div>
         </div>
       </div>
 
-      <div
-        style="
-          display: flex;
-          flex-direction: column;
-          gap: 0.45rem;
-          font-size: 0.88rem;
-          color: var(--ink-700);
-        "
-      >
-        <div style="display: flex; align-items: center; gap: 0.5rem">
-          <i class="pi pi-calendar" style="color: var(--sun-500)" />
+      <div class="rental-meta-list">
+        <div class="rental-meta-row">
+          <i class="pi pi-calendar icon-sun" />
           <span>{{ formatDateLongPtBR(localRental.date) }}</span>
         </div>
-        <div style="display: flex; align-items: center; gap: 0.5rem">
-          <i class="pi pi-map-marker" style="color: var(--ocean-500)" />
+        <div class="rental-meta-row">
+          <i class="pi pi-map-marker icon-ocean" />
           <span>
             {{ localRental.court?.name }} ·
             {{ localRental.court?.isCovered ? 'Coberta' : 'Ao ar livre' }}
@@ -225,9 +210,9 @@ async function handleCancelReservation() {
         </div>
         <div
           v-if="isReserved && isMine && localRental.reservedAt"
-          style="display: flex; align-items: center; gap: 0.5rem"
+          class="rental-meta-row"
         >
-          <i class="pi pi-check-circle" style="color: #17664c" />
+          <i class="pi pi-check-circle icon-success" />
           <span class="tabular-nums">
             Reservado por você em
             <strong>{{ formatDateTimePtBR(localRental.reservedAt) }}</strong>
@@ -235,9 +220,9 @@ async function handleCancelReservation() {
         </div>
         <div
           v-if="isReserved && isStaff && localRental.reservedByStudent"
-          style="display: flex; align-items: center; gap: 0.5rem"
+          class="rental-meta-row"
         >
-          <i class="pi pi-user" style="color: #17664c" />
+          <i class="pi pi-user icon-success" />
           <span>
             <strong>Reservado por:</strong>
             {{ localRental.reservedByStudent.name }}
@@ -246,14 +231,8 @@ async function handleCancelReservation() {
             </template>
           </span>
         </div>
-        <div
-          v-if="localRental.notes"
-          style="display: flex; align-items: flex-start; gap: 0.5rem"
-        >
-          <i
-            class="pi pi-info-circle"
-            style="color: var(--ink-400); margin-top: 0.15rem"
-          />
+        <div v-if="localRental.notes" class="rental-meta-row is-notes">
+          <i class="pi pi-info-circle icon-notes" />
           <span>{{ localRental.notes }}</span>
         </div>
       </div>
@@ -268,17 +247,7 @@ async function handleCancelReservation() {
     </div>
 
     <template #footer>
-      <div
-        v-if="localRental"
-        style="
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          width: 100%;
-          gap: 0.5rem;
-          flex-wrap: wrap;
-        "
-      >
+      <div v-if="localRental" class="modal-footer-bar">
         <div>
           <Button
             v-if="isStudent && isReserved && isMine"
@@ -292,12 +261,12 @@ async function handleCancelReservation() {
           />
         </div>
 
-        <div style="display: flex; gap: 0.5rem">
+        <div class="modal-footer-right">
           <Button
             label="Fechar"
             severity="secondary"
             outlined
-            @click="emit('update:visible', false)"
+            @click="visible = false"
           />
           <Button
             v-if="isStudent && isAvailable"
@@ -319,3 +288,85 @@ async function handleCancelReservation() {
     </template>
   </Dialog>
 </template>
+
+<style scoped>
+.modal-court-badge {
+  width: 28px;
+  height: 28px;
+  font-size: 0.8rem;
+  flex-shrink: 0;
+}
+
+.header-dot {
+  color: var(--ink-400);
+}
+
+.message-sub {
+  margin-top: 0.2rem;
+}
+
+.rental-duration-col {
+  text-align: right;
+}
+
+.rental-duration-label {
+  font-size: 0.76rem;
+  color: var(--ink-500);
+  font-weight: 600;
+}
+
+.rental-duration-value {
+  font-weight: 700;
+  font-size: 0.92rem;
+  color: var(--ink-900);
+}
+
+.rental-meta-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  font-size: 0.88rem;
+  color: var(--ink-700);
+}
+
+.rental-meta-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.rental-meta-row.is-notes {
+  align-items: flex-start;
+}
+
+.icon-sun {
+  color: var(--sun-500);
+}
+
+.icon-ocean {
+  color: var(--ocean-500);
+}
+
+.icon-success {
+  color: #17664c;
+}
+
+.icon-notes {
+  color: var(--ink-400);
+  margin-top: 0.15rem;
+}
+
+.modal-footer-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.modal-footer-right {
+  display: flex;
+  gap: 0.5rem;
+}
+</style>

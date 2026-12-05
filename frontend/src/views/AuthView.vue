@@ -1,6 +1,13 @@
 <script setup lang="ts">
-import { nextTick, onMounted, reactive, ref, watch } from 'vue';
-import { useRouter } from 'vue-router';
+import {
+  nextTick,
+  onMounted,
+  reactive,
+  shallowRef,
+  useTemplateRef,
+  watch,
+} from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import InputText from 'primevue/inputtext';
 import Password from 'primevue/password';
 import Select from 'primevue/select';
@@ -77,21 +84,35 @@ function loadGoogleIdentityScript(): Promise<void> {
   return googleScriptPromise;
 }
 
+const route = useRoute();
 const router = useRouter();
 const toast = useToast();
 const { login, register, loginWithGoogle, completeGoogleRegistration } =
   useAuth();
 
-const activeTab = ref<'login' | 'register'>('login');
-const loading = ref(false);
-const googleLoading = ref(false);
-const errorMessage = ref('');
+function getPostAuthRedirect(): string {
+  const raw = route.query.redirect;
+  if (
+    typeof raw === 'string' &&
+    raw.startsWith('/') &&
+    !raw.startsWith('//') &&
+    !raw.startsWith('/entrar')
+  ) {
+    return raw;
+  }
+  return '/';
+}
 
-const googleEnabled = ref(false);
-const googleClientId = ref('');
-const googleBtnContainer = ref<HTMLElement | null>(null);
+const activeTab = shallowRef<'login' | 'register'>('login');
+const loading = shallowRef(false);
+const googleLoading = shallowRef(false);
+const errorMessage = shallowRef('');
 
-const googlePending = ref<{
+const googleEnabled = shallowRef(false);
+const googleClientId = shallowRef('');
+const googleBtnContainer = useTemplateRef<HTMLElement>('googleBtnContainer');
+
+const googlePending = shallowRef<{
   registrationToken: string;
   email: string;
 } | null>(null);
@@ -211,7 +232,7 @@ async function handleGoogleCredential(idToken: string) {
     const result = await loginWithGoogle(idToken);
     if (result.status === 'authenticated') {
       showWelcomeToast(result.user);
-      await router.replace('/');
+      await router.replace(getPostAuthRedirect());
       return;
     }
 
@@ -257,7 +278,7 @@ async function handleCompleteGoogleRegistration() {
       detail: `Bem-vindo(a), ${user.name}! Você já pode reservar sua vaga nas aulas.`,
       life: 3500,
     });
-    await router.replace('/');
+    await router.replace(getPostAuthRedirect());
   } catch (err) {
     errorMessage.value = extractErrorMessage(err);
   } finally {
@@ -285,7 +306,7 @@ async function handleLogin() {
       password: loginForm.password,
     });
     showWelcomeToast(user);
-    await router.replace('/');
+    await router.replace(getPostAuthRedirect());
   } catch (err) {
     errorMessage.value = extractErrorMessage(err);
   } finally {
@@ -329,7 +350,7 @@ async function handleRegister() {
       detail: `Bem-vindo(a), ${user.name}! Você já pode reservar sua vaga nas aulas.`,
       life: 3500,
     });
-    await router.replace('/');
+    await router.replace(getPostAuthRedirect());
   } catch (err) {
     errorMessage.value = extractErrorMessage(err);
   } finally {
@@ -380,15 +401,15 @@ onMounted(() => {
       <!-- Step 2 for First-Time Google Students: Mandatory Phone & Level -->
       <template v-if="googlePending">
         <div class="google-linked-banner">
-          <div style="display: flex; align-items: center; gap: 0.5rem">
-            <i class="pi pi-google" style="color: var(--ocean-600)" />
-            <strong style="font-size: 0.88rem; color: var(--ink-900)">
+          <div class="google-banner-header">
+            <i class="pi pi-google google-banner-icon" />
+            <strong class="google-banner-title">
               Complete seu cadastro de aluno
             </strong>
           </div>
-          <div style="font-size: 0.8rem; color: var(--ink-500)">
+          <div class="google-banner-sub">
             Conta Google vinculada:
-            <strong style="color: var(--ink-700)">
+            <strong class="google-banner-email">
               {{ googlePending.email }}
             </strong>
           </div>
@@ -398,7 +419,7 @@ onMounted(() => {
           v-if="errorMessage"
           severity="error"
           :closable="false"
-          style="margin-bottom: 1rem"
+          class="auth-error-msg"
         >
           {{ errorMessage }}
         </Message>
@@ -453,7 +474,7 @@ onMounted(() => {
             </Select>
           </div>
 
-          <div style="display: flex; flex-direction: column; gap: 0.5rem; margin-top: 0.35rem">
+          <div class="google-complete-actions">
             <Button
               id="btn-complete-google-register"
               type="submit"
@@ -506,7 +527,7 @@ onMounted(() => {
           v-if="errorMessage"
           severity="error"
           :closable="false"
-          style="margin-bottom: 1rem"
+          class="auth-error-msg"
         >
           {{ errorMessage }}
         </Message>
@@ -518,16 +539,8 @@ onMounted(() => {
             class="google-btn-host"
             :class="{ 'is-loading': googleLoading }"
           />
-          <div
-            v-if="googleLoading"
-            style="
-              font-size: 0.78rem;
-              color: var(--ink-500);
-              text-align: center;
-              margin-top: 0.35rem;
-            "
-          >
-            <i class="pi pi-spin pi-spinner" style="margin-right: 0.3rem" />
+          <div v-if="googleLoading" class="google-loading-hint">
+            <i class="pi pi-spin pi-spinner google-loading-icon" />
             Validando sua conta Google...
           </div>
 
@@ -574,7 +587,7 @@ onMounted(() => {
             iconPos="right"
             :loading="loading"
             fluid
-            style="margin-top: 0.35rem"
+            class="auth-submit-btn"
           />
 
           <p class="auth-hint">
@@ -665,24 +678,80 @@ onMounted(() => {
             icon="pi pi-check"
             :loading="loading"
             fluid
-            style="margin-top: 0.35rem"
+            class="auth-submit-btn"
           />
         </form>
       </template>
 
-      <div style="text-align: center; margin-top: 1.15rem">
-        <router-link
-          to="/"
-          style="
-            font-size: 0.82rem;
-            font-weight: 600;
-            color: var(--ocean-600);
-            text-decoration: none;
-          "
-        >
+      <div class="auth-back-row">
+        <router-link to="/" class="auth-back-link">
           ← Voltar para a grade de horários
         </router-link>
       </div>
     </div>
   </div>
 </template>
+
+<style scoped>
+.google-banner-header {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.google-banner-icon {
+  color: var(--ocean-600);
+}
+
+.google-banner-title {
+  font-size: 0.88rem;
+  color: var(--ink-900);
+}
+
+.google-banner-sub {
+  font-size: 0.8rem;
+  color: var(--ink-500);
+}
+
+.google-banner-email {
+  color: var(--ink-700);
+}
+
+.auth-error-msg {
+  margin-bottom: 1rem;
+}
+
+.google-complete-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-top: 0.35rem;
+}
+
+.google-loading-hint {
+  font-size: 0.78rem;
+  color: var(--ink-500);
+  text-align: center;
+  margin-top: 0.35rem;
+}
+
+.google-loading-icon {
+  margin-right: 0.3rem;
+}
+
+.auth-submit-btn {
+  margin-top: 0.35rem;
+}
+
+.auth-back-row {
+  text-align: center;
+  margin-top: 1.15rem;
+}
+
+.auth-back-link {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--ocean-600);
+  text-decoration: none;
+}
+</style>

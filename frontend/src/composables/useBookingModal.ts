@@ -1,4 +1,4 @@
-import { reactive } from 'vue';
+import { reactive, shallowReadonly } from 'vue';
 import type {
   Booking,
   BookingStatus,
@@ -107,9 +107,19 @@ export function useBookingModal() {
     state.visible = true;
   }
 
+  function setVisible(visible: boolean) {
+    state.visible = visible;
+    if (!visible) {
+      state.editSeriesMode = false;
+    }
+  }
+
+  function setEditingBooking(booking: Booking | null) {
+    state.editingBooking = booking;
+  }
+
   function close() {
-    state.visible = false;
-    state.editSeriesMode = false;
+    setVisible(false);
   }
 
   function notifyChanged() {
@@ -117,11 +127,13 @@ export function useBookingModal() {
   }
 
   return {
-    state,
+    state: shallowReadonly(state),
     openCreate,
     openEdit,
     openEditSeries,
     openDuplicate,
+    setVisible,
+    setEditingBooking,
     close,
     notifyChanged,
   };

@@ -1,4 +1,4 @@
-import { reactive } from 'vue';
+import { reactive, shallowReadonly } from 'vue';
 import type { CourtRental, RentalStatus } from '../types';
 
 export interface RentalModalPreset {
@@ -66,8 +66,16 @@ export function useRentalModal() {
     state.visible = true;
   }
 
+  function setVisible(visible: boolean) {
+    state.visible = visible;
+  }
+
+  function setEditingRental(rental: CourtRental | null) {
+    state.editingRental = rental;
+  }
+
   function close() {
-    state.visible = false;
+    setVisible(false);
   }
 
   function notifyChanged() {
@@ -75,10 +83,12 @@ export function useRentalModal() {
   }
 
   return {
-    state,
+    state: shallowReadonly(state),
     openCreate,
     openEdit,
     openDuplicate,
+    setVisible,
+    setEditingRental,
     close,
     notifyChanged,
   };

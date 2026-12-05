@@ -1,4 +1,4 @@
-import { computed, reactive } from 'vue';
+import { computed, reactive, readonly } from 'vue';
 import {
   AUTH_TOKEN_KEY,
   authApi,
@@ -121,7 +121,7 @@ export function useAuth() {
   }
 
   return {
-    state,
+    state: readonly(state),
     isAuthenticated,
     isAdmin,
     isCoach,

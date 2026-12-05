@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue';
+import { shallowRef, watch } from 'vue';
 import Button from 'primevue/button';
 import Tag from 'primevue/tag';
 import Skeleton from 'primevue/skeleton';
@@ -17,13 +17,13 @@ import { useBookingModal } from '../composables/useBookingModal';
 const toast = useToast();
 const { state: modalState, openCreate: openBookingModal } = useBookingModal();
 
-const courts = ref<Court[]>([]);
-const occupancyMap = ref<Record<string, CourtOccupancyStat>>({});
-const loading = ref(true);
-const reordering = ref(false);
+const courts = shallowRef<Court[]>([]);
+const occupancyMap = shallowRef<Record<string, CourtOccupancyStat>>({});
+const loading = shallowRef(true);
+const reordering = shallowRef(false);
 
-const editModalVisible = ref(false);
-const selectedCourt = ref<Court | null>(null);
+const editModalVisible = shallowRef(false);
+const selectedCourt = shallowRef<Court | null>(null);
 
 async function fetchCourts() {
   loading.value = true;
@@ -132,11 +132,8 @@ watch(
   () => {
     fetchCourts();
   },
+  { immediate: true },
 );
-
-onMounted(() => {
-  fetchCourts();
-});
 </script>
 
 <template>
@@ -157,17 +154,8 @@ onMounted(() => {
       class="surface-card court-order-bar"
     >
       <div class="court-order-info">
-        <div
-          style="
-            display: flex;
-            align-items: center;
-            gap: 0.45rem;
-            font-weight: 700;
-            font-size: 0.88rem;
-            color: var(--ink-900);
-          "
-        >
-          <i class="pi pi-sort-alt" style="color: var(--sun-500)" />
+        <div class="court-order-heading">
+          <i class="pi pi-sort-alt icon-sun" />
           <span>Ordem de exibição na Home e nos menus</span>
         </div>
         <div class="court-order-list">
@@ -206,35 +194,14 @@ onMounted(() => {
         class="court-card"
       >
         <div class="court-card-banner" :class="`court-${court.number}`">
-          <div style="min-width: 0">
-            <div
-              style="
-                font-size: 0.76rem;
-                text-transform: uppercase;
-                letter-spacing: 0.08em;
-                opacity: 0.9;
-                font-weight: 700;
-                display: flex;
-                align-items: center;
-                gap: 0.45rem;
-                flex-wrap: wrap;
-              "
-            >
+          <div class="court-banner-left">
+            <div class="court-banner-eyebrow">
               <span>{{ idx + 1 }}ª na exibição</span>
               <span>·</span>
               <span>Quadra Oficial 0{{ court.number }}</span>
             </div>
-            <div
-              style="
-                display: flex;
-                align-items: center;
-                gap: 0.45rem;
-                margin-top: 0.25rem;
-              "
-            >
-              <h2 style="color: #fff; font-size: 1.35rem; margin: 0">
-                {{ court.name }}
-              </h2>
+            <div class="court-banner-title-row">
+              <h2 class="court-banner-title">{{ court.name }}</h2>
               <button
                 type="button"
                 class="court-banner-edit-btn"
@@ -242,20 +209,12 @@ onMounted(() => {
                 v-tooltip.top="'Alterar nome e configurações'"
                 @click="openEditCourt(court)"
               >
-                <i class="pi pi-pencil" style="font-size: 0.78rem" />
+                <i class="pi pi-pencil edit-icon" />
               </button>
             </div>
           </div>
 
-          <div
-            style="
-              display: flex;
-              flex-direction: column;
-              align-items: flex-end;
-              gap: 0.45rem;
-              flex-shrink: 0;
-            "
-          >
+          <div class="court-banner-right">
             <Tag
               :value="
                 court.status === 'available' ? 'Disponível' : 'Em Manutenção'
@@ -263,10 +222,7 @@ onMounted(() => {
               :severity="court.status === 'available' ? 'success' : 'warn'"
             />
 
-            <div
-              v-if="courts.length > 1"
-              style="display: flex; align-items: center; gap: 0.25rem"
-            >
+            <div v-if="courts.length > 1" class="court-order-move-group">
               <button
                 type="button"
                 class="court-order-move-btn"
@@ -275,7 +231,7 @@ onMounted(() => {
                 v-tooltip.top="'Exibir antes'"
                 @click="moveCourt(idx, -1)"
               >
-                <i class="pi pi-arrow-left" style="font-size: 0.72rem" />
+                <i class="pi pi-arrow-left move-icon" />
               </button>
               <button
                 type="button"
@@ -285,30 +241,18 @@ onMounted(() => {
                 v-tooltip.top="'Exibir depois'"
                 @click="moveCourt(idx, 1)"
               >
-                <i class="pi pi-arrow-right" style="font-size: 0.72rem" />
+                <i class="pi pi-arrow-right move-icon" />
               </button>
             </div>
           </div>
         </div>
 
         <div class="court-card-body">
-          <p style="margin: 0; color: var(--ink-700); line-height: 1.55">
-            {{ court.description }}
-          </p>
+          <p class="court-description">{{ court.description }}</p>
 
           <div
             v-if="court.status === 'maintenance'"
-            style="
-              padding: 0.75rem 1rem;
-              border-radius: 10px;
-              background: #fff7eb;
-              border: 1px solid #f0cfa0;
-              color: #8a5210;
-              font-size: 0.85rem;
-              display: flex;
-              align-items: center;
-              gap: 0.55rem;
-            "
+            class="court-maintenance-banner"
           >
             <i class="pi pi-wrench" />
             <span>
@@ -319,7 +263,7 @@ onMounted(() => {
 
           <div class="court-specs-grid">
             <div class="court-spec-item">
-              <i class="pi pi-clock" style="color: var(--ocean-500)" />
+              <i class="pi pi-clock icon-ocean" />
               <div>
                 <span class="court-spec-label">Funcionamento</span>
                 <span class="court-spec-value tabular-nums">
@@ -329,7 +273,7 @@ onMounted(() => {
             </div>
 
             <div class="court-spec-item">
-              <i class="pi pi-sun" style="color: var(--sun-500)" />
+              <i class="pi pi-sun icon-sun" />
               <div>
                 <span class="court-spec-label">Piso / Superfície</span>
                 <span class="court-spec-value">{{ court.surface }}</span>
@@ -337,7 +281,7 @@ onMounted(() => {
             </div>
 
             <div class="court-spec-item">
-              <i class="pi pi-bolt" style="color: var(--sun-500)" />
+              <i class="pi pi-bolt icon-sun" />
               <div>
                 <span class="court-spec-label">Iluminação</span>
                 <span class="court-spec-value">
@@ -347,7 +291,7 @@ onMounted(() => {
             </div>
 
             <div class="court-spec-item">
-              <i class="pi pi-shield" style="color: var(--ocean-500)" />
+              <i class="pi pi-shield icon-ocean" />
               <div>
                 <span class="court-spec-label">Ambiente</span>
                 <span class="court-spec-value">
@@ -357,27 +301,10 @@ onMounted(() => {
             </div>
           </div>
 
-          <div
-            v-if="occupancyMap[court._id]"
-            style="
-              background: var(--sand-50);
-              border: 1px solid var(--border);
-              border-radius: 12px;
-              padding: 0.85rem 1rem;
-            "
-          >
-            <div
-              style="
-                display: flex;
-                justify-content: space-between;
-                margin-bottom: 0.45rem;
-                font-size: 0.84rem;
-              "
-            >
-              <span style="font-weight: 600; color: var(--ink-700)">
-                Ocupação de hoje
-              </span>
-              <span class="tabular-nums" style="font-weight: 700">
+          <div v-if="occupancyMap[court._id]" class="court-occupancy-box">
+            <div class="court-occupancy-header">
+              <span class="court-occupancy-label">Ocupação de hoje</span>
+              <span class="tabular-nums court-occupancy-value">
                 {{ occupancyMap[court._id].occupancyRate }}% ·
                 {{ occupancyMap[court._id].bookingsCount }}
                 {{
@@ -398,18 +325,7 @@ onMounted(() => {
             </div>
           </div>
 
-          <div
-            style="
-              margin-top: auto;
-              padding-top: 0.85rem;
-              border-top: 1px solid var(--border);
-              display: flex;
-              align-items: center;
-              justify-content: space-between;
-              gap: 0.5rem;
-              flex-wrap: wrap;
-            "
-          >
+          <div class="court-card-footer">
             <Button
               label="Agendar Aula"
               icon="pi pi-calendar-plus"
@@ -418,7 +334,7 @@ onMounted(() => {
               @click="openBookingModal({ courtId: court._id })"
             />
 
-            <div style="display: flex; gap: 0.4rem">
+            <div class="court-card-actions">
               <Button
                 :label="
                   court.status === 'available' ? 'Manutenção' : 'Liberar Quadra'
@@ -454,3 +370,130 @@ onMounted(() => {
     />
   </section>
 </template>
+
+<style scoped>
+.court-order-heading {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-weight: 700;
+  font-size: 0.88rem;
+  color: var(--ink-900);
+}
+
+.icon-sun {
+  color: var(--sun-500);
+}
+
+.icon-ocean {
+  color: var(--ocean-500);
+}
+
+.court-banner-left {
+  min-width: 0;
+}
+
+.court-banner-eyebrow {
+  font-size: 0.76rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  opacity: 0.9;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.court-banner-title-row {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin-top: 0.25rem;
+}
+
+.court-banner-title {
+  color: #fff;
+  font-size: 1.35rem;
+  margin: 0;
+}
+
+.edit-icon {
+  font-size: 0.78rem;
+}
+
+.court-banner-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.45rem;
+  flex-shrink: 0;
+}
+
+.court-order-move-group {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.move-icon {
+  font-size: 0.72rem;
+}
+
+.court-description {
+  margin: 0;
+  color: var(--ink-700);
+  line-height: 1.55;
+}
+
+.court-maintenance-banner {
+  padding: 0.75rem 1rem;
+  border-radius: 10px;
+  background: #fff7eb;
+  border: 1px solid #f0cfa0;
+  color: #8a5210;
+  font-size: 0.85rem;
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.court-occupancy-box {
+  background: var(--sand-50);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 0.85rem 1rem;
+}
+
+.court-occupancy-header {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 0.45rem;
+  font-size: 0.84rem;
+}
+
+.court-occupancy-label {
+  font-weight: 600;
+  color: var(--ink-700);
+}
+
+.court-occupancy-value {
+  font-weight: 700;
+}
+
+.court-card-footer {
+  margin-top: auto;
+  padding-top: 0.85rem;
+  border-top: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.court-card-actions {
+  display: flex;
+  gap: 0.4rem;
+}
+</style>

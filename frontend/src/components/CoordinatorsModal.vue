@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { reactive, ref, watch } from 'vue';
+import { reactive, shallowRef, watch } from 'vue';
 import Dialog from 'primevue/dialog';
 import InputText from 'primevue/inputtext';
 import Password from 'primevue/password';
@@ -8,18 +8,15 @@ import Message from 'primevue/message';
 import { useToast } from 'primevue/usetoast';
 import { authApi, extractErrorMessage } from '../services/api';
 
-const props = defineProps<{
-  visible: boolean;
-}>();
+const visible = defineModel<boolean>('visible', { required: true });
 
 const emit = defineEmits<{
-  (e: 'update:visible', value: boolean): void;
-  (e: 'saved'): void;
+  saved: [];
 }>();
 
 const toast = useToast();
-const saving = ref(false);
-const errorMessage = ref('');
+const saving = shallowRef(false);
+const errorMessage = shallowRef('');
 
 const form = reactive({
   name: '',
@@ -27,16 +24,13 @@ const form = reactive({
   password: '',
 });
 
-watch(
-  () => props.visible,
-  (open) => {
-    if (!open) return;
-    errorMessage.value = '';
-    form.name = '';
-    form.email = '';
-    form.password = '';
-  },
-);
+watch(visible, (open) => {
+  if (!open) return;
+  errorMessage.value = '';
+  form.name = '';
+  form.email = '';
+  form.password = '';
+});
 
 async function handleSubmit() {
   errorMessage.value = '';
@@ -60,7 +54,7 @@ async function handleSubmit() {
       life: 3200,
     });
     emit('saved');
-    emit('update:visible', false);
+    visible.value = false;
   } catch (err) {
     errorMessage.value = extractErrorMessage(err);
   } finally {
@@ -71,12 +65,11 @@ async function handleSubmit() {
 
 <template>
   <Dialog
-    :visible="visible"
+    v-model:visible="visible"
     modal
     header="Cadastrar Coordenador"
     :style="{ width: '30rem', maxWidth: '94vw' }"
     :draggable="false"
-    @update:visible="emit('update:visible', $event)"
   >
     <form id="coordinator-form" class="form-grid" @submit.prevent="handleSubmit">
       <Message v-if="errorMessage" severity="error" :closable="false">
@@ -123,7 +116,7 @@ async function handleSubmit() {
         label="Cancelar"
         severity="secondary"
         outlined
-        @click="emit('update:visible', false)"
+        @click="visible = false"
       />
       <Button
         type="submit"

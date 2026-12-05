@@ -1,13 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router';
-import ScheduleView from '../views/ScheduleView.vue';
-import RentalsView from '../views/RentalsView.vue';
-import BookingsView from '../views/BookingsView.vue';
-import HistoryView from '../views/HistoryView.vue';
-import StudentsView from '../views/StudentsView.vue';
-import CourtsView from '../views/CourtsView.vue';
-import MyClassesView from '../views/MyClassesView.vue';
-import AuthView from '../views/AuthView.vue';
 import { useAuth } from '../composables/useAuth';
+import { setupNavigationLoading } from '../composables/useNavigationLoading';
 
 const router = createRouter({
   history: createWebHistory(),
@@ -15,43 +8,43 @@ const router = createRouter({
     {
       path: '/entrar',
       name: 'auth',
-      component: AuthView,
+      component: () => import('../views/AuthView.vue'),
       meta: { title: 'Entrar', guestOnly: true },
     },
     {
       path: '/',
       name: 'schedule',
-      component: ScheduleView,
+      component: () => import('../views/ScheduleView.vue'),
       meta: { title: 'Grade das Quadras' },
     },
     {
       path: '/aluguel',
       name: 'rentals',
-      component: RentalsView,
+      component: () => import('../views/RentalsView.vue'),
       meta: { title: 'Aluguel de Quadra' },
     },
     {
       path: '/minhas-aulas',
       name: 'my-classes',
-      component: MyClassesView,
+      component: () => import('../views/MyClassesView.vue'),
       meta: { title: 'Minhas Aulas', requiresAuth: true, requiresStudent: true },
     },
     {
       path: '/agendamentos',
       name: 'bookings',
-      component: BookingsView,
+      component: () => import('../views/BookingsView.vue'),
       meta: { title: 'Aulas', requiresAuth: true, requiresStaff: true },
     },
     {
       path: '/historico',
       name: 'history',
-      component: HistoryView,
+      component: () => import('../views/HistoryView.vue'),
       meta: { title: 'Histórico de Aulas', requiresAuth: true, requiresStaff: true },
     },
     {
       path: '/alunos',
       name: 'students',
-      component: StudentsView,
+      component: () => import('../views/StudentsView.vue'),
       meta: { title: 'Alunos & Professores', requiresAuth: true, requiresStaff: true },
     },
     {
@@ -65,7 +58,7 @@ const router = createRouter({
     {
       path: '/quadras',
       name: 'courts',
-      component: CourtsView,
+      component: () => import('../views/CourtsView.vue'),
       meta: { title: 'Quadras', requiresAuth: true, requiresAdmin: true },
     },
     {
@@ -75,16 +68,35 @@ const router = createRouter({
   ],
 });
 
+setupNavigationLoading(router);
+
 router.beforeEach(async (to) => {
   const auth = useAuth();
-  await auth.init();
+  try {
+    await auth.init();
+  } catch {
+    if (to.meta.requiresAuth) {
+      return {
+        name: 'auth',
+        ...(to.fullPath && to.fullPath !== '/'
+          ? { query: { redirect: to.fullPath } }
+          : {}),
+      };
+    }
+    return true;
+  }
 
   if (to.meta.guestOnly && auth.isAuthenticated.value) {
     return { name: 'schedule' };
   }
 
   if (to.meta.requiresAuth && !auth.isAuthenticated.value) {
-    return { name: 'auth' };
+    return {
+      name: 'auth',
+      ...(to.fullPath && to.fullPath !== '/'
+        ? { query: { redirect: to.fullPath } }
+        : {}),
+    };
   }
 
   if (to.meta.requiresAdmin && !auth.isAdmin.value) {

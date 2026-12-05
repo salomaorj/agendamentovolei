@@ -6,19 +6,19 @@ import Tag from 'primevue/tag';
 import type { AuthUser } from '../types';
 import { getClassLevelStyle } from '../utils/date';
 
-const props = defineProps<{
-  visible: boolean;
+const visible = defineModel<boolean>('visible', { required: true });
+
+const { user } = defineProps<{
   user: AuthUser | null;
 }>();
 
 const emit = defineEmits<{
-  (e: 'update:visible', value: boolean): void;
-  (e: 'change-password'): void;
-  (e: 'logout'): void;
+  'change-password': [];
+  logout: [];
 }>();
 
 const roleLabel = computed(() => {
-  switch (props.user?.role) {
+  switch (user?.role) {
     case 'admin':
       return 'Administrador';
     case 'coach':
@@ -31,7 +31,7 @@ const roleLabel = computed(() => {
 });
 
 const roleSeverity = computed<'warn' | 'success' | 'info' | 'contrast'>(() => {
-  switch (props.user?.role) {
+  switch (user?.role) {
     case 'admin':
       return 'warn';
     case 'coach':
@@ -44,7 +44,7 @@ const roleSeverity = computed<'warn' | 'success' | 'info' | 'contrast'>(() => {
 });
 
 const avatarColor = computed(() => {
-  switch (props.user?.role) {
+  switch (user?.role) {
     case 'admin':
       return '#D9622B';
     case 'coach':
@@ -57,7 +57,7 @@ const avatarColor = computed(() => {
 });
 
 const initials = computed(() => {
-  const name = props.user?.name?.trim() ?? '';
+  const name = user?.name?.trim() ?? '';
   if (!name) return '?';
   const parts = name.split(/\s+/);
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
@@ -65,24 +65,23 @@ const initials = computed(() => {
 });
 
 function handleOpenChangePassword() {
-  emit('update:visible', false);
+  visible.value = false;
   emit('change-password');
 }
 
 function handleLogout() {
-  emit('update:visible', false);
+  visible.value = false;
   emit('logout');
 }
 </script>
 
 <template>
   <Dialog
-    :visible="visible"
+    v-model:visible="visible"
     modal
     header="Meu Perfil"
     :style="{ width: '29rem', maxWidth: '94vw' }"
     :draggable="false"
-    @update:visible="emit('update:visible', $event)"
   >
     <div v-if="user" class="form-grid">
       <div class="profile-hero">
@@ -92,9 +91,9 @@ function handleLogout() {
         >
           {{ initials }}
         </div>
-        <div style="min-width: 0; flex: 1">
+        <div class="profile-hero-text">
           <div class="profile-hero-name">{{ user.name }}</div>
-          <div style="margin-top: 0.3rem">
+          <div class="profile-hero-tag">
             <Tag :value="roleLabel" :severity="roleSeverity" />
           </div>
         </div>
@@ -170,17 +169,8 @@ function handleLogout() {
     </div>
 
     <template #footer>
-      <div
-        style="
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          width: 100%;
-          gap: 0.5rem;
-          flex-wrap: wrap;
-        "
-      >
-        <div style="display: flex; align-items: center; gap: 0.35rem; flex-wrap: wrap">
+      <div class="profile-footer">
+        <div class="profile-footer-actions">
           <Button
             v-if="user?.hasPassword !== false"
             type="button"
@@ -208,9 +198,36 @@ function handleLogout() {
           severity="secondary"
           outlined
           size="small"
-          @click="emit('update:visible', false)"
+          @click="visible = false"
         />
       </div>
     </template>
   </Dialog>
 </template>
+
+<style scoped>
+.profile-hero-text {
+  min-width: 0;
+  flex: 1;
+}
+
+.profile-hero-tag {
+  margin-top: 0.3rem;
+}
+
+.profile-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.profile-footer-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+</style>
