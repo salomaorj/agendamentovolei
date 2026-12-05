@@ -24,9 +24,12 @@ import type {
   LoginPayload,
   RecurrenceEndUpdateResponse,
   RegisterPayload,
+  SendTestWhatsAppPayload,
+  SendTestWhatsAppResponse,
   StatsResponse,
   Student,
   UpdateBookingResponse,
+  WhatsAppConnectionStatus,
 } from '../types';
 
 export const AUTH_TOKEN_KEY = 'escolinha_bernard_token';
@@ -501,4 +504,30 @@ export const rentalsApi = {
     return data;
   },
 };
+
+export const whatsappApi = {
+  async getStatus(signal?: AbortSignal): Promise<WhatsAppConnectionStatus> {
+    const { data } = await api.get<WhatsAppConnectionStatus>(
+      '/whatsapp/status',
+      {
+        signal,
+        timeout: 15000,
+      },
+    );
+    return data;
+  },
+  async sendTest(
+    payload: SendTestWhatsAppPayload,
+  ): Promise<SendTestWhatsAppResponse> {
+    const { data } = await api.post<SendTestWhatsAppResponse>(
+      '/whatsapp/test',
+      payload,
+      {
+        timeout: 15000,
+      },
+    );
+    return data;
+  },
+};
+
 

@@ -402,3 +402,22 @@ export interface DailyRentalScheduleResponse {
   totalReservedRevenue: number;
 }
 
+export interface WhatsAppConnectionStatus {
+  configured: boolean;
+  connected: boolean;
+  state: string;
+  instanceName: string;
+  error?: string;
+}
+
+export interface SendTestWhatsAppPayload {
+  phone: string;
+  message?: string;
+}
+
+export interface SendTestWhatsAppResponse {
+  sent: boolean;
+  number: string;
+}
+
+

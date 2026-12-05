@@ -85,6 +85,7 @@ const adminNavItems = [
   { to: '/historico', label: 'Histórico', icon: 'pi pi-history' },
   { to: '/alunos', label: 'Alunos & Prof.', icon: 'pi pi-users' },
   { to: '/quadras', label: 'Quadras', icon: 'pi pi-map-marker' },
+  { to: '/whatsapp', label: 'WhatsApp', icon: 'pi pi-whatsapp' },
 ];
 
 const coachNavItems = [

@@ -62,6 +62,12 @@ const router = createRouter({
       meta: { title: 'Quadras', requiresAuth: true, requiresAdmin: true },
     },
     {
+      path: '/whatsapp',
+      name: 'whatsapp',
+      component: () => import('../views/WhatsAppView.vue'),
+      meta: { title: 'WhatsApp', requiresAuth: true, requiresAdmin: true },
+    },
+    {
       path: '/:pathMatch(.*)*',
       redirect: '/',
     },
