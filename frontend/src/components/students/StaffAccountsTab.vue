@@ -8,6 +8,7 @@ import { useToast } from 'primevue/usetoast';
 import { useConfirm } from 'primevue/useconfirm';
 import { authApi, extractErrorMessage } from '../../services/api';
 import type { CoachAccount, CoordinatorAccount } from '../../types';
+import { getInitials } from '../../utils/user';
 
 const {
   coaches,
@@ -55,12 +56,6 @@ const filteredCoordinators = computed(() => {
       c.name.toLowerCase().includes(q) || c.email.toLowerCase().includes(q),
   );
 });
-
-function getInitials(name: string): string {
-  const parts = name.trim().split(/\s+/);
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
-}
 
 function confirmRemoveCoach(coach: CoachAccount) {
   confirm.require({
@@ -203,8 +198,8 @@ function confirmRemoveCoordinator(coordinator: CoordinatorAccount) {
               text
               rounded
               size="small"
-              aria-label="Ver perfil e alterar senha"
-              v-tooltip.top="'Ver perfil e alterar senha'"
+              aria-label="Ver perfil, alterar e-mail ou senha"
+              v-tooltip.top="'Ver perfil, alterar e-mail ou senha'"
               @click.stop="emit('openCoachProfile', coach)"
             />
             <Button
@@ -308,8 +303,8 @@ function confirmRemoveCoordinator(coordinator: CoordinatorAccount) {
                 text
                 rounded
                 size="small"
-                aria-label="Ver perfil e alterar senha"
-                v-tooltip.top="'Ver perfil e alterar senha'"
+                aria-label="Ver perfil, alterar e-mail ou senha"
+                v-tooltip.top="'Ver perfil, alterar e-mail ou senha'"
                 @click.stop="emit('openCoordinatorProfile', coordinator)"
               />
               <Button

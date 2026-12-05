@@ -2,6 +2,7 @@ import axios, { AxiosError } from 'axios';
 import type {
   AdminAccountProfile,
   AdminResetPasswordResponse,
+  AdminUpdateEmailResponse,
   AuthResponse,
   AuthUser,
   Booking,
@@ -208,6 +209,26 @@ export const authApi = {
     const { data } = await api.patch<AdminResetPasswordResponse>(
       `/auth/students/${studentId}/password`,
       payload,
+    );
+    return data;
+  },
+  async adminUpdateUserEmail(
+    userId: string,
+    email: string,
+  ): Promise<AdminUpdateEmailResponse> {
+    const { data } = await api.patch<AdminUpdateEmailResponse>(
+      `/auth/users/${userId}/email`,
+      { email },
+    );
+    return data;
+  },
+  async adminUpdateStudentEmail(
+    studentId: string,
+    email: string,
+  ): Promise<AdminUpdateEmailResponse> {
+    const { data } = await api.patch<AdminUpdateEmailResponse>(
+      `/auth/students/${studentId}/email`,
+      { email },
     );
     return data;
   },

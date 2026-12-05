@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, shallowRef, watch } from 'vue';
 import Dialog from 'primevue/dialog';
+import InputText from 'primevue/inputtext';
 import Password from 'primevue/password';
 import Button from 'primevue/button';
 import Tag from 'primevue/tag';
@@ -20,6 +21,9 @@ import type {
   UserRole,
 } from '../../types';
 import { getClassLevelStyle } from '../../utils/date';
+import { getInitials } from '../../utils/user';
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export type AdminProfileTarget =
   | { kind: 'student'; student: Student }
@@ -33,17 +37,24 @@ const { target } = defineProps<{
 }>();
 
 const emit = defineEmits<{
-  'edit-student': [student: Student];
-  'password-updated': [];
+  editStudent: [student: Student];
+  emailUpdated: [role: UserRole];
 }>();
 
 const toast = useToast();
 
 const loadingProfile = shallowRef(false);
 const profile = shallowRef<AdminAccountProfile | null>(null);
-const saving = shallowRef(false);
-const errorMessage = shallowRef('');
-const successMessage = shallowRef('');
+const profileErrorMessage = shallowRef('');
+
+const emailInput = shallowRef('');
+const savingEmail = shallowRef(false);
+const emailErrorMessage = shallowRef('');
+const emailSuccessMessage = shallowRef('');
+
+const savingPassword = shallowRef(false);
+const passwordErrorMessage = shallowRef('');
+const passwordSuccessMessage = shallowRef('');
 
 const passwordForm = reactive({
   newPassword: '',
@@ -117,24 +128,23 @@ const roleSeverity = computed<'success' | 'info' | 'contrast'>(() => {
   }
 });
 
-const avatarColor = computed(() => {
+const avatarStyle = computed(() => {
   switch (displayProfile.value?.role) {
     case 'coach':
-      return 'linear-gradient(135deg, #197b7d, #115759)';
+      return { background: 'linear-gradient(135deg, #197b7d, #115759)' };
     case 'coordinator':
-      return 'linear-gradient(135deg, #4b3f72, #2b2447)';
+      return { background: 'linear-gradient(135deg, #4b3f72, #2b2447)' };
     default:
-      return '#D9622B';
+      return { background: '#D9622B' };
   }
 });
 
-const initials = computed(() => {
-  const name = displayProfile.value?.name?.trim() ?? '';
-  if (!name) return '?';
-  const parts = name.split(/\s+/);
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+const studentLevelStyle = computed(() => {
+  const level = displayProfile.value?.student?.level;
+  return level ? getClassLevelStyle(level) : undefined;
 });
+
+const initials = computed(() => getInitials(displayProfile.value?.name ?? ''));
 
 const canSetPassword = computed(() => {
   const p = displayProfile.value;
@@ -143,6 +153,12 @@ const canSetPassword = computed(() => {
     return p.hasAccount || p.email.trim().length > 0;
   }
   return Boolean(p.userId);
+});
+
+const isEmailUnchanged = computed(() => {
+  const current = (displayProfile.value?.email ?? '').trim().toLowerCase();
+  const next = emailInput.value.trim().toLowerCase();
+  return !next || next === current;
 });
 
 const accountStatusLabel = computed(() => {
@@ -154,9 +170,13 @@ const accountStatusLabel = computed(() => {
   return 'Conta ativa com e-mail e senha';
 });
 
-function resetPasswordFields() {
-  errorMessage.value = '';
-  successMessage.value = '';
+function resetFormStates(initialEmail: string) {
+  profileErrorMessage.value = '';
+  emailInput.value = initialEmail;
+  emailErrorMessage.value = '';
+  emailSuccessMessage.value = '';
+  passwordErrorMessage.value = '';
+  passwordSuccessMessage.value = '';
   passwordForm.newPassword = '';
   passwordForm.confirmPassword = '';
 }
@@ -167,32 +187,42 @@ watch(
     if (!isOpen || !currentTarget) return;
 
     const controller = new AbortController();
-    onCleanup(() => controller.abort());
+    let active = true;
+    onCleanup(() => {
+      active = false;
+      controller.abort();
+    });
 
-    resetPasswordFields();
+    const fallbackEmail =
+      currentTarget.kind === 'student'
+        ? (currentTarget.student.email ?? '')
+        : currentTarget.account.email;
+    resetFormStates(fallbackEmail);
     profile.value = null;
     loadingProfile.value = true;
 
     try {
-      if (currentTarget.kind === 'student') {
-        profile.value = await authApi.getAdminStudentProfile(
-          currentTarget.student._id,
-          controller.signal,
-        );
-      } else {
-        profile.value = await authApi.getAdminUserProfile(
-          currentTarget.account.id,
-          controller.signal,
-        );
-      }
+      const loaded =
+        currentTarget.kind === 'student'
+          ? await authApi.getAdminStudentProfile(
+              currentTarget.student._id,
+              controller.signal,
+            )
+          : await authApi.getAdminUserProfile(
+              currentTarget.account.id,
+              controller.signal,
+            );
+      if (!active) return;
+      profile.value = loaded;
+      emailInput.value = loaded.email ?? '';
     } catch (err) {
-      if (isRequestCanceled(err)) return;
-      errorMessage.value = extractErrorMessage(
+      if (!active || isRequestCanceled(err)) return;
+      profileErrorMessage.value = extractErrorMessage(
         err,
         'Não foi possível carregar os dados de acesso deste perfil.',
       );
     } finally {
-      if (!controller.signal.aborted) {
+      if (active) {
         loadingProfile.value = false;
       }
     }
@@ -200,25 +230,82 @@ watch(
   { immediate: true },
 );
 
+async function handleUpdateEmail() {
+  if (!target || displayProfile.value?.googleLinked) return;
+  emailErrorMessage.value = '';
+  emailSuccessMessage.value = '';
+
+  const normalized = emailInput.value.trim().toLowerCase();
+  if (!normalized || !EMAIL_PATTERN.test(normalized)) {
+    emailErrorMessage.value = 'Informe um endereço de e-mail válido.';
+    return;
+  }
+
+  const currentEmail = (displayProfile.value?.email ?? '').trim().toLowerCase();
+  if (normalized === currentEmail) {
+    emailErrorMessage.value = 'O novo e-mail é igual ao e-mail atual.';
+    return;
+  }
+
+  savingEmail.value = true;
+  try {
+    const res =
+      target.kind === 'student'
+        ? await authApi.adminUpdateStudentEmail(target.student._id, normalized)
+        : await authApi.adminUpdateUserEmail(target.account.id, normalized);
+
+    const targetName = displayProfile.value?.name ?? 'usuário';
+    const detail = `E-mail de "${targetName}" atualizado para ${res.email}.`;
+
+    toast.add({
+      severity: 'success',
+      summary: 'E-mail alterado',
+      detail,
+      life: 3600,
+    });
+
+    emailSuccessMessage.value = detail;
+    emailInput.value = res.email;
+
+    if (profile.value) {
+      profile.value = {
+        ...profile.value,
+        email: res.email,
+        student: profile.value.student
+          ? { ...profile.value.student, email: res.email }
+          : null,
+      };
+    }
+
+    emit('emailUpdated', displayProfile.value?.role ?? 'student');
+  } catch (err) {
+    emailErrorMessage.value = extractErrorMessage(err);
+  } finally {
+    savingEmail.value = false;
+  }
+}
+
 async function handleResetPassword() {
   if (!target) return;
-  errorMessage.value = '';
-  successMessage.value = '';
+  passwordErrorMessage.value = '';
+  passwordSuccessMessage.value = '';
 
   if (!passwordForm.newPassword || !passwordForm.confirmPassword) {
-    errorMessage.value = 'Preencha a nova senha e a confirmação de senha.';
+    passwordErrorMessage.value =
+      'Preencha a nova senha e a confirmação de senha.';
     return;
   }
   if (passwordForm.newPassword.length < 6) {
-    errorMessage.value = 'A nova senha deve ter pelo menos 6 caracteres.';
+    passwordErrorMessage.value =
+      'A nova senha deve ter pelo menos 6 caracteres.';
     return;
   }
   if (passwordForm.newPassword !== passwordForm.confirmPassword) {
-    errorMessage.value = 'A confirmação da nova senha não confere.';
+    passwordErrorMessage.value = 'A confirmação da nova senha não confere.';
     return;
   }
 
-  saving.value = true;
+  savingPassword.value = true;
   try {
     const payload = {
       newPassword: passwordForm.newPassword,
@@ -242,7 +329,7 @@ async function handleResetPassword() {
       life: 3600,
     });
 
-    successMessage.value = detail;
+    passwordSuccessMessage.value = detail;
     passwordForm.newPassword = '';
     passwordForm.confirmPassword = '';
 
@@ -253,19 +340,17 @@ async function handleResetPassword() {
         hasPassword: true,
       };
     }
-
-    emit('password-updated');
   } catch (err) {
-    errorMessage.value = extractErrorMessage(err);
+    passwordErrorMessage.value = extractErrorMessage(err);
   } finally {
-    saving.value = false;
+    savingPassword.value = false;
   }
 }
 
 function handleOpenEditStudent() {
   if (target?.kind !== 'student') return;
   visible.value = false;
-  emit('edit-student', target.student);
+  emit('editStudent', target.student);
 }
 </script>
 
@@ -274,15 +359,16 @@ function handleOpenEditStudent() {
     v-model:visible="visible"
     modal
     :header="`Perfil — ${roleLabel}`"
-    :style="{ width: '32rem', maxWidth: '94vw' }"
+    :style="{ width: '33rem', maxWidth: '94vw' }"
     :draggable="false"
   >
     <div v-if="displayProfile" class="form-grid">
+      <Message v-if="profileErrorMessage" severity="error" :closable="false">
+        {{ profileErrorMessage }}
+      </Message>
+
       <div class="profile-hero">
-        <div
-          class="team-avatar profile-avatar"
-          :style="{ background: avatarColor }"
-        >
+        <div class="team-avatar profile-avatar" :style="avatarStyle">
           {{ initials }}
         </div>
         <div class="profile-hero-text">
@@ -292,6 +378,12 @@ function handleOpenEditStudent() {
             <Tag
               :value="displayProfile.active ? 'Ativo' : 'Inativo'"
               :severity="displayProfile.active ? 'success' : 'danger'"
+            />
+            <Tag
+              v-if="displayProfile.googleLinked"
+              value="Google"
+              icon="pi pi-google"
+              severity="secondary"
             />
           </div>
         </div>
@@ -356,10 +448,7 @@ function handleOpenEditStudent() {
               Nível
             </span>
             <span class="profile-info-value">
-              <span
-                class="level-pill"
-                :style="getClassLevelStyle(displayProfile.student.level)"
-              >
+              <span class="level-pill" :style="studentLevelStyle">
                 {{ displayProfile.student.level }}
               </span>
             </span>
@@ -377,47 +466,112 @@ function handleOpenEditStudent() {
         </template>
       </div>
 
-      <!-- Direct Password Reset Section (Admin Only) -->
-      <div class="password-reset-card">
-        <div class="password-reset-header">
-          <i class="pi pi-key password-reset-icon" />
+      <!-- Direct Email Update Section (Admin Only, Non-Google Accounts Only) -->
+      <div class="admin-action-card">
+        <div class="admin-action-header">
+          <i class="pi pi-envelope admin-action-icon is-ocean" />
           <div>
-            <h3 class="password-reset-title">
+            <h3 class="admin-action-title">Alterar E-mail de Acesso</h3>
+            <p class="admin-action-subtitle">
+              Atualiza o e-mail de login imediatamente, sem confirmação.
+            </p>
+          </div>
+        </div>
+
+        <Message
+          v-if="!loadingProfile && displayProfile.googleLinked"
+          severity="secondary"
+          :closable="false"
+        >
+          Esta conta foi vinculada com o Google — o e-mail é gerenciado pela
+          conta Google e não pode ser alterado manualmente.
+        </Message>
+
+        <template v-else>
+          <Message v-if="emailErrorMessage" severity="error" :closable="false">
+            {{ emailErrorMessage }}
+          </Message>
+
+          <Message
+            v-if="emailSuccessMessage"
+            severity="success"
+            :closable="false"
+          >
+            {{ emailSuccessMessage }}
+          </Message>
+
+          <form
+            id="admin-update-email-form"
+            class="email-update-form"
+            @submit.prevent="handleUpdateEmail"
+          >
+            <div class="form-field email-field">
+              <label for="admin-profile-email">E-mail *</label>
+              <InputText
+                id="admin-profile-email"
+                v-model="emailInput"
+                type="email"
+                autocomplete="off"
+                placeholder="nome@email.com.br"
+                :disabled="loadingProfile"
+                fluid
+              />
+            </div>
+
+            <Button
+              id="btn-admin-save-email"
+              type="submit"
+              label="Salvar E-mail"
+              icon="pi pi-check"
+              severity="secondary"
+              outlined
+              :loading="savingEmail"
+              :disabled="loadingProfile || isEmailUnchanged"
+              class="email-save-btn"
+            />
+          </form>
+        </template>
+      </div>
+
+      <!-- Direct Password Reset Section (Admin Only) -->
+      <div class="admin-action-card">
+        <div class="admin-action-header">
+          <i class="pi pi-key admin-action-icon" />
+          <div>
+            <h3 class="admin-action-title">
               {{
                 displayProfile.hasAccount
                   ? 'Alterar Senha de Acesso'
                   : 'Definir Senha de Acesso'
               }}
             </h3>
-            <p class="password-reset-subtitle">
+            <p class="admin-action-subtitle">
               A alteração é aplicada imediatamente, sem e-mail de confirmação.
             </p>
           </div>
         </div>
 
-        <Message v-if="errorMessage" severity="error" :closable="false">
-          {{ errorMessage }}
+        <Message
+          v-if="passwordErrorMessage"
+          severity="error"
+          :closable="false"
+        >
+          {{ passwordErrorMessage }}
         </Message>
 
-        <Message v-if="successMessage" severity="success" :closable="false">
-          {{ successMessage }}
+        <Message
+          v-if="passwordSuccessMessage"
+          severity="success"
+          :closable="false"
+        >
+          {{ passwordSuccessMessage }}
         </Message>
 
         <template v-if="!loadingProfile && !canSetPassword">
           <Message severity="warn" :closable="false">
-            Este aluno ainda não possui e-mail cadastrado. Adicione um e-mail no
-            cadastro do aluno para definir uma senha de acesso.
+            Este aluno ainda não possui e-mail cadastrado. Informe um e-mail na
+            seção acima para liberar a definição de senha de acesso.
           </Message>
-          <Button
-            v-if="target?.kind === 'student'"
-            type="button"
-            label="Editar cadastro do aluno"
-            icon="pi pi-pencil"
-            severity="secondary"
-            outlined
-            size="small"
-            @click="handleOpenEditStudent"
-          />
         </template>
 
         <form
@@ -478,7 +632,7 @@ function handleOpenEditStudent() {
                 : 'Ativar Acesso e Salvar Senha'
             "
             icon="pi pi-check"
-            :loading="saving"
+            :loading="savingPassword"
             :disabled="loadingProfile"
             fluid
           />
@@ -541,7 +695,7 @@ function handleOpenEditStudent() {
   word-break: break-all;
 }
 
-.password-reset-card {
+.admin-action-card {
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
@@ -551,29 +705,49 @@ function handleOpenEditStudent() {
   border: 1px solid var(--border);
 }
 
-.password-reset-header {
+.admin-action-header {
   display: flex;
   align-items: flex-start;
   gap: 0.6rem;
 }
 
-.password-reset-icon {
+.admin-action-icon {
   color: var(--sun-600);
   font-size: 1rem;
   margin-top: 0.15rem;
 }
 
-.password-reset-title {
+.admin-action-icon.is-ocean {
+  color: var(--ocean-600);
+}
+
+.admin-action-title {
   margin: 0;
   font-size: 0.94rem;
   font-weight: 800;
   color: var(--ink-900);
 }
 
-.password-reset-subtitle {
+.admin-action-subtitle {
   margin: 0.15rem 0 0;
   font-size: 0.78rem;
   color: var(--ink-500);
+}
+
+.email-update-form {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.email-field {
+  flex: 1;
+  min-width: 190px;
+}
+
+.email-save-btn {
+  flex-shrink: 0;
 }
 
 .password-reset-form {

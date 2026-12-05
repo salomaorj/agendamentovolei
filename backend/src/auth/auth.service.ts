@@ -21,6 +21,7 @@ import { LoginDto } from './dto/login.dto.js';
 import { RegisterDto } from './dto/register.dto.js';
 import { ChangePasswordDto } from './dto/change-password.dto.js';
 import { AdminResetPasswordDto } from './dto/admin-reset-password.dto.js';
+import { AdminUpdateEmailDto } from './dto/admin-update-email.dto.js';
 import { CreateCoachDto } from './dto/create-coach.dto.js';
 import { CreateCoordinatorDto } from './dto/create-coordinator.dto.js';
 import { GoogleRegisterDto } from './dto/google-register.dto.js';
@@ -527,6 +528,115 @@ export class AuthService {
     }).save();
 
     return { updated: true, accountCreated: true };
+  }
+
+  async adminUpdateUserEmail(userId: string, dto: AdminUpdateEmailDto) {
+    if (!isValidObjectId(userId)) {
+      throw new BadRequestException('ID de usuário inválido.');
+    }
+    const nextEmail = this.normalizeAdminEmail(dto.email);
+
+    const user = await this.userModel.findById(userId).exec();
+    if (!user) {
+      throw new NotFoundException('Usuário não encontrado.');
+    }
+    if (user.role === UserRole.ADMIN) {
+      throw new BadRequestException(
+        'Não é permitido alterar o e-mail de administradores por esta rota.',
+      );
+    }
+    if (user.googleId) {
+      throw new BadRequestException(
+        'Não é possível alterar o e-mail de contas vinculadas ao Google.',
+      );
+    }
+
+    if (nextEmail !== user.email) {
+      const existing = await this.userModel
+        .findOne({ email: nextEmail, _id: { $ne: user._id } })
+        .exec();
+      if (existing) {
+        throw new ConflictException(
+          'Já existe uma conta cadastrada com este e-mail.',
+        );
+      }
+    }
+
+    user.email = nextEmail;
+    const ops: Promise<unknown>[] = [user.save()];
+    if (user.role === UserRole.STUDENT && user.student) {
+      ops.push(
+        this.studentModel
+          .updateOne({ _id: user.student }, { $set: { email: nextEmail } })
+          .exec(),
+      );
+    }
+    await Promise.all(ops);
+
+    return { updated: true, email: nextEmail };
+  }
+
+  async adminUpdateStudentEmail(studentId: string, dto: AdminUpdateEmailDto) {
+    if (!isValidObjectId(studentId)) {
+      throw new BadRequestException('ID do aluno inválido.');
+    }
+    const nextEmail = this.normalizeAdminEmail(dto.email);
+
+    const student = await this.studentModel.findById(studentId).exec();
+    if (!student) {
+      throw new NotFoundException('Aluno não encontrado.');
+    }
+
+    const previousEmail = (student.email ?? '').trim().toLowerCase();
+    let user = await this.userModel.findOne({ student: student._id }).exec();
+    if (!user && previousEmail) {
+      const userByPrevEmail = await this.userModel
+        .findOne({ email: previousEmail })
+        .exec();
+      if (userByPrevEmail && userByPrevEmail.role === UserRole.STUDENT) {
+        user = userByPrevEmail;
+      }
+    }
+
+    if (user?.googleId) {
+      throw new BadRequestException(
+        'Não é possível alterar o e-mail de contas vinculadas ao Google.',
+      );
+    }
+
+    const existingUser = await this.userModel
+      .findOne(
+        user
+          ? { email: nextEmail, _id: { $ne: user._id } }
+          : { email: nextEmail },
+      )
+      .exec();
+    if (existingUser) {
+      throw new ConflictException(
+        'Já existe uma conta cadastrada com este e-mail.',
+      );
+    }
+
+    student.email = nextEmail;
+    if (user) {
+      if (!user.student) {
+        user.student = student._id;
+      }
+      user.email = nextEmail;
+      await Promise.all([student.save(), user.save()]);
+    } else {
+      await student.save();
+    }
+
+    return { updated: true, email: nextEmail };
+  }
+
+  private normalizeAdminEmail(email: string): string {
+    const normalized = (email ?? '').trim().toLowerCase();
+    if (!normalized || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized)) {
+      throw new BadRequestException('Informe um endereço de e-mail válido.');
+    }
+    return normalized;
   }
 
   private assertPasswordConfirmation(dto: AdminResetPasswordDto) {

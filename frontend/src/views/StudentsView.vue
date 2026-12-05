@@ -14,17 +14,21 @@ import {
   type CoachAccount,
   type CoordinatorAccount,
   type Student,
+  type UserRole,
 } from '../types';
 import { getClassLevelStyle } from '../utils/date';
+import { getInitials } from '../utils/user';
 import StudentModal from '../components/StudentModal.vue';
 import CoachesModal from '../components/CoachesModal.vue';
 import CoordinatorsModal from '../components/CoordinatorsModal.vue';
 import StaffAccountsTab from '../components/students/StaffAccountsTab.vue';
 import type { AdminProfileTarget } from '../components/students/AdminUserProfileModal.vue';
 
-const AdminUserProfileModal = defineAsyncComponent(
-  () => import('../components/students/AdminUserProfileModal.vue'),
-);
+const AdminUserProfileModal = defineAsyncComponent({
+  loader: () => import('../components/students/AdminUserProfileModal.vue'),
+  delay: 200,
+  timeout: 15000,
+});
 
 const toast = useToast();
 const confirm = useConfirm();
@@ -70,6 +74,16 @@ function openCoordinatorProfile(coordinator: CoordinatorAccount) {
   profileTarget.value = { kind: 'coordinator', account: coordinator };
   profileModalLoaded.value = true;
   profileModalVisible.value = true;
+}
+
+function handleProfileEmailUpdated(role: UserRole) {
+  if (role === 'coach') {
+    void fetchCoaches();
+  } else if (role === 'coordinator') {
+    void fetchCoordinators();
+  } else {
+    void fetchStudents();
+  }
 }
 
 const activeFilterOptions = [
@@ -165,12 +179,6 @@ function openCreateStudent() {
 function openEditStudent(student: Student) {
   editingStudent.value = student;
   studentModalVisible.value = true;
-}
-
-function getInitials(name: string): string {
-  const parts = name.trim().split(/\s+/);
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
 }
 
 function getAvatarColor(name: string): string {
@@ -423,8 +431,8 @@ onMounted(() => {
                 text
                 rounded
                 size="small"
-                aria-label="Ver perfil e alterar senha"
-                v-tooltip.top="'Ver perfil e alterar senha'"
+                aria-label="Ver perfil, alterar e-mail ou senha"
+                v-tooltip.top="'Ver perfil, alterar e-mail ou senha'"
                 @click.stop="openStudentProfile(student)"
               />
               <Button
@@ -493,6 +501,7 @@ onMounted(() => {
       v-model:visible="profileModalVisible"
       :target="profileTarget"
       @edit-student="openEditStudent"
+      @email-updated="handleProfileEmailUpdated"
     />
   </section>
 </template>

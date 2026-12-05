@@ -16,6 +16,7 @@ import { GoogleLoginDto } from './dto/google-login.dto.js';
 import { GoogleRegisterDto } from './dto/google-register.dto.js';
 import { ChangePasswordDto } from './dto/change-password.dto.js';
 import { AdminResetPasswordDto } from './dto/admin-reset-password.dto.js';
+import { AdminUpdateEmailDto } from './dto/admin-update-email.dto.js';
 import { CreateCoachDto } from './dto/create-coach.dto.js';
 import { CreateCoordinatorDto } from './dto/create-coordinator.dto.js';
 import { JwtAuthGuard } from './guards/jwt-auth.guard.js';
@@ -120,6 +121,21 @@ export class AuthController {
     return this.authService.adminResetUserPassword(id, dto);
   }
 
+  @Patch('users/:id/email')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.ADMIN)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary:
+      '[Admin] Altera diretamente o e-mail de um professor, coordenador ou usuário aluno (exceto contas Google)',
+  })
+  adminUpdateUserEmail(
+    @Param('id') id: string,
+    @Body() dto: AdminUpdateEmailDto,
+  ) {
+    return this.authService.adminUpdateUserEmail(id, dto);
+  }
+
   @Get('students/:studentId/profile')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(UserRole.ADMIN)
@@ -145,6 +161,21 @@ export class AuthController {
     @Body() dto: AdminResetPasswordDto,
   ) {
     return this.authService.adminResetStudentPassword(studentId, dto);
+  }
+
+  @Patch('students/:studentId/email')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.ADMIN)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary:
+      '[Admin] Altera diretamente o e-mail de um aluno (exceto contas vinculadas ao Google)',
+  })
+  adminUpdateStudentEmail(
+    @Param('studentId') studentId: string,
+    @Body() dto: AdminUpdateEmailDto,
+  ) {
+    return this.authService.adminUpdateStudentEmail(studentId, dto);
   }
 
   @Get('coaches')

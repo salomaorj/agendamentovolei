@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -423,6 +424,132 @@ describe('AuthService (Google OAuth)', () => {
       service.adminResetStudentPassword(studentId.toString(), {
         newPassword: 'senhaAluno123',
         confirmPassword: 'senhaAluno123',
+      }),
+    ).rejects.toThrow(BadRequestException);
+  });
+
+  it('deve permitir ao admin alterar diretamente o e-mail de um professor sem vínculo Google', async () => {
+    const coachDoc = {
+      _id: userId,
+      name: 'Prof. Marcos',
+      email: 'marcos.antigo@volei.com',
+      role: UserRole.COACH,
+      googleId: undefined,
+      save: vi.fn().mockResolvedValue(undefined),
+    };
+
+    MockUserModel.findById.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue(coachDoc),
+    });
+    MockUserModel.findOne.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue(null),
+    });
+
+    const result = await service.adminUpdateUserEmail(userId.toString(), {
+      email: '  Marcos.Novo@Volei.com  ',
+    });
+
+    expect(result).toEqual({ updated: true, email: 'marcos.novo@volei.com' });
+    expect(coachDoc.email).toBe('marcos.novo@volei.com');
+    expect(coachDoc.save).toHaveBeenCalledTimes(1);
+  });
+
+  it('deve bloquear alteração de e-mail em conta vinculada ao Google', async () => {
+    MockUserModel.findById.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue({
+        _id: userId,
+        email: 'google@gmail.com',
+        role: UserRole.STUDENT,
+        googleId: 'google-sub-999',
+      }),
+    });
+
+    await expect(
+      service.adminUpdateUserEmail(userId.toString(), {
+        email: 'outro@volei.com',
+      }),
+    ).rejects.toThrow(BadRequestException);
+  });
+
+  it('deve rejeitar alteração de e-mail quando o novo endereço já estiver em uso', async () => {
+    MockUserModel.findById.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue({
+        _id: userId,
+        email: 'prof@volei.com',
+        role: UserRole.COACH,
+        googleId: undefined,
+      }),
+    });
+    MockUserModel.findOne.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue({ _id: new Types.ObjectId() }),
+    });
+
+    await expect(
+      service.adminUpdateUserEmail(userId.toString(), {
+        email: 'existente@volei.com',
+      }),
+    ).rejects.toThrow(ConflictException);
+  });
+
+  it('deve sincronizar e-mail no aluno e no usuário vinculado quando não for conta Google', async () => {
+    const studentDoc = {
+      _id: studentId,
+      name: 'Joana',
+      email: 'joana.antigo@volei.com',
+      save: vi.fn().mockResolvedValue(undefined),
+    };
+    const linkedUser = {
+      _id: userId,
+      email: 'joana.antigo@volei.com',
+      role: UserRole.STUDENT,
+      student: studentId,
+      googleId: undefined,
+      save: vi.fn().mockResolvedValue(undefined),
+    };
+
+    MockStudentModel.findById.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue(studentDoc),
+    });
+    MockUserModel.findOne
+      .mockReturnValueOnce({
+        exec: vi.fn().mockResolvedValue(linkedUser),
+      })
+      .mockReturnValueOnce({
+        exec: vi.fn().mockResolvedValue(null),
+      });
+
+    const result = await service.adminUpdateStudentEmail(studentId.toString(), {
+      email: 'joana.novo@volei.com',
+    });
+
+    expect(result).toEqual({ updated: true, email: 'joana.novo@volei.com' });
+    expect(studentDoc.email).toBe('joana.novo@volei.com');
+    expect(linkedUser.email).toBe('joana.novo@volei.com');
+    expect(studentDoc.save).toHaveBeenCalledTimes(1);
+    expect(linkedUser.save).toHaveBeenCalledTimes(1);
+  });
+
+  it('deve bloquear alteração de e-mail de aluno vinculado ao Google', async () => {
+    MockStudentModel.findById.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue({
+        _id: studentId,
+        name: 'Joana Google',
+        email: 'joana@gmail.com',
+      }),
+    });
+    MockUserModel.findOne.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue({
+        _id: userId,
+        email: 'joana@gmail.com',
+        role: UserRole.STUDENT,
+        student: studentId,
+        googleId: 'google-sub-student',
+      }),
+    });
+
+    await expect(
+      service.adminUpdateStudentEmail(studentId.toString(), {
+        email: 'outro@volei.com',
       }),
     ).rejects.toThrow(BadRequestException);
   });

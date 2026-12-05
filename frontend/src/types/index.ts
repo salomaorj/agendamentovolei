@@ -50,6 +50,11 @@ export interface AdminResetPasswordResponse {
   accountCreated: boolean;
 }
 
+export interface AdminUpdateEmailResponse {
+  updated: boolean;
+  email: string;
+}
+
 export interface AuthResponse {
   accessToken: string;
   user: AuthUser;
