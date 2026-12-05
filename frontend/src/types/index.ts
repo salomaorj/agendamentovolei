@@ -190,6 +190,8 @@ export interface CreateBookingResponse extends Booking {
 
 export interface UpdateBookingResponse extends Booking {
   updatedFutureCount?: number;
+  addedFutureCount?: number;
+  removedFutureCount?: number;
   skippedFutureCount?: number;
 }
 

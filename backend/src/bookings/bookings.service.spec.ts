@@ -1163,4 +1163,204 @@ describe('BookingsService', () => {
     expect(result.updatedFutureCount).toBe(2);
     expect(result.skippedFutureCount).toBe(1);
   });
+
+  it('deve atualizar os dias da semana da recorrência (removendo dias desmarcados, mantendo dias preservados e criando novos dias)', async () => {
+    const groupId = new Types.ObjectId().toString();
+    const bookingId = new Types.ObjectId();
+    const futureWedId = new Types.ObjectId();
+    const futureMon2Id = new Types.ObjectId();
+    const insertedFriId = new Types.ObjectId();
+
+    // 2030-06-03 = Mon(1), 2030-06-05 = Wed(3), 2030-06-07 = Fri(5), 2030-06-10 = Mon(1), 2030-06-12 = Wed(3)
+    const existingMon = {
+      _id: bookingId,
+      court: courtId,
+      students: [studentId],
+      preEnrolledStudents: [studentId],
+      waitlist: [],
+      maxStudents: MAX_STUDENTS_PER_CLASS,
+      classLevel: ClassLevel.INICIANTE,
+      classType: 'Aula',
+      date: '2030-06-03',
+      startTime: '18:00',
+      endTime: '19:00',
+      coachName: 'Prof. Antigo',
+      status: BookingStatus.CONFIRMED,
+      cancellationReason: '',
+      notes: 'Obs',
+      recurrenceGroupId: groupId,
+      recurrenceDaysOfWeek: [1, 3],
+      recurrenceEndDate: '2030-06-12',
+      checkinOpenDaysBefore: null as number | null,
+      checkinOpenTime: '',
+      checkinOpensAt: null as Date | null,
+      save: vi.fn().mockResolvedValue(undefined),
+    };
+
+    const futureWed = {
+      _id: futureWedId,
+      court: courtId,
+      students: [studentId],
+      preEnrolledStudents: [studentId],
+      waitlist: [],
+      maxStudents: MAX_STUDENTS_PER_CLASS,
+      classLevel: ClassLevel.INICIANTE,
+      classType: 'Aula',
+      date: '2030-06-05',
+      startTime: '18:00',
+      endTime: '19:00',
+      coachName: 'Prof. Antigo',
+      status: BookingStatus.CONFIRMED,
+      cancellationReason: '',
+      notes: 'Obs',
+      recurrenceGroupId: groupId,
+      recurrenceDaysOfWeek: [1, 3],
+      recurrenceEndDate: '2030-06-12',
+      checkinOpenDaysBefore: null as number | null,
+      checkinOpenTime: '',
+      checkinOpensAt: null as Date | null,
+      save: vi.fn().mockResolvedValue(undefined),
+    };
+
+    const futureMon2 = {
+      _id: futureMon2Id,
+      court: courtId,
+      students: [studentId],
+      preEnrolledStudents: [studentId],
+      waitlist: [],
+      maxStudents: MAX_STUDENTS_PER_CLASS,
+      classLevel: ClassLevel.INICIANTE,
+      classType: 'Aula',
+      date: '2030-06-10',
+      startTime: '18:00',
+      endTime: '19:00',
+      coachName: 'Prof. Antigo',
+      status: BookingStatus.CONFIRMED,
+      cancellationReason: '',
+      notes: 'Obs',
+      recurrenceGroupId: groupId,
+      recurrenceDaysOfWeek: [1, 3],
+      recurrenceEndDate: '2030-06-12',
+      checkinOpenDaysBefore: null as number | null,
+      checkinOpenTime: '',
+      checkinOpensAt: null as Date | null,
+      save: vi.fn().mockResolvedValue(undefined),
+    };
+
+    // First verify empty repeatDaysOfWeek is rejected
+    mockBookingModel.findById.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue(existingMon),
+    });
+    mockCourtModel.findById.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue(mockCourt),
+    });
+
+    await expect(
+      service.update(bookingId.toString(), {
+        applyToFutureSeries: true,
+        repeatDaysOfWeek: [],
+      }),
+    ).rejects.toThrow(BadRequestException);
+
+    // Now test changing [1, 3] (Mon, Wed) -> [3, 5] (Wed, Fri) + new time & coach
+    mockBookingModel.findById
+      .mockReturnValueOnce({ exec: vi.fn().mockResolvedValue(existingMon) })
+      .mockReturnValueOnce(
+        mockFindByIdWith3Populates({
+          toObject: () => ({
+            ...existingMon,
+            _id: insertedFriId,
+            date: '2030-06-07',
+            startTime: '19:00',
+            endTime: '20:00',
+            coachName: 'Prof. Recorrência',
+            recurrenceDaysOfWeek: [3, 5],
+            court: mockCourt,
+            students: [mockStudent],
+          }),
+        }),
+      );
+
+    mockCourtModel.findById.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue(mockCourt),
+    });
+
+    // firstInSeries query -> earliest date in series is 2030-06-03
+    mockBookingModel.findOne.mockReturnValueOnce({
+      sort: vi.fn().mockReturnValue({
+        select: vi.fn().mockReturnValue({
+          exec: vi.fn().mockResolvedValue({ date: '2030-06-03' }),
+        }),
+      }),
+    });
+
+    mockBookingModel.find
+      // 1. futureBookings query
+      .mockReturnValueOnce({
+        exec: vi.fn().mockResolvedValue([futureWed, futureMon2]),
+      })
+      // 2. conflicts query for scheduleChanged on keptFutureBookings (2030-06-05 -> no conflict)
+      .mockReturnValueOnce({
+        select: vi.fn().mockReturnValue({
+          exec: vi.fn().mockResolvedValue([]),
+        }),
+      })
+      // 3. conflicts query for newly generated dates (2030-06-07 free, 2030-06-12 conflicts)
+      .mockReturnValueOnce({
+        select: vi.fn().mockReturnValue({
+          exec: vi.fn().mockResolvedValue([{ date: '2030-06-12' }]),
+        }),
+      });
+
+    mockBookingModel.deleteMany.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue({ deletedCount: 2 }),
+    });
+    mockBookingModel.insertMany.mockResolvedValueOnce([{ _id: insertedFriId }]);
+    mockBookingModel.updateMany.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue({ modifiedCount: 2 }),
+    });
+
+    const result = (await service.update(bookingId.toString(), {
+      startTime: '19:00',
+      endTime: '20:00',
+      coachName: 'Prof. Recorrência',
+      repeatDaysOfWeek: [3, 5],
+      applyToFutureSeries: true,
+    })) as Record<string, unknown>;
+
+    // Existing Mon (2030-06-03) and futureMon2 (2030-06-10) were deleted without saving existingMon
+    expect(existingMon.save).not.toHaveBeenCalled();
+    expect(mockBookingModel.deleteMany).toHaveBeenCalledWith({
+      _id: { $in: [futureMon2Id, bookingId] },
+    });
+
+    // Kept Wed (2030-06-05) was updated with new time, coach, and recurrenceDaysOfWeek
+    expect(futureWed.startTime).toBe('19:00');
+    expect(futureWed.endTime).toBe('20:00');
+    expect(futureWed.coachName).toBe('Prof. Recorrência');
+    expect(futureWed.recurrenceDaysOfWeek).toEqual([3, 5]);
+    expect(futureWed.save).toHaveBeenCalledTimes(1);
+
+    // New Fri (2030-06-07) was created, while conflicting Wed (2030-06-12) was skipped
+    expect(mockBookingModel.insertMany).toHaveBeenCalledTimes(1);
+    const insertedPayload = mockBookingModel.insertMany.mock.calls[0][0] as Array<
+      Record<string, unknown>
+    >;
+    expect(insertedPayload).toHaveLength(1);
+    expect(insertedPayload[0].date).toBe('2030-06-07');
+    expect(insertedPayload[0].startTime).toBe('19:00');
+    expect(insertedPayload[0].endTime).toBe('20:00');
+    expect(insertedPayload[0].coachName).toBe('Prof. Recorrência');
+    expect(insertedPayload[0].recurrenceDaysOfWeek).toEqual([3, 5]);
+
+    expect(mockBookingModel.updateMany).toHaveBeenCalledWith(
+      { recurrenceGroupId: groupId },
+      { $set: { recurrenceDaysOfWeek: [3, 5] } },
+    );
+
+    expect(result.updatedFutureCount).toBe(1);
+    expect(result.addedFutureCount).toBe(1);
+    expect(result.removedFutureCount).toBe(2);
+    expect(result.skippedFutureCount).toBe(1);
+  });
 });

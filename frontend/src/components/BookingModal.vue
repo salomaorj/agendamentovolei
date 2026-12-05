@@ -234,9 +234,37 @@ function formatWeekdaysLabel(days: number[]): string {
     .join(', ');
 }
 
-const editingRecurrenceDaysLabel = computed(() =>
-  formatWeekdaysLabel(state.editingBooking?.recurrenceDaysOfWeek ?? []),
-);
+const editingRecurrenceDaysLabel = computed(() => {
+  const days =
+    isEditSeriesMode.value || form.applyToFutureSeries
+      ? form.repeatDaysOfWeek
+      : (state.editingBooking?.recurrenceDaysOfWeek ?? []);
+  return formatWeekdaysLabel(days);
+});
+
+const editSeriesWeekdaysChanged = computed(() => {
+  if (!isEditingRecurring.value) return false;
+  const original = [
+    ...(state.editingBooking?.recurrenceDaysOfWeek ?? []),
+  ].sort((a, b) => a - b);
+  const current = [...form.repeatDaysOfWeek].sort((a, b) => a - b);
+  return original.join(',') !== current.join(',');
+});
+
+const editSeriesWeekdaysHint = computed(() => {
+  if (!isEditingRecurring.value) return '';
+  if (form.repeatDaysOfWeek.length === 0) {
+    return 'Selecione pelo menos um dia da semana para a recorrência.';
+  }
+  const daysText = formatWeekdaysLabel(form.repeatDaysOfWeek);
+  const endText = state.editingBooking?.recurrenceEndDate
+    ? ` até ${formatDateShortPtBR(state.editingBooking.recurrenceEndDate)}`
+    : '';
+  if (editSeriesWeekdaysChanged.value) {
+    return `Novos dias: ${daysText}${endText}. Aulas futuras dos dias desmarcados serão removidas e novas aulas futuras serão criadas nos dias adicionados.`;
+  }
+  return `Aulas futuras acontecem em: ${daysText}${endText}. Marque ou desmarque os dias acima para alterar a recorrência.`;
+});
 
 const recurrenceCount = computed(() => {
   if (form.repeatDaysOfWeek.length === 0) return 0;
@@ -420,7 +448,12 @@ function hydrateFormFromModalState() {
     form.status = b.status;
     form.cancellationReason = b.cancellationReason ?? '';
     form.notes = b.notes ?? '';
-    form.repeatDaysOfWeek = [];
+    form.repeatDaysOfWeek =
+      b.recurrenceDaysOfWeek && b.recurrenceDaysOfWeek.length > 0
+        ? [...b.recurrenceDaysOfWeek].sort((a, d) => a - d)
+        : b.recurrenceGroupId
+          ? [parseDateISO(b.date).getDay()]
+          : [];
     form.repeatEndDateObj = null;
     form.checkinOpenDaysBefore =
       b.checkinOpenDaysBefore !== undefined && b.checkinOpenDaysBefore !== null
@@ -598,6 +631,17 @@ async function handleSubmit() {
   const repeatDays = [...form.repeatDaysOfWeek].sort((a, b) => a - b);
 
   if (
+    isEditing.value &&
+    isEditingRecurring.value &&
+    form.applyToFutureSeries &&
+    repeatDays.length === 0
+  ) {
+    errorMessage.value =
+      'Selecione pelo menos um dia da semana para a recorrência.';
+    return;
+  }
+
+  if (
     !isEditing.value &&
     repeatDays.length > 0 &&
     repeatEndDateISO &&
@@ -628,7 +672,10 @@ async function handleSubmit() {
         ? form.checkinOpenTime?.trim() || '08:00'
         : '',
     ...(isEditing.value && isEditingRecurring.value && form.applyToFutureSeries
-      ? { applyToFutureSeries: true }
+      ? {
+          applyToFutureSeries: true,
+          repeatDaysOfWeek: repeatDays,
+        }
       : {}),
     ...(!isEditing.value && repeatDays.length > 0
       ? {
@@ -646,19 +693,26 @@ async function handleSubmit() {
       );
       if (payload.applyToFutureSeries) {
         const futureCount = updated.updatedFutureCount ?? 0;
+        const addedCount = updated.addedFutureCount ?? 0;
+        const removedCount = updated.removedFutureCount ?? 0;
         const skippedCount = updated.skippedFutureCount ?? 0;
-        const skippedNote =
-          skippedCount > 0
-            ? ` (${skippedCount} data(s) mantiveram quadra/horário anterior por conflito)`
-            : '';
+        const summaryParts: string[] = [];
+        if (futureCount > 0) summaryParts.push(`${futureCount} atualizada(s)`);
+        if (addedCount > 0) summaryParts.push(`${addedCount} criada(s)`);
+        if (removedCount > 0) summaryParts.push(`${removedCount} removida(s)`);
+        if (skippedCount > 0) {
+          summaryParts.push(
+            `${skippedCount} com conflito de horário/quadra`,
+          );
+        }
         toast.add({
           severity: skippedCount > 0 ? 'warn' : 'success',
           summary: 'Recorrência atualizada',
           detail:
-            futureCount > 0
-              ? `Alterações aplicadas nesta aula e em ${futureCount} aula(s) futura(s) da série${skippedNote}.`
+            summaryParts.length > 0
+              ? `Série futura atualizada: ${summaryParts.join(', ')}.`
               : `Aula atualizada (não havia outras aulas futuras nesta série).`,
-          life: 4500,
+          life: 5000,
         });
       } else {
         toast.add({
@@ -807,9 +861,10 @@ function handleDelete(scope: 'single' | 'future' = 'single') {
 
       <Message v-if="isEditSeriesMode" severity="info" :closable="false">
         <strong>Modo Editar Recorrência:</strong> todas as alterações feitas nos
-        campos abaixo (quadra, horários, classificação, nível, professor,
-        check-in, status, alunos e observações) serão aplicadas automaticamente
-        a <strong>todas as aulas futuras</strong> desta recorrência.
+        campos abaixo (quadra, dias da semana, horários, classificação, nível,
+        professor, check-in, status, alunos e observações) serão aplicadas
+        automaticamente a <strong>todas as aulas futuras</strong> desta
+        recorrência.
       </Message>
 
       <Message v-if="isDuplicating" severity="info" :closable="false">
@@ -1079,6 +1134,54 @@ function handleDelete(scope: 'single' | 'future' = 'single') {
             Término atual:
             {{ formatDateShortPtBR(state.editingBooking.recurrenceEndDate) }}
           </span>
+        </div>
+
+        <div
+          v-if="isEditSeriesMode || form.applyToFutureSeries"
+          class="form-field"
+          style="gap: 0.45rem"
+        >
+          <label style="font-size: 0.8rem">
+            Dias da semana em que as aulas acontecem *
+          </label>
+          <div
+            class="weekday-picker"
+            role="group"
+            aria-label="Dias da semana da recorrência"
+          >
+            <button
+              v-for="day in WEEKDAY_OPTIONS"
+              :key="day.value"
+              type="button"
+              class="weekday-btn"
+              :class="{ active: form.repeatDaysOfWeek.includes(day.value) }"
+              :aria-pressed="form.repeatDaysOfWeek.includes(day.value)"
+              @click="toggleRepeatDay(day.value)"
+            >
+              {{ day.short }}
+            </button>
+          </div>
+          <div
+            v-if="editSeriesWeekdaysHint"
+            :style="{
+              fontSize: '0.78rem',
+              fontWeight: 600,
+              color:
+                form.repeatDaysOfWeek.length === 0
+                  ? '#b42318'
+                  : 'var(--ocean-600)',
+            }"
+          >
+            <i
+              :class="
+                form.repeatDaysOfWeek.length === 0
+                  ? 'pi pi-exclamation-triangle'
+                  : 'pi pi-info-circle'
+              "
+              style="margin-right: 0.3rem"
+            />
+            {{ editSeriesWeekdaysHint }}
+          </div>
         </div>
 
         <div

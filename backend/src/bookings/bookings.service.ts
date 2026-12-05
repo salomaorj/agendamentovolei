@@ -378,6 +378,49 @@ export class BookingsService {
       throw new NotFoundException('Quadra não encontrada.');
     }
 
+    const isApplyingSeries = Boolean(
+      dto.applyToFutureSeries && existing.recurrenceGroupId,
+    );
+    const normalizedRepeatDays =
+      isApplyingSeries && dto.repeatDaysOfWeek !== undefined
+        ? Array.from(new Set(dto.repeatDaysOfWeek)).sort((a, b) => a - b)
+        : undefined;
+
+    if (
+      normalizedRepeatDays !== undefined &&
+      normalizedRepeatDays.length === 0
+    ) {
+      throw new BadRequestException(
+        'Selecione pelo menos um dia da semana para a recorrência.',
+      );
+    }
+
+    const previousRepeatDays = Array.from(
+      new Set(existing.recurrenceDaysOfWeek ?? []),
+    ).sort((a, b) => a - b);
+    const nextRepeatDays =
+      normalizedRepeatDays !== undefined
+        ? normalizedRepeatDays
+        : previousRepeatDays;
+    const weekdaysChanged =
+      normalizedRepeatDays !== undefined &&
+      normalizedRepeatDays.join(',') !== previousRepeatDays.join(',');
+
+    const brasiliaNow = isApplyingSeries ? this.getBrasiliaNowParts() : null;
+    const isExistingUpcoming = Boolean(
+      brasiliaNow &&
+        existing.status !== BookingStatus.COMPLETED &&
+        (existing.date > brasiliaNow.dateISO ||
+          (existing.date === brasiliaNow.dateISO &&
+            existing.startTime > brasiliaNow.timeHHMM)),
+    );
+    const existingWeekday = this.parseUTCDate(date).getUTCDay();
+    const willRemoveExistingForWeekdayChange = Boolean(
+      weekdaysChanged &&
+        isExistingUpcoming &&
+        !nextRepeatDays.includes(existingWeekday),
+    );
+
     const existingStudentIdSet = new Set(previousStudentIds);
     const studentObjectIds =
       dto.studentIds !== undefined
@@ -389,14 +432,16 @@ export class BookingsService {
 
     if (status !== BookingStatus.CANCELLED) {
       this.validateCourtAvailabilityAndTime(court, startTime, endTime);
-      await this.ensureNoConflicts({
-        courtId: court._id,
-        studentIds: studentObjectIds,
-        date,
-        startTime,
-        endTime,
-        excludeBookingId: existing._id,
-      });
+      if (!willRemoveExistingForWeekdayChange) {
+        await this.ensureNoConflicts({
+          courtId: court._id,
+          studentIds: studentObjectIds,
+          date,
+          startTime,
+          endTime,
+          excludeBookingId: existing._id,
+        });
+      }
     }
 
     // If admin manually enrolled someone who was on the waitlist, remove them from waitlist
@@ -422,43 +467,57 @@ export class BookingsService {
       nextCheckinOpenTime,
     );
 
-    existing.court = court._id;
-    existing.students = studentObjectIds;
-    if (dto.studentIds !== undefined) {
-      existing.preEnrolledStudents = studentObjectIds;
-    }
-    existing.waitlist = filteredWaitlist;
-    existing.maxStudents = MAX_STUDENTS_PER_CLASS;
-    if (dto.classLevel !== undefined) existing.classLevel = dto.classLevel;
-    if (dto.classType !== undefined) existing.classType = dto.classType;
-    existing.date = date;
-    existing.startTime = startTime;
-    existing.endTime = endTime;
-    existing.status = status;
-    existing.checkinOpenDaysBefore = nextCheckinDaysBefore;
-    existing.checkinOpenTime = nextCheckinOpenTime;
-    existing.checkinOpensAt = nextCheckinOpensAt;
+    const nextClassLevel = dto.classLevel ?? existing.classLevel;
+    const nextClassType = dto.classType ?? existing.classType ?? ClassType.AULA;
+    const nextCoachName =
+      dto.coachName !== undefined
+        ? dto.coachName.trim()
+        : (existing.coachName ?? '');
+    const nextNotes =
+      dto.notes !== undefined ? dto.notes.trim() : (existing.notes ?? '');
+    const nextCancellationReason =
+      status === BookingStatus.CANCELLED
+        ? dto.cancellationReason !== undefined
+          ? dto.cancellationReason.trim()
+          : (existing.cancellationReason ?? '')
+        : '';
 
-    if (status === BookingStatus.CANCELLED) {
-      if (dto.cancellationReason !== undefined) {
-        existing.cancellationReason = dto.cancellationReason.trim();
+    if (!willRemoveExistingForWeekdayChange) {
+      existing.court = court._id;
+      existing.students = studentObjectIds;
+      if (dto.studentIds !== undefined) {
+        existing.preEnrolledStudents = studentObjectIds;
       }
-    } else {
-      existing.cancellationReason = '';
+      existing.waitlist = filteredWaitlist;
+      existing.maxStudents = MAX_STUDENTS_PER_CLASS;
+      existing.classLevel = nextClassLevel;
+      existing.classType = nextClassType;
+      existing.date = date;
+      existing.startTime = startTime;
+      existing.endTime = endTime;
+      existing.status = status;
+      existing.cancellationReason = nextCancellationReason;
+      existing.coachName = nextCoachName;
+      existing.notes = nextNotes;
+      existing.checkinOpenDaysBefore = nextCheckinDaysBefore;
+      existing.checkinOpenTime = nextCheckinOpenTime;
+      existing.checkinOpensAt = nextCheckinOpensAt;
+      if (weekdaysChanged) {
+        existing.recurrenceDaysOfWeek = nextRepeatDays;
+      }
+
+      await existing.save();
     }
-
-    if (dto.coachName !== undefined) existing.coachName = dto.coachName.trim();
-    if (dto.notes !== undefined) existing.notes = dto.notes.trim();
-
-    await existing.save();
 
     let updatedFutureCount = 0;
+    let addedFutureCount = 0;
+    let removedFutureCount = 0;
     let skippedFutureCount = 0;
+    let fallbackResultBookingId: string | null = null;
 
-    // Propagate ALL edited fields to all upcoming occurrences of this recurring series
-    if (dto.applyToFutureSeries && existing.recurrenceGroupId) {
-      const { dateISO: todayBrasilia, timeHHMM: nowTimeBrasilia } =
-        this.getBrasiliaNowParts();
+    // Propagate ALL edited fields (including weekday changes) to all upcoming occurrences of this recurring series
+    if (isApplyingSeries && brasiliaNow) {
+      const { dateISO: todayBrasilia, timeHHMM: nowTimeBrasilia } = brasiliaNow;
 
       const futureBookings = await this.bookingModel
         .find({
@@ -472,6 +531,45 @@ export class BookingsService {
         })
         .exec();
 
+      // Determine the earliest date of the series before removing any occurrences (only when weekdays changed)
+      let earliestSeriesDate: string | null = null;
+      if (weekdaysChanged) {
+        const firstInSeries = await this.bookingModel
+          .findOne({ recurrenceGroupId: existing.recurrenceGroupId })
+          .sort({ date: 1 })
+          .select('date')
+          .exec();
+        earliestSeriesDate = firstInSeries?.date ?? existing.date;
+      }
+
+      const nextWeekdaySet = new Set(nextRepeatDays);
+      const removedWeekdayBookings = weekdaysChanged
+        ? futureBookings.filter(
+            (f) => !nextWeekdaySet.has(this.parseUTCDate(f.date).getUTCDay()),
+          )
+        : [];
+      const keptFutureBookings = weekdaysChanged
+        ? futureBookings.filter((f) =>
+            nextWeekdaySet.has(this.parseUTCDate(f.date).getUTCDay()),
+          )
+        : futureBookings;
+
+      // Remove future occurrences whose weekday is no longer in the recurrence
+      if (weekdaysChanged) {
+        const idsToDelete: Types.ObjectId[] = removedWeekdayBookings.map(
+          (b) => b._id,
+        );
+        if (willRemoveExistingForWeekdayChange) {
+          idsToDelete.push(existing._id);
+        }
+        if (idsToDelete.length > 0) {
+          await this.bookingModel
+            .deleteMany({ _id: { $in: idsToDelete } })
+            .exec();
+          removedFutureCount = idsToDelete.length;
+        }
+      }
+
       const scheduleChanged =
         court._id.toString() !== previousCourtId ||
         startTime !== previousStartTime ||
@@ -481,12 +579,15 @@ export class BookingsService {
       if (
         scheduleChanged &&
         status !== BookingStatus.CANCELLED &&
-        futureBookings.length > 0
+        keptFutureBookings.length > 0
       ) {
         const futureDates = Array.from(
-          new Set(futureBookings.map((f) => f.date)),
+          new Set(keptFutureBookings.map((f) => f.date)),
         );
-        const excludeIds = [existing._id, ...futureBookings.map((f) => f._id)];
+        const excludeIds = [
+          existing._id,
+          ...keptFutureBookings.map((f) => f._id),
+        ];
         const conflicts = await this.bookingModel
           .find({
             court: court._id,
@@ -509,7 +610,7 @@ export class BookingsService {
         previousStudentIds.filter((prevId) => !enrolledIdSet.has(prevId)),
       );
 
-      for (const future of futureBookings) {
+      for (const future of keptFutureBookings) {
         if (scheduleChanged) {
           if (conflictDateSet.has(future.date)) {
             skippedFutureCount += 1;
@@ -529,10 +630,7 @@ export class BookingsService {
 
         if (dto.status !== undefined) {
           future.status = status;
-          future.cancellationReason =
-            status === BookingStatus.CANCELLED
-              ? existing.cancellationReason
-              : '';
+          future.cancellationReason = nextCancellationReason;
         }
 
         future.checkinOpenDaysBefore = nextCheckinDaysBefore;
@@ -543,6 +641,10 @@ export class BookingsService {
           nextCheckinDaysBefore,
           nextCheckinOpenTime,
         );
+
+        if (weekdaysChanged) {
+          future.recurrenceDaysOfWeek = nextRepeatDays;
+        }
 
         if (dto.studentIds !== undefined) {
           future.preEnrolledStudents = studentObjectIds;
@@ -569,77 +671,153 @@ export class BookingsService {
       }
 
       const CHUNK_SIZE = 20;
-      for (let i = 0; i < futureBookings.length; i += CHUNK_SIZE) {
+      for (let i = 0; i < keptFutureBookings.length; i += CHUNK_SIZE) {
         await Promise.all(
-          futureBookings.slice(i, i + CHUNK_SIZE).map((f) => f.save()),
+          keptFutureBookings.slice(i, i + CHUNK_SIZE).map((f) => f.save()),
         );
       }
 
-      updatedFutureCount = futureBookings.length;
-    }
+      updatedFutureCount = keptFutureBookings.length;
 
-    // Send email notifications, record withdrawals, and auto-promote from waitlist
-    const becameCancelled =
-      previousStatus !== BookingStatus.CANCELLED &&
-      status === BookingStatus.CANCELLED;
+      // Create missing future occurrences for newly added weekdays
+      if (weekdaysChanged) {
+        const minFutureDate =
+          startTime > nowTimeBrasilia
+            ? todayBrasilia
+            : this.addDaysISO(todayBrasilia, 1);
 
-    if (becameCancelled && previousStudentIds.length > 0) {
-      const affectedStudents = await this.studentModel
-        .find({ _id: { $in: previousStudentIds } })
-        .exec();
-      await this.mailService.notifyClassCancelled({
-        students: affectedStudents.map((s) => ({
-          name: s.name,
-          email: s.email,
-        })),
-        courtName: court.name,
-        date: existing.date,
-        startTime: existing.startTime,
-        endTime: existing.endTime,
-        classLevel: existing.classLevel,
-        reason: existing.cancellationReason,
-      });
-    } else if (
-      dto.studentIds !== undefined &&
-      status !== BookingStatus.CANCELLED &&
-      previousStudentIds.length > 0
-    ) {
-      const removedIds = previousStudentIds.filter(
-        (prevId) => !enrolledIdSet.has(prevId),
-      );
+        const rangeStartISO =
+          earliestSeriesDate && earliestSeriesDate > minFutureDate
+            ? earliestSeriesDate
+            : minFutureDate;
 
-      if (removedIds.length > 0) {
-        const removedStudents = await this.studentModel
-          .find({ _id: { $in: removedIds } })
-          .exec();
-
-        const promotedStudents = await this.promoteFromWaitlist(
-          existing._id.toString(),
+        const latestKnownDate = futureBookings.reduce(
+          (max, b) => (b.date > max ? b.date : max),
+          existing.date,
         );
+        const rangeEndISO =
+          existing.recurrenceEndDate &&
+          existing.recurrenceEndDate >= latestKnownDate
+            ? existing.recurrenceEndDate
+            : latestKnownDate >= rangeStartISO
+              ? latestKnownDate
+              : this.addDaysISO(rangeStartISO, 364);
 
-        const withdrawalEntries: WithdrawalRecord[] = removedStudents.map(
-          (student, index) => ({
-            student: student._id,
-            studentName: student.name,
-            removedAt: new Date(),
-            removedBy: 'admin',
-            promotedStudentName: promotedStudents[index]?.name ?? '',
-          }),
+        const existingDatesSet = new Set<string>(
+          keptFutureBookings.map((b) => b.date),
         );
+        if (!willRemoveExistingForWeekdayChange) {
+          existingDatesSet.add(existing.date);
+        }
 
+        let insertedDocs: Array<{ _id: Types.ObjectId }> = [];
+
+        if (rangeEndISO >= rangeStartISO) {
+          const candidateDates = this.generateRecurringDates(
+            rangeStartISO,
+            rangeEndISO,
+            nextRepeatDays,
+          ).filter((d) => !existingDatesSet.has(d));
+
+          if (candidateDates.length > 0) {
+            const newConflictDateSet = new Set<string>();
+            if (status !== BookingStatus.CANCELLED) {
+              const newConflicts = await this.bookingModel
+                .find({
+                  court: court._id,
+                  date: { $in: candidateDates },
+                  status: { $ne: BookingStatus.CANCELLED },
+                  startTime: { $lt: endTime },
+                  endTime: { $gt: startTime },
+                })
+                .select('date')
+                .exec();
+
+              for (const conflict of newConflicts) {
+                newConflictDateSet.add(conflict.date);
+              }
+            }
+
+            const datesToInsert: string[] = [];
+            for (const candidateDate of candidateDates) {
+              if (newConflictDateSet.has(candidateDate)) {
+                skippedFutureCount += 1;
+              } else {
+                datesToInsert.push(candidateDate);
+              }
+            }
+
+            if (datesToInsert.length > 0) {
+              const preEnrolledForNew =
+                dto.studentIds !== undefined
+                  ? studentObjectIds
+                  : (existing.preEnrolledStudents ?? studentObjectIds);
+
+              const docsToInsert = datesToInsert.map((targetDate) => ({
+                court: court._id,
+                students: preEnrolledForNew,
+                preEnrolledStudents: preEnrolledForNew,
+                waitlist: [],
+                withdrawalHistory: [],
+                maxStudents: existing.maxStudents || MAX_STUDENTS_PER_CLASS,
+                classLevel: nextClassLevel,
+                classType: nextClassType,
+                date: targetDate,
+                startTime,
+                endTime,
+                coachName: nextCoachName,
+                status,
+                cancellationReason: nextCancellationReason,
+                notes: nextNotes,
+                recurrenceGroupId: existing.recurrenceGroupId,
+                recurrenceDaysOfWeek: nextRepeatDays,
+                recurrenceEndDate: rangeEndISO,
+                checkinOpenDaysBefore: nextCheckinDaysBefore,
+                checkinOpenTime: nextCheckinOpenTime,
+                checkinOpensAt: this.computeCheckinOpensAt(
+                  targetDate,
+                  startTime,
+                  nextCheckinDaysBefore,
+                  nextCheckinOpenTime,
+                ),
+              }));
+
+              insertedDocs = await this.bookingModel.insertMany(docsToInsert);
+              addedFutureCount = docsToInsert.length;
+            }
+          }
+        }
+
+        // Keep recurrenceDaysOfWeek in sync on all remaining documents of the series (including past occurrences)
         await this.bookingModel
-          .updateOne(
-            { _id: existing._id },
-            {
-              $push: {
-                withdrawalHistory: { $each: withdrawalEntries },
-              },
-            },
+          .updateMany(
+            { recurrenceGroupId: existing.recurrenceGroupId },
+            { $set: { recurrenceDaysOfWeek: nextRepeatDays } },
           )
           .exec();
 
-        await this.mailService.notifyStudentsRemoved({
-          students: removedStudents.map((s) => ({
+        if (willRemoveExistingForWeekdayChange) {
+          if (insertedDocs.length > 0) {
+            fallbackResultBookingId = insertedDocs[0]._id.toString();
+          } else if (keptFutureBookings.length > 0) {
+            fallbackResultBookingId = keptFutureBookings[0]._id.toString();
+          }
+        }
+      }
+    }
+
+    // Send email notifications, record withdrawals, and auto-promote from waitlist for the edited booking
+    if (!willRemoveExistingForWeekdayChange) {
+      const becameCancelled =
+        previousStatus !== BookingStatus.CANCELLED &&
+        status === BookingStatus.CANCELLED;
+
+      if (becameCancelled && previousStudentIds.length > 0) {
+        const affectedStudents = await this.studentModel
+          .find({ _id: { $in: previousStudentIds } })
+          .exec();
+        await this.mailService.notifyClassCancelled({
+          students: affectedStudents.map((s) => ({
             name: s.name,
             email: s.email,
           })),
@@ -648,15 +826,80 @@ export class BookingsService {
           startTime: existing.startTime,
           endTime: existing.endTime,
           classLevel: existing.classLevel,
+          reason: existing.cancellationReason,
         });
+      } else if (
+        dto.studentIds !== undefined &&
+        status !== BookingStatus.CANCELLED &&
+        previousStudentIds.length > 0
+      ) {
+        const removedIds = previousStudentIds.filter(
+          (prevId) => !enrolledIdSet.has(prevId),
+        );
+
+        if (removedIds.length > 0) {
+          const removedStudents = await this.studentModel
+            .find({ _id: { $in: removedIds } })
+            .exec();
+
+          const promotedStudents = await this.promoteFromWaitlist(
+            existing._id.toString(),
+          );
+
+          const withdrawalEntries: WithdrawalRecord[] = removedStudents.map(
+            (student, index) => ({
+              student: student._id,
+              studentName: student.name,
+              removedAt: new Date(),
+              removedBy: 'admin',
+              promotedStudentName: promotedStudents[index]?.name ?? '',
+            }),
+          );
+
+          await this.bookingModel
+            .updateOne(
+              { _id: existing._id },
+              {
+                $push: {
+                  withdrawalHistory: { $each: withdrawalEntries },
+                },
+              },
+            )
+            .exec();
+
+          await this.mailService.notifyStudentsRemoved({
+            students: removedStudents.map((s) => ({
+              name: s.name,
+              email: s.email,
+            })),
+            courtName: court.name,
+            date: existing.date,
+            startTime: existing.startTime,
+            endTime: existing.endTime,
+            classLevel: existing.classLevel,
+          });
+        }
       }
     }
 
-    const serialized = await this.findOne(existing._id.toString(), 'admin');
-    if (dto.applyToFutureSeries && existing.recurrenceGroupId) {
+    const resultId = willRemoveExistingForWeekdayChange
+      ? fallbackResultBookingId
+      : existing._id.toString();
+
+    const serialized = resultId
+      ? await this.findOne(resultId, 'admin')
+      : {
+          _id: existing._id.toString(),
+          recurrenceGroupId: existing.recurrenceGroupId,
+          recurrenceDaysOfWeek: nextRepeatDays,
+        };
+
+    if (isApplyingSeries) {
       return {
         ...serialized,
         updatedFutureCount,
+        addedFutureCount,
+        removedFutureCount,
         skippedFutureCount,
       };
     }
