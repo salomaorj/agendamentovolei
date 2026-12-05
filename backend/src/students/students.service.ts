@@ -9,7 +9,11 @@ import { isValidObjectId, Model } from 'mongoose';
 import { Student, StudentDocument } from './schemas/student.schema.js';
 import { CreateStudentDto } from './dto/create-student.dto.js';
 import { UpdateStudentDto } from './dto/update-student.dto.js';
-import { Booking, BookingDocument } from '../bookings/schemas/booking.schema.js';
+import { User, UserDocument } from '../auth/schemas/user.schema.js';
+import {
+  Booking,
+  BookingDocument,
+} from '../bookings/schemas/booking.schema.js';
 
 @Injectable()
 export class StudentsService {
@@ -18,6 +22,8 @@ export class StudentsService {
     private readonly studentModel: Model<StudentDocument>,
     @InjectModel(Booking.name)
     private readonly bookingModel: Model<BookingDocument>,
+    @InjectModel(User.name)
+    private readonly userModel: Model<UserDocument>,
   ) {}
 
   async create(dto: CreateStudentDto): Promise<StudentDocument> {
@@ -52,7 +58,7 @@ export class StudentsService {
     search?: string;
     active?: string;
     level?: string;
-  }): Promise<StudentDocument[]> {
+  }): Promise<Array<Record<string, unknown>>> {
     const query: Record<string, unknown> = {};
 
     if (filters?.active === 'true') {
@@ -75,7 +81,29 @@ export class StudentsService {
       ];
     }
 
-    return this.studentModel.find(query).sort({ active: -1, name: 1 }).exec();
+    const students = await this.studentModel
+      .find(query)
+      .sort({ active: -1, name: 1 })
+      .exec();
+
+    // The login account e-mail is the source of truth shown in the student
+    // profile; the student document may hold a stale e-mail.
+    const users = await this.userModel
+      .find({ student: { $in: students.map((s) => s._id) } })
+      .select('email student')
+      .lean()
+      .exec();
+    const emailByStudent = new Map<string, string>();
+    for (const u of users) {
+      if (u.student && u.email)
+        emailByStudent.set(u.student.toString(), u.email);
+    }
+
+    return students.map((s) => {
+      const plain = s.toObject() as unknown as Record<string, unknown>;
+      const accountEmail = emailByStudent.get(s._id.toString());
+      return accountEmail ? { ...plain, email: accountEmail } : plain;
+    });
   }
 
   async findOne(id: string): Promise<StudentDocument> {
