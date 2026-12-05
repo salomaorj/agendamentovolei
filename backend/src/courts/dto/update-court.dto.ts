@@ -2,16 +2,34 @@ import { ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsBoolean,
   IsEnum,
+  IsInt,
+  IsNotEmpty,
   IsOptional,
   IsString,
   Matches,
   MaxLength,
+  Min,
 } from 'class-validator';
 import { CourtStatus } from '../schemas/court.schema.js';
 
 const TIME_REGEX = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 export class UpdateCourtDto {
+  @ApiPropertyOptional({ example: 'Quadra Principal' })
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty({ message: 'Informe o nome da quadra.' })
+  @MaxLength(60, {
+    message: 'O nome da quadra deve ter no máximo 60 caracteres.',
+  })
+  name?: string;
+
+  @ApiPropertyOptional({ example: 1 })
+  @IsOptional()
+  @IsInt({ message: 'A ordem de exibição deve ser um número inteiro.' })
+  @Min(1, { message: 'A ordem de exibição deve ser no mínimo 1.' })
+  displayOrder?: number;
+
   @ApiPropertyOptional({
     example:
       'Quadra oficial com areia fina peneirada e iluminação LED de alta potência.',

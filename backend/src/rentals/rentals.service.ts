@@ -294,7 +294,7 @@ export class RentalsService {
     }
 
     const [courts, allRentals] = await Promise.all([
-      this.courtModel.find().sort({ number: 1 }).exec(),
+      this.courtModel.find().sort({ displayOrder: 1, number: 1 }).exec(),
       rentalsQuery.exec(),
     ]);
 

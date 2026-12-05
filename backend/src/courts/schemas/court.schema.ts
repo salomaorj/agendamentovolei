@@ -43,6 +43,9 @@ export class Court {
 
   @Prop({ default: '', trim: true })
   maintenanceNote: string;
+
+  @Prop({ type: Number, default: 0, index: true })
+  displayOrder: number;
 }
 
 export const CourtSchema = SchemaFactory.createForClass(Court);

@@ -20,6 +20,7 @@ const { state: modalState, openCreate: openBookingModal } = useBookingModal();
 const courts = ref<Court[]>([]);
 const occupancyMap = ref<Record<string, CourtOccupancyStat>>({});
 const loading = ref(true);
+const reordering = ref(false);
 
 const editModalVisible = ref(false);
 const selectedCourt = ref<Court | null>(null);
@@ -53,6 +54,46 @@ async function fetchCourts() {
 function openEditCourt(court: Court) {
   selectedCourt.value = court;
   editModalVisible.value = true;
+}
+
+async function applyCourtOrder(nextCourts: Court[]) {
+  reordering.value = true;
+  try {
+    const updated = await courtsApi.reorder(nextCourts.map((c) => c._id));
+    courts.value = updated;
+    const first = updated[0];
+    toast.add({
+      severity: 'success',
+      summary: 'Ordem atualizada',
+      detail: first
+        ? `"${first.name}" agora aparece em 1º na Home e nos menus de seleção.`
+        : 'Ordem de exibição das quadras atualizada.',
+      life: 3200,
+    });
+  } catch (err) {
+    toast.add({
+      severity: 'error',
+      summary: 'Erro ao reordenar quadras',
+      detail: extractErrorMessage(err),
+      life: 4000,
+    });
+  } finally {
+    reordering.value = false;
+  }
+}
+
+async function moveCourt(index: number, direction: -1 | 1) {
+  const targetIndex = index + direction;
+  if (targetIndex < 0 || targetIndex >= courts.value.length) return;
+  const next = [...courts.value];
+  const [moved] = next.splice(index, 1);
+  next.splice(targetIndex, 0, moved);
+  await applyCourtOrder(next);
+}
+
+async function swapCourtsOrder() {
+  if (courts.value.length < 2) return;
+  await applyCourtOrder([...courts.value].reverse());
 }
 
 async function toggleMaintenance(court: Court) {
@@ -102,12 +143,55 @@ onMounted(() => {
   <section>
     <div class="page-header">
       <div>
-        <h1 class="page-title">Nossas 2 Quadras</h1>
+        <h1 class="page-title">Nossas Quadras</h1>
         <p class="page-subtitle">
-          Gerencie horários de funcionamento, especificações e bloqueios de
-          manutenção das quadras de areia.
+          Altere nomes, defina a ordem de exibição na Home e nos menus, e
+          gerencie horários e manutenção.
         </p>
       </div>
+    </div>
+
+    <!-- Display Order Control Bar -->
+    <div
+      v-if="!loading && courts.length > 1"
+      class="surface-card court-order-bar"
+    >
+      <div class="court-order-info">
+        <div
+          style="
+            display: flex;
+            align-items: center;
+            gap: 0.45rem;
+            font-weight: 700;
+            font-size: 0.88rem;
+            color: var(--ink-900);
+          "
+        >
+          <i class="pi pi-sort-alt" style="color: var(--sun-500)" />
+          <span>Ordem de exibição na Home e nos menus</span>
+        </div>
+        <div class="court-order-list">
+          <span
+            v-for="(court, idx) in courts"
+            :key="`order-chip-${court._id}`"
+            class="court-order-chip"
+          >
+            <span class="court-order-pos tabular-nums">{{ idx + 1 }}º</span>
+            <span>{{ court.name }}</span>
+          </span>
+        </div>
+      </div>
+
+      <Button
+        id="btn-swap-courts-order"
+        label="Inverter ordem"
+        icon="pi pi-arrows-h"
+        severity="secondary"
+        outlined
+        size="small"
+        :loading="reordering"
+        @click="swapCourtsOrder"
+      />
     </div>
 
     <div v-if="loading" class="courts-grid">
@@ -116,31 +200,95 @@ onMounted(() => {
     </div>
 
     <div v-else class="courts-grid">
-      <article v-for="court in courts" :key="court._id" class="court-card">
+      <article
+        v-for="(court, idx) in courts"
+        :key="court._id"
+        class="court-card"
+      >
         <div class="court-card-banner" :class="`court-${court.number}`">
-          <div>
+          <div style="min-width: 0">
             <div
               style="
                 font-size: 0.76rem;
                 text-transform: uppercase;
                 letter-spacing: 0.08em;
-                opacity: 0.88;
+                opacity: 0.9;
                 font-weight: 700;
+                display: flex;
+                align-items: center;
+                gap: 0.45rem;
+                flex-wrap: wrap;
               "
             >
-              Quadra Oficial 0{{ court.number }}
+              <span>{{ idx + 1 }}ª na exibição</span>
+              <span>·</span>
+              <span>Quadra Oficial 0{{ court.number }}</span>
             </div>
-            <h2 style="color: #fff; font-size: 1.35rem; margin-top: 0.25rem">
-              {{ court.name }}
-            </h2>
+            <div
+              style="
+                display: flex;
+                align-items: center;
+                gap: 0.45rem;
+                margin-top: 0.25rem;
+              "
+            >
+              <h2 style="color: #fff; font-size: 1.35rem; margin: 0">
+                {{ court.name }}
+              </h2>
+              <button
+                type="button"
+                class="court-banner-edit-btn"
+                :aria-label="`Renomear ${court.name}`"
+                v-tooltip.top="'Alterar nome e configurações'"
+                @click="openEditCourt(court)"
+              >
+                <i class="pi pi-pencil" style="font-size: 0.78rem" />
+              </button>
+            </div>
           </div>
 
-          <Tag
-            :value="
-              court.status === 'available' ? 'Disponível' : 'Em Manutenção'
+          <div
+            style="
+              display: flex;
+              flex-direction: column;
+              align-items: flex-end;
+              gap: 0.45rem;
+              flex-shrink: 0;
             "
-            :severity="court.status === 'available' ? 'success' : 'warn'"
-          />
+          >
+            <Tag
+              :value="
+                court.status === 'available' ? 'Disponível' : 'Em Manutenção'
+              "
+              :severity="court.status === 'available' ? 'success' : 'warn'"
+            />
+
+            <div
+              v-if="courts.length > 1"
+              style="display: flex; align-items: center; gap: 0.25rem"
+            >
+              <button
+                type="button"
+                class="court-order-move-btn"
+                :disabled="idx === 0 || reordering"
+                aria-label="Mover para antes"
+                v-tooltip.top="'Exibir antes'"
+                @click="moveCourt(idx, -1)"
+              >
+                <i class="pi pi-arrow-left" style="font-size: 0.72rem" />
+              </button>
+              <button
+                type="button"
+                class="court-order-move-btn"
+                :disabled="idx === courts.length - 1 || reordering"
+                aria-label="Mover para depois"
+                v-tooltip.top="'Exibir depois'"
+                @click="moveCourt(idx, 1)"
+              >
+                <i class="pi pi-arrow-right" style="font-size: 0.72rem" />
+              </button>
+            </div>
+          </div>
         </div>
 
         <div class="court-card-body">
@@ -232,7 +380,11 @@ onMounted(() => {
               <span class="tabular-nums" style="font-weight: 700">
                 {{ occupancyMap[court._id].occupancyRate }}% ·
                 {{ occupancyMap[court._id].bookingsCount }}
-                {{ occupancyMap[court._id].bookingsCount === 1 ? 'aula' : 'aulas' }}
+                {{
+                  occupancyMap[court._id].bookingsCount === 1
+                    ? 'aula'
+                    : 'aulas'
+                }}
                 ({{ occupancyMap[court._id].enrolledStudentsCount }} alunos)
               </span>
             </div>

@@ -99,7 +99,10 @@ const allVisibleRentals = computed<CourtRental[]>(() =>
     .sort((a, b) => {
       const timeCmp = a.startTime.localeCompare(b.startTime);
       if (timeCmp !== 0) return timeCmp;
-      return (a.court?.number ?? 0) - (b.court?.number ?? 0);
+      return (
+        (a.court?.displayOrder ?? a.court?.number ?? 0) -
+        (b.court?.displayOrder ?? b.court?.number ?? 0)
+      );
     }),
 );
 

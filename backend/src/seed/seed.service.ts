@@ -42,7 +42,7 @@ export class SeedService implements OnApplicationBootstrap {
 
   async onApplicationBootstrap(): Promise<void> {
     await this.seedCourts();
-    await this.normalizeCourtNames();
+    await this.ensureCourtDisplayOrder();
     await this.seedDefaultAdmin();
     await this.migrateLegacyBookings();
     await this.seedInitialStudentsAndClasses();
@@ -57,6 +57,7 @@ export class SeedService implements OnApplicationBootstrap {
     const defaultCourts = [
       {
         number: 1,
+        displayOrder: 1,
         name: 'Quadra 1',
         description:
           'Quadra principal com areia fina peneirada padrão FIVB, rede oficial com antenas e iluminação LED de alta definição.',
@@ -70,6 +71,7 @@ export class SeedService implements OnApplicationBootstrap {
       },
       {
         number: 2,
+        displayOrder: 2,
         name: 'Quadra 2',
         description:
           'Quadra lateral com ótima ventilação natural, área de aquecimento exclusiva, ducha refrescante e arquibancada para torcida.',
@@ -94,21 +96,31 @@ export class SeedService implements OnApplicationBootstrap {
     this.logger.log('Quadra 1 e Quadra 2 garantidas no MongoDB.');
   }
 
-  private async normalizeCourtNames(): Promise<void> {
-    await Promise.all([
-      this.courtModel
-        .updateOne(
-          { number: 1, name: { $ne: 'Quadra 1' } },
-          { $set: { name: 'Quadra 1' } },
-        )
-        .exec(),
-      this.courtModel
-        .updateOne(
-          { number: 2, name: { $ne: 'Quadra 2' } },
-          { $set: { name: 'Quadra 2' } },
-        )
-        .exec(),
-    ]);
+  private async ensureCourtDisplayOrder(): Promise<void> {
+    const courtsMissingOrder = await this.courtModel
+      .find({
+        $or: [
+          { displayOrder: { $exists: false } },
+          { displayOrder: null },
+          { displayOrder: { $lte: 0 } },
+        ],
+      })
+      .exec();
+
+    if (courtsMissingOrder.length === 0) {
+      return;
+    }
+
+    await Promise.all(
+      courtsMissingOrder.map((court) =>
+        this.courtModel
+          .updateOne(
+            { _id: court._id },
+            { $set: { displayOrder: court.number } },
+          )
+          .exec(),
+      ),
+    );
   }
 
   private async seedDefaultAdmin(): Promise<void> {

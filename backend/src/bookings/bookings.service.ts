@@ -1526,7 +1526,7 @@ export class BookingsService {
     }
 
     const [courts, allBookings] = await Promise.all([
-      this.courtModel.find().sort({ number: 1 }).exec(),
+      this.courtModel.find().sort({ displayOrder: 1, number: 1 }).exec(),
       bookingsQuery.exec(),
     ]);
 
@@ -1619,7 +1619,7 @@ export class BookingsService {
         isStaff
           ? this.studentModel.countDocuments().exec()
           : Promise.resolve(0),
-        this.courtModel.find().sort({ number: 1 }).exec(),
+        this.courtModel.find().sort({ displayOrder: 1, number: 1 }).exec(),
       ]);
 
     const availableCourtsCount = courts.filter(

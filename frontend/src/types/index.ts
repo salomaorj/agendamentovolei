@@ -72,6 +72,7 @@ export interface RegisterPayload {
 export interface Court {
   _id: string;
   number: number;
+  displayOrder?: number;
   name: string;
   description: string;
   surface: string;

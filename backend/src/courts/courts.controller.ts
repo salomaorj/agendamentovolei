@@ -9,6 +9,7 @@ import {
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CourtsService } from './courts.service.js';
 import { UpdateCourtDto } from './dto/update-court.dto.js';
+import { ReorderCourtsDto } from './dto/reorder-courts.dto.js';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../auth/guards/roles.guard.js';
 import { Roles } from '../auth/decorators/roles.decorator.js';
@@ -20,9 +21,23 @@ export class CourtsController {
   constructor(private readonly courtsService: CourtsService) {}
 
   @Get()
-  @ApiOperation({ summary: 'Lista Quadra 1 e Quadra 2' })
+  @ApiOperation({
+    summary: 'Lista as quadras na ordem de exibição configurada',
+  })
   findAll() {
     return this.courtsService.findAll();
+  }
+
+  @Patch('order')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.ADMIN)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary:
+      '[Admin] Define a ordem de exibição das quadras na Home e nos menus',
+  })
+  reorder(@Body() dto: ReorderCourtsDto) {
+    return this.courtsService.reorder(dto.courtIds);
   }
 
   @Get(':id')
@@ -37,7 +52,7 @@ export class CourtsController {
   @ApiBearerAuth()
   @ApiOperation({
     summary:
-      '[Admin] Atualiza informações, horários ou status de manutenção da quadra',
+      '[Admin] Atualiza nome, informações, horários, ordem ou status de manutenção da quadra',
   })
   update(@Param('id') id: string, @Body() updateCourtDto: UpdateCourtDto) {
     return this.courtsService.update(id, updateCourtDto);

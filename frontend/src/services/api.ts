@@ -168,6 +168,10 @@ export const courtsApi = {
     const { data } = await api.patch<Court>(`/courts/${id}`, payload);
     return data;
   },
+  async reorder(courtIds: string[]): Promise<Court[]> {
+    const { data } = await api.patch<Court[]>('/courts/order', { courtIds });
+    return data;
+  },
 };
 
 export const studentsApi = {

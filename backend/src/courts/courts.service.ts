@@ -15,7 +15,7 @@ export class CourtsService {
   ) {}
 
   async findAll(): Promise<CourtDocument[]> {
-    return this.courtModel.find().sort({ number: 1 }).exec();
+    return this.courtModel.find().sort({ displayOrder: 1, number: 1 }).exec();
   }
 
   async findOne(id: string): Promise<CourtDocument> {
@@ -40,7 +40,16 @@ export class CourtsService {
       );
     }
 
-    court.name = `Quadra ${court.number}`;
+    if (dto.name !== undefined) {
+      const trimmedName = dto.name.trim();
+      if (!trimmedName) {
+        throw new BadRequestException('Informe o nome da quadra.');
+      }
+      court.name = trimmedName;
+    }
+    if (dto.displayOrder !== undefined) {
+      court.displayOrder = dto.displayOrder;
+    }
     if (dto.description !== undefined) court.description = dto.description.trim();
     if (dto.surface !== undefined) court.surface = dto.surface.trim();
     if (dto.hasLighting !== undefined) court.hasLighting = dto.hasLighting;
@@ -53,5 +62,28 @@ export class CourtsService {
     }
 
     return court.save();
+  }
+
+  async reorder(courtIds: string[]): Promise<CourtDocument[]> {
+    const uniqueIds = Array.from(new Set(courtIds));
+    const existingCourts = await this.courtModel
+      .find({ _id: { $in: uniqueIds } })
+      .exec();
+
+    if (existingCourts.length !== uniqueIds.length) {
+      throw new NotFoundException(
+        'Uma ou mais quadras informadas não foram encontradas.',
+      );
+    }
+
+    await Promise.all(
+      uniqueIds.map((id, index) =>
+        this.courtModel
+          .updateOne({ _id: id }, { $set: { displayOrder: index + 1 } })
+          .exec(),
+      ),
+    );
+
+    return this.findAll();
   }
 }
