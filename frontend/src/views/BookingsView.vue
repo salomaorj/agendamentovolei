@@ -328,7 +328,8 @@ onBeforeUnmount(() => {
         <InputText
           id="bookings-search"
           v-model="searchTerm"
-          placeholder="Buscar por aluno, professor, motivo ou observação..."
+          aria-label="Buscar aulas por aluno, professor, motivo ou observação"
+          placeholder="Buscar por aluno, professor, motivo ou observação…"
           class="filter-search"
         />
 
@@ -338,6 +339,7 @@ onBeforeUnmount(() => {
           :options="courts"
           optionLabel="name"
           optionValue="_id"
+          aria-label="Filtrar por quadra"
           placeholder="Todas as quadras"
           showClear
           class="filter-court"
@@ -347,6 +349,7 @@ onBeforeUnmount(() => {
           id="bookings-filter-level"
           v-model="filterLevel"
           :options="CLASS_LEVELS"
+          aria-label="Filtrar por nível da turma"
           placeholder="Todos os níveis"
           showClear
           class="filter-level"
@@ -358,6 +361,7 @@ onBeforeUnmount(() => {
           :options="statusOptions"
           optionLabel="label"
           optionValue="value"
+          aria-label="Filtrar por status da aula"
           placeholder="Todos os status"
           showClear
           class="filter-status"
@@ -367,6 +371,7 @@ onBeforeUnmount(() => {
           id="bookings-filter-date"
           v-model="filterDate"
           dateFormat="dd/mm/yy"
+          ariaLabel="Filtrar por data da aula"
           placeholder="Filtrar data"
           showIcon
           iconDisplay="input"
@@ -562,6 +567,7 @@ onBeforeUnmount(() => {
                 text
                 rounded
                 size="small"
+                aria-label="Inserir aluno, ver fila e histórico de saídas"
                 v-tooltip.top="'Inserir aluno, ver fila e histórico de saídas'"
                 @click="openInspectModal(data)"
               />
@@ -571,6 +577,7 @@ onBeforeUnmount(() => {
                 text
                 rounded
                 size="small"
+                aria-label="Exportar lista da aula"
                 v-tooltip.top="'Exportar lista da aula'"
                 @click="handleExportRow(data)"
               />
@@ -582,6 +589,11 @@ onBeforeUnmount(() => {
                   text
                   rounded
                   size="small"
+                  :aria-label="
+                    data.status === 'cancelled'
+                      ? 'Reativar aula'
+                      : 'Confirmar aula'
+                  "
                   v-tooltip.top="
                     data.status === 'cancelled' ? 'Reativar aula' : 'Confirmar'
                   "
@@ -594,6 +606,7 @@ onBeforeUnmount(() => {
                   text
                   rounded
                   size="small"
+                  aria-label="Marcar aula como concluída"
                   v-tooltip.top="'Marcar como concluída'"
                   @click="quickStatusChange(data, 'completed')"
                 />
@@ -603,6 +616,7 @@ onBeforeUnmount(() => {
                   text
                   rounded
                   size="small"
+                  aria-label="Editar aula e alunos"
                   v-tooltip.top="'Editar aula / alunos'"
                   @click="openEdit(data)"
                 />
@@ -623,6 +637,7 @@ onBeforeUnmount(() => {
                   text
                   rounded
                   size="small"
+                  aria-label="Duplicar aula"
                   v-tooltip.top="'Duplicar aula'"
                   @click="openDuplicate(data)"
                 />
@@ -633,7 +648,8 @@ onBeforeUnmount(() => {
                   text
                   rounded
                   size="small"
-                  v-tooltip.top="'Cancelar aula (chuva, falta de alunos...)'"
+                  aria-label="Cancelar aula"
+                  v-tooltip.top="'Cancelar aula (chuva, falta de alunos…)'"
                   @click="openCancelModal(data)"
                 />
                 <Button
@@ -642,6 +658,7 @@ onBeforeUnmount(() => {
                   text
                   rounded
                   size="small"
+                  aria-label="Apagar aula"
                   v-tooltip.top="'Apagar aula'"
                   @click="confirmDelete(data)"
                 />

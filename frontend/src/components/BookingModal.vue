@@ -848,26 +848,26 @@ function handleDelete(scope: 'single' | 'future' = 'single') {
       </div>
 
       <BookingRecurrenceSection
-        v-model:repeatDaysOfWeek="form.repeatDaysOfWeek"
-        v-model:repeatEndDateObj="form.repeatEndDateObj"
-        :isEditing="isEditing"
-        :isEditingRecurring="isEditingRecurring"
-        :isEditSeriesMode="isEditSeriesMode"
-        :applyToFutureSeries="form.applyToFutureSeries"
-        :dateObj="form.dateObj"
-        :editingBooking="state.editingBooking"
+        v-model:repeat-days-of-week="form.repeatDaysOfWeek"
+        v-model:repeat-end-date-obj="form.repeatEndDateObj"
+        :is-editing="isEditing"
+        :is-editing-recurring="isEditingRecurring"
+        :is-edit-series-mode="isEditSeriesMode"
+        :apply-to-future-series="form.applyToFutureSeries"
+        :date-obj="form.dateObj"
+        :editing-booking="state.editingBooking"
         @recurrence-end-updated="handleRecurrenceEndUpdated"
         @error="errorMessage = $event"
       />
 
       <BookingCheckinSchedulerSection
-        v-model:checkinOpenDaysBefore="form.checkinOpenDaysBefore"
-        v-model:checkinOpenTime="form.checkinOpenTime"
-        v-model:applyToFutureSeries="form.applyToFutureSeries"
-        :dateObj="form.dateObj"
-        :isEditing="isEditing"
-        :isEditingRecurring="isEditingRecurring"
-        :hasRepeatDays="form.repeatDaysOfWeek.length > 0"
+        v-model:checkin-open-days-before="form.checkinOpenDaysBefore"
+        v-model:checkin-open-time="form.checkinOpenTime"
+        v-model:apply-to-future-series="form.applyToFutureSeries"
+        :date-obj="form.dateObj"
+        :is-editing="isEditing"
+        :is-editing-recurring="isEditingRecurring"
+        :has-repeat-days="form.repeatDaysOfWeek.length > 0"
       />
 
       <div class="form-row">
@@ -893,7 +893,7 @@ function handleDelete(scope: 'single' | 'future' = 'single') {
             optionValue="name"
             placeholder="Selecione o professor"
             filter
-            filterPlaceholder="Buscar professor..."
+            filterPlaceholder="Buscar professor…"
             showClear
             :loading="loadingOptions"
             emptyMessage="Nenhum professor cadastrado."
@@ -944,18 +944,18 @@ function handleDelete(scope: 'single' | 'future' = 'single') {
         <InputText
           id="booking-cancel-reason"
           v-model="form.cancellationReason"
-          placeholder="Ex: Chuva forte, falta de alunos..."
+          placeholder="Ex: Chuva forte, falta de alunos…"
           fluid
         />
       </div>
 
       <BookingStudentsSection
-        v-model:studentIds="form.studentIds"
+        v-model:student-ids="form.studentIds"
         :students="students"
-        :enrolledStudentIds="enrolledStudentIds"
-        :classLevel="form.classLevel"
-        :loadingOptions="loadingOptions"
-        :resetNonce="state.openNonce"
+        :enrolled-student-ids="enrolledStudentIds"
+        :class-level="form.classLevel"
+        :loading-options="loadingOptions"
+        :reset-nonce="state.openNonce"
         :booking-id="state.editingBooking?._id ?? null"
         :can-insert-waitlist="canInsertWaitlist"
         :server-enrolled-count="serverEnrolledCount"
@@ -971,7 +971,7 @@ function handleDelete(scope: 'single' | 'future' = 'single') {
           id="booking-notes"
           v-model="form.notes"
           rows="2"
-          placeholder="Foco técnico da aula, equipamentos extras..."
+          placeholder="Foco técnico da aula, equipamentos extras…"
           autoResize
           fluid
         />
@@ -980,7 +980,7 @@ function handleDelete(scope: 'single' | 'future' = 'single') {
       <BookingAuditPanels
         v-if="isEditing"
         :waitlist="waitlistEntries"
-        :withdrawalHistory="withdrawalHistory"
+        :withdrawal-history="withdrawalHistory"
         @remove-waitlist="handleRemoveFromWaitlist"
       />
     </form>

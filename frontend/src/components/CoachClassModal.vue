@@ -103,8 +103,8 @@ const availableStudentsToAdd = computed(() => {
 
 const studentSelectPlaceholder = computed(() =>
   isClassFull.value
-    ? 'Selecionar aluno para a fila de espera...'
-    : 'Inserir aluno cadastrado nesta aula...',
+    ? 'Selecionar aluno para a fila de espera…'
+    : 'Inserir aluno cadastrado nesta aula…',
 );
 
 const studentSelectEmptyMessage = computed(() =>
@@ -278,9 +278,10 @@ async function handleAddStudent() {
               :options="availableStudentsToAdd"
               optionLabel="name"
               optionValue="_id"
+              :aria-label="studentSelectPlaceholder"
               :placeholder="studentSelectPlaceholder"
               filter
-              filterPlaceholder="Buscar aluno..."
+              filterPlaceholder="Buscar aluno…"
               :loading="loadingStudents"
               :emptyMessage="studentSelectEmptyMessage"
               emptyFilterMessage="Nenhum aluno encontrado."

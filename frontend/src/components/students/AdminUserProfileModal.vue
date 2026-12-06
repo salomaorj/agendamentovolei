@@ -518,6 +518,7 @@ function handleOpenEditStudent() {
                   v-model="emailInput"
                   type="email"
                   autocomplete="off"
+                  spellcheck="false"
                   placeholder="nome@email.com.br"
                   :disabled="loadingProfile"
                   fluid

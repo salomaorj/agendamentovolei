@@ -70,7 +70,12 @@ function getMyWaitlistEntry(booking: Booking) {
         :key="`my-day-${item._id}`"
         class="team-card student-day-card"
         :class="{ 'is-cancelled-card': item.status === 'cancelled' }"
+        role="button"
+        tabindex="0"
+        :aria-label="`Ver detalhes da aula ${item.court?.name || ''} das ${item.startTime} às ${item.endTime}`"
         @click="emit('selectBooking', item)"
+        @keydown.enter.self="emit('selectBooking', item)"
+        @keydown.space.self.prevent="emit('selectBooking', item)"
       >
         <div class="team-card-header">
           <div class="class-card-identity">
@@ -83,7 +88,7 @@ function getMyWaitlistEntry(booking: Booking) {
             <div class="identity-text">
               <h3 class="class-card-title-row">
                 <span>{{ item.court?.name }}</span>
-                <span class="muted-sep">·</span>
+                <span class="muted-sep" aria-hidden="true">·</span>
                 <span class="time-range-nowrap">
                   {{ item.startTime }} – {{ item.endTime }}
                 </span>
@@ -117,7 +122,7 @@ function getMyWaitlistEntry(booking: Booking) {
         </div>
 
         <div v-if="item.status === 'cancelled'" class="cancel-reason-banner">
-          <i class="pi pi-ban" />
+          <i class="pi pi-ban" aria-hidden="true" />
           <span>
             <strong>Aula cancelada</strong>
             <template v-if="item.cancellationReason">
@@ -128,7 +133,7 @@ function getMyWaitlistEntry(booking: Booking) {
 
         <div class="card-details">
           <div class="card-detail-row">
-            <i class="pi pi-users detail-icon-ocean" />
+            <i class="pi pi-users detail-icon-ocean" aria-hidden="true" />
             <span class="tabular-nums">
               <strong>
                 {{ getEnrolledCount(item) }} /
@@ -138,7 +143,7 @@ function getMyWaitlistEntry(booking: Booking) {
             </span>
           </div>
           <div v-if="item.coachName" class="card-detail-row">
-            <i class="pi pi-user detail-icon-muted" />
+            <i class="pi pi-user detail-icon-muted" aria-hidden="true" />
             <span>{{ item.coachName }}</span>
           </div>
           <div v-if="item.notes" class="card-notes">
@@ -164,7 +169,12 @@ function getMyWaitlistEntry(booking: Booking) {
         v-for="item in waitlistedClasses"
         :key="`my-day-wl-${item._id}`"
         class="team-card student-day-card waitlist-card"
+        role="button"
+        tabindex="0"
+        :aria-label="`Ver detalhes da aula na fila de espera ${item.court?.name || ''} das ${item.startTime} às ${item.endTime}`"
         @click="emit('selectBooking', item)"
+        @keydown.enter.self="emit('selectBooking', item)"
+        @keydown.space.self.prevent="emit('selectBooking', item)"
       >
         <div class="team-card-header">
           <div class="class-card-identity">
@@ -177,7 +187,7 @@ function getMyWaitlistEntry(booking: Booking) {
             <div class="identity-text">
               <h3 class="class-card-title-row">
                 <span>{{ item.court?.name }}</span>
-                <span class="muted-sep">·</span>
+                <span class="muted-sep" aria-hidden="true">·</span>
                 <span class="time-range-nowrap">
                   {{ item.startTime }} – {{ item.endTime }}
                 </span>
@@ -213,7 +223,7 @@ function getMyWaitlistEntry(booking: Booking) {
 
         <div class="waitlist-info">
           <div>
-            <i class="pi pi-clock waitlist-clock-icon" />
+            <i class="pi pi-clock waitlist-clock-icon" aria-hidden="true" />
             Aplicação registrada em
             <strong class="tabular-nums">
               {{
@@ -224,8 +234,8 @@ function getMyWaitlistEntry(booking: Booking) {
             </strong>
           </div>
           <div class="waitlist-sub-note">
-            Se abrir uma vaga, você entra automaticamente e recebe um e-mail de
-            confirmação.
+            Se abrir uma vaga, você entra automaticamente e recebe uma
+            notificação por WhatsApp e e-mail.
           </div>
         </div>
 

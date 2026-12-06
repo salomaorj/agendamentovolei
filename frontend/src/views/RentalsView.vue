@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, shallowRef, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import Button from 'primevue/button';
 import DatePicker from 'primevue/datepicker';
 import Select from 'primevue/select';
@@ -30,6 +31,10 @@ import { useRentalModal } from '../composables/useRentalModal';
 import { useAuth } from '../composables/useAuth';
 import StudentRentalModal from '../components/StudentRentalModal.vue';
 
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+const route = useRoute();
+const router = useRouter();
 const toast = useToast();
 const { state: modalState, openCreate, openEdit } = useRentalModal();
 const {
@@ -45,7 +50,44 @@ const canManageRentals = computed(
   () => isAdmin.value || isCoordinator.value,
 );
 
-const selectedDateISO = shallowRef<string>(formatDateISO(new Date()));
+const initialTodayISO = formatDateISO(new Date());
+const selectedDateISO = shallowRef<string>(
+  typeof route.query.date === 'string' && ISO_DATE_RE.test(route.query.date)
+    ? route.query.date
+    : initialTodayISO,
+);
+
+watch(
+  () => route.query.date,
+  (qDate) => {
+    const fallbackToday = formatDateISO(new Date());
+    if (
+      typeof qDate === 'string' &&
+      ISO_DATE_RE.test(qDate) &&
+      qDate !== selectedDateISO.value
+    ) {
+      selectedDateISO.value = qDate;
+    } else if (qDate === undefined && selectedDateISO.value !== fallbackToday) {
+      selectedDateISO.value = fallbackToday;
+    }
+  },
+);
+
+watch(selectedDateISO, (nextDate) => {
+  const fallbackToday = formatDateISO(new Date());
+  const currentQueryDate =
+    typeof route.query.date === 'string' ? route.query.date : undefined;
+  const desiredQueryDate = nextDate === fallbackToday ? undefined : nextDate;
+  if (currentQueryDate === desiredQueryDate) return;
+
+  const nextQuery = { ...route.query };
+  if (desiredQueryDate) {
+    nextQuery.date = desiredQueryDate;
+  } else {
+    delete nextQuery.date;
+  }
+  void router.replace({ query: nextQuery });
+});
 const selectedDateObj = computed({
   get: () => parseDateISO(selectedDateISO.value),
   set: (val: Date | null) => {
@@ -324,7 +366,12 @@ onBeforeUnmount(() => {
           v-for="item in upcomingMyRentals"
           :key="`my-rental-${item._id}`"
           class="team-card student-day-card"
+          role="button"
+          tabindex="0"
+          :aria-label="`Ver detalhes da reserva de ${item.court?.name ?? 'quadra'} das ${item.startTime} às ${item.endTime}`"
           @click="handleRentalClick(item)"
+          @keydown.enter.self="handleRentalClick(item)"
+          @keydown.space.self.prevent="handleRentalClick(item)"
         >
           <div class="team-card-header">
             <div class="class-card-identity">
@@ -397,6 +444,7 @@ onBeforeUnmount(() => {
             id="rental-date-picker"
             v-model="selectedDateObj"
             dateFormat="dd/mm/yy"
+            ariaLabel="Selecionar data do aluguel"
             showIcon
             iconDisplay="input"
             size="small"
@@ -496,6 +544,7 @@ onBeforeUnmount(() => {
             <i
               v-if="courtItem.court.status === 'maintenance'"
               class="pi pi-wrench maintenance-tab-icon"
+              aria-hidden="true"
               v-tooltip.top="'Quadra em manutenção'"
             />
             <span class="court-tab-count tabular-nums">
@@ -506,7 +555,7 @@ onBeforeUnmount(() => {
 
         <div v-if="canManageRentals" class="level-filter-group">
           <label for="rental-filter-status" class="level-filter-label">
-            <i class="pi pi-filter filter-label-icon" />
+            <i class="pi pi-filter filter-label-icon" aria-hidden="true" />
             <span>Status</span>
           </label>
           <Select
@@ -535,7 +584,7 @@ onBeforeUnmount(() => {
       <!-- Empty State -->
       <div v-else-if="displayedRentals.length === 0" class="rental-empty-state">
         <div class="rental-empty-icon">
-          <i class="pi pi-key" />
+          <i class="pi pi-key" aria-hidden="true" />
         </div>
         <h3 class="empty-title">
           {{
@@ -596,7 +645,12 @@ onBeforeUnmount(() => {
               'is-reserved-card': rental.status === 'reserved',
               'is-cancelled-card': rental.status === 'cancelled',
             }"
+            role="button"
+            tabindex="0"
+            :aria-label="`Horário de aluguel em ${rental.court?.name ?? 'quadra'} das ${rental.startTime} às ${rental.endTime}`"
             @click="handleRentalClick(rental)"
+            @keydown.enter.self="handleRentalClick(rental)"
+            @keydown.space.self.prevent="handleRentalClick(rental)"
           >
             <div class="team-card-header">
               <div class="class-card-identity">

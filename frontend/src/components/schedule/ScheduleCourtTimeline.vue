@@ -310,13 +310,38 @@ function getStatusDotColor(status: Booking['status']): string {
             :key="`slot-${courtSchedule.court._id}-${hour}`"
             class="slot-cell"
             :class="{ 'is-readonly': !isAdmin }"
+            :role="
+              isAdmin && courtSchedule.court.status === 'available'
+                ? 'button'
+                : undefined
+            "
+            :tabindex="
+              isAdmin && courtSchedule.court.status === 'available'
+                ? 0
+                : undefined
+            "
+            :aria-label="
+              isAdmin && courtSchedule.court.status === 'available'
+                ? `Criar aula em ${courtSchedule.court.name} das ${minutesToTime(hour * 60)} às ${minutesToTime((hour + 1) * 60)}`
+                : undefined
+            "
             @click="emit('slotClick', courtSchedule, hour)"
+            @keydown.enter.self="
+              isAdmin &&
+              courtSchedule.court.status === 'available' &&
+              emit('slotClick', courtSchedule, hour)
+            "
+            @keydown.space.self.prevent="
+              isAdmin &&
+              courtSchedule.court.status === 'available' &&
+              emit('slotClick', courtSchedule, hour)
+            "
           >
             <span
               v-if="isAdmin && courtSchedule.court.status === 'available'"
               class="slot-hint tabular-nums"
             >
-              <i class="pi pi-plus-circle" />
+              <i class="pi pi-plus-circle" aria-hidden="true" />
               Criar aula {{ minutesToTime(hour * 60) }} –
               {{ minutesToTime((hour + 1) * 60) }}
             </span>
@@ -335,7 +360,7 @@ function getStatusDotColor(status: Booking['status']): string {
             v-if="courtSchedule.court.status === 'maintenance'"
             class="maintenance-overlay"
           >
-            <i class="pi pi-wrench maintenance-icon" />
+            <i class="pi pi-wrench maintenance-icon" aria-hidden="true" />
             <div class="maintenance-title">
               {{ courtSchedule.court.name }} em Manutenção
             </div>
@@ -354,7 +379,12 @@ function getStatusDotColor(status: Booking['status']): string {
             class="booking-block"
             :class="{ 'is-cancelled-block': booking.status === 'cancelled' }"
             :style="getBookingStyle(booking, courtSchedule.court.number)"
+            role="button"
+            tabindex="0"
+            :aria-label="`Aula ${booking.classType || 'Aula'} ${booking.classLevel || 'Iniciante'} das ${booking.startTime} às ${booking.endTime} (${getEnrolledCount(booking)} de ${booking.maxStudents || MAX_STUDENTS_PER_CLASS} alunos)`"
             @click.stop="emit('bookingClick', booking)"
+            @keydown.enter.self.stop="emit('bookingClick', booking)"
+            @keydown.space.self.stop.prevent="emit('bookingClick', booking)"
           >
             <div class="booking-block-top">
               <div class="booking-block-primary">
@@ -366,13 +396,13 @@ function getStatusDotColor(status: Booking['status']): string {
 
                 <template v-if="booking.status === 'cancelled'">
                   <span class="booking-team-name cancelled-label">
-                    <i class="pi pi-ban block-title-icon" />
+                    <i class="pi pi-ban block-title-icon" aria-hidden="true" />
                     Aula Cancelada
                   </span>
                 </template>
                 <template v-else>
                   <span class="booking-team-name tabular-nums">
-                    <i class="pi pi-users block-title-icon" />
+                    <i class="pi pi-users block-title-icon" aria-hidden="true" />
                     {{ getEnrolledCount(booking) }} /
                     {{ booking.maxStudents || MAX_STUDENTS_PER_CLASS }} alunos
                   </span>

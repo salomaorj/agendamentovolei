@@ -81,6 +81,7 @@ async function handleSubmit() {
         <InputText
           id="coordinator-name"
           v-model="form.name"
+          autocomplete="off"
           placeholder="Ex: Fernanda Lima"
           fluid
         />
@@ -92,6 +93,8 @@ async function handleSubmit() {
           id="coordinator-email"
           v-model="form.email"
           type="email"
+          autocomplete="off"
+          spellcheck="false"
           placeholder="coordenador@escolinhabernard.com.br"
           fluid
         />
@@ -104,6 +107,7 @@ async function handleSubmit() {
           v-model="form.password"
           :feedback="false"
           toggleMask
+          :inputProps="{ autocomplete: 'new-password' }"
           placeholder="Mínimo 6 caracteres"
           fluid
         />

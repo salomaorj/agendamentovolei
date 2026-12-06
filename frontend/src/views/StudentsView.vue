@@ -1,5 +1,12 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onMounted, shallowRef } from 'vue';
+import {
+  computed,
+  defineAsyncComponent,
+  onMounted,
+  shallowRef,
+  watch,
+} from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import InputText from 'primevue/inputtext';
 import Select from 'primevue/select';
 import Button from 'primevue/button';
@@ -30,11 +37,40 @@ const AdminUserProfileModal = defineAsyncComponent({
   timeout: 15000,
 });
 
+const route = useRoute();
+const router = useRouter();
 const toast = useToast();
 const confirm = useConfirm();
 const { isAdmin } = useAuth();
 
-const activeTab = shallowRef<'students' | 'coaches'>('students');
+const activeTab = shallowRef<'students' | 'coaches'>(
+  route.query.tab === 'coaches' ? 'coaches' : 'students',
+);
+
+watch(
+  () => route.query.tab,
+  (qTab) => {
+    const nextTab = qTab === 'coaches' ? 'coaches' : 'students';
+    if (nextTab !== activeTab.value) {
+      activeTab.value = nextTab;
+    }
+  },
+);
+
+watch(activeTab, (tab) => {
+  const currentTab =
+    typeof route.query.tab === 'string' ? route.query.tab : undefined;
+  const desiredTab = tab === 'coaches' ? 'coaches' : undefined;
+  if (currentTab === desiredTab) return;
+
+  const nextQuery = { ...route.query };
+  if (desiredTab) {
+    nextQuery.tab = desiredTab;
+  } else {
+    delete nextQuery.tab;
+  }
+  void router.replace({ query: nextQuery });
+});
 
 const students = shallowRef<Student[]>([]);
 const coaches = shallowRef<CoachAccount[]>([]);
@@ -322,13 +358,15 @@ onMounted(() => {
           <InputText
             id="students-search"
             v-model="searchTerm"
-            placeholder="Buscar por nome, telefone, e-mail ou observação..."
+            aria-label="Buscar aluno por nome, telefone, e-mail ou observação"
+            placeholder="Buscar por nome, telefone, e-mail ou observação…"
             class="students-search-input"
           />
           <Select
             id="students-filter-level"
             v-model="filterLevel"
             :options="STUDENT_LEVELS"
+            aria-label="Filtrar alunos por nível"
             placeholder="Todos os níveis"
             showClear
             class="filter-level-select"
@@ -339,6 +377,7 @@ onMounted(() => {
             :options="activeFilterOptions"
             optionLabel="label"
             optionValue="value"
+            aria-label="Filtrar alunos por situação"
             placeholder="Situação"
             showClear
             class="filter-active-select"
@@ -352,7 +391,7 @@ onMounted(() => {
 
       <div v-else-if="filteredStudents.length === 0" class="surface-card">
         <div class="empty-state">
-          <i class="pi pi-users" />
+          <i class="pi pi-users" aria-hidden="true" />
           <div>Nenhum aluno encontrado.</div>
           <Button
             v-if="isAdmin"
@@ -373,7 +412,12 @@ onMounted(() => {
             'is-inactive': !student.active,
             'is-clickable-card': isAdmin,
           }"
+          :role="isAdmin ? 'button' : undefined"
+          :tabindex="isAdmin ? 0 : undefined"
+          :aria-label="isAdmin ? `Ver perfil de ${student.name}` : undefined"
           @click="isAdmin && openStudentProfile(student)"
+          @keydown.enter.self="isAdmin && openStudentProfile(student)"
+          @keydown.space.self.prevent="isAdmin && openStudentProfile(student)"
         >
           <div class="team-card-header">
             <div class="team-identity">

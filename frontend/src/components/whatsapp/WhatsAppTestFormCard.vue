@@ -169,6 +169,7 @@ async function handleSubmit() {
           id="whatsapp-test-phone"
           v-model="phone"
           type="tel"
+          inputmode="tel"
           autocomplete="tel"
           placeholder="(21) 99999-9999"
           :disabled="!configured || sending"

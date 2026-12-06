@@ -665,7 +665,7 @@ function handleDelete(scope: 'single' | 'future' = 'single') {
         <InputText
           id="rental-cancel-reason"
           v-model="form.cancellationReason"
-          placeholder="Ex: Chuva forte, manutenção na quadra..."
+          placeholder="Ex: Chuva forte, manutenção na quadra…"
           fluid
         />
       </div>
@@ -676,7 +676,7 @@ function handleDelete(scope: 'single' | 'future' = 'single') {
           id="rental-notes"
           v-model="form.notes"
           rows="2"
-          placeholder="Ex: Inclui bolas e rede oficial, iluminação noturna..."
+          placeholder="Ex: Inclui bolas e rede oficial, iluminação noturna…"
           autoResize
           fluid
         />

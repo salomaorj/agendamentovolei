@@ -38,6 +38,11 @@
   box-sizing: border-box;
 }
 
+html {
+  color-scheme: light;
+  -webkit-tap-highlight-color: rgba(217, 98, 43, 0.12);
+}
+
 html,
 body {
   margin: 0;
@@ -59,6 +64,8 @@ h4 {
   margin: 0;
   letter-spacing: -0.02em;
   color: var(--ink-900);
+  text-wrap: balance;
+  scroll-margin-top: 5rem;
 }
 
 .tabular-nums {
@@ -165,7 +172,10 @@ h4 {
   font-weight: 600;
   font-size: 0.86rem;
   color: var(--ink-700);
-  transition: all 0.16s ease;
+  transition:
+    background-color 0.16s ease,
+    color 0.16s ease,
+    box-shadow 0.16s ease;
   white-space: nowrap;
 }
 
@@ -377,7 +387,10 @@ h4 {
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
-  transition: all 0.16s ease;
+  transition:
+    background-color 0.16s ease,
+    color 0.16s ease,
+    box-shadow 0.16s ease;
   white-space: nowrap;
 }
 
@@ -647,7 +660,9 @@ h4 {
 .slot-hint {
   opacity: 0;
   transform: translateX(-4px);
-  transition: all 0.15s ease;
+  transition:
+    opacity 0.15s ease,
+    transform 0.15s ease;
   font-size: 0.78rem;
   font-weight: 600;
   color: var(--sun-600);
@@ -1450,7 +1465,10 @@ h4 {
   align-items: center;
   justify-content: center;
   gap: 0.4rem;
-  transition: all 0.16s ease;
+  transition:
+    background-color 0.16s ease,
+    color 0.16s ease,
+    box-shadow 0.16s ease;
 }
 
 .auth-tab.active {
@@ -1677,7 +1695,10 @@ h4 {
   display: inline-flex;
   align-items: center;
   gap: 0.45rem;
-  transition: all 0.16s ease;
+  transition:
+    background-color 0.16s ease,
+    color 0.16s ease,
+    box-shadow 0.16s ease;
 }
 
 .page-tab:hover {
@@ -1737,7 +1758,11 @@ h4 {
   padding: 0.35rem 0.68rem;
   border-radius: 999px;
   cursor: pointer;
-  transition: all 0.14s ease;
+  transition:
+    background-color 0.14s ease,
+    border-color 0.14s ease,
+    color 0.14s ease,
+    box-shadow 0.14s ease;
 }
 
 .weekday-btn:hover {
@@ -2273,3 +2298,53 @@ h4 {
     font-size: 0.96rem;
   }
 }
+
+/* Web Interface Guidelines: Touch, Focus States, Modal Overscroll & Reduced Motion */
+button,
+a,
+[role='button'],
+[role='tab'],
+input,
+select,
+textarea {
+  touch-action: manipulation;
+}
+
+.p-dialog-mask,
+.p-dialog-content {
+  overscroll-behavior: contain;
+}
+
+.brand-link:focus-visible,
+.nav-item:focus-visible,
+.user-chip-trigger:focus-visible,
+.court-tab:focus-visible,
+.page-tab:focus-visible,
+.auth-tab:focus-visible,
+.weekday-btn:focus-visible,
+.student-roster-remove:focus-visible,
+.court-banner-edit-btn:focus-visible,
+.court-order-move-btn:focus-visible,
+.booking-block:focus-visible,
+.team-card[role='button']:focus-visible,
+.slot-cell[role='button']:focus-visible {
+  outline: 2px solid var(--sun-500);
+  outline-offset: 2px;
+}
+
+.slot-cell[role='button']:focus-visible .slot-hint {
+  opacity: 1;
+  transform: translateX(0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+

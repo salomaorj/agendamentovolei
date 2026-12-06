@@ -72,20 +72,42 @@ export function addDaysISO(iso: string, days: number): string {
   return formatDateISO(d);
 }
 
+const ptBrLongDateFormatter = new Intl.DateTimeFormat('pt-BR', {
+  weekday: 'long',
+  day: 'numeric',
+  month: 'long',
+  year: 'numeric',
+});
+
+const ptBrShortDateFormatter = new Intl.DateTimeFormat('pt-BR', {
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
+});
+
+const ptBrDayMonthFormatter = new Intl.DateTimeFormat('pt-BR', {
+  day: '2-digit',
+  month: '2-digit',
+});
+
+const ptBrHourMinuteFormatter = new Intl.DateTimeFormat('pt-BR', {
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+});
+
 export function formatDateLongPtBR(iso: string): string {
   const date = parseDateISO(iso);
-  const formatted = new Intl.DateTimeFormat('pt-BR', {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-  }).format(date);
+  if (Number.isNaN(date.getTime())) return iso;
+  const formatted = ptBrLongDateFormatter.format(date);
   return formatted.charAt(0).toUpperCase() + formatted.slice(1);
 }
 
 export function formatDateShortPtBR(iso: string): string {
-  const [y, m, d] = iso.split('-');
-  return `${d}/${m}/${y}`;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
+  const date = parseDateISO(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  return ptBrShortDateFormatter.format(date);
 }
 
 const brasiliaShortDateTimeFormatter = new Intl.DateTimeFormat('pt-BR', {
@@ -117,11 +139,7 @@ export function isFutureTimestamp(
 export function formatDateTimePtBR(timestamp: string | Date): string {
   const d = timestamp instanceof Date ? timestamp : new Date(timestamp);
   if (Number.isNaN(d.getTime())) return '—';
-  const day = String(d.getDate()).padStart(2, '0');
-  const month = String(d.getMonth() + 1).padStart(2, '0');
-  const hours = String(d.getHours()).padStart(2, '0');
-  const minutes = String(d.getMinutes()).padStart(2, '0');
-  return `${day}/${month} às ${hours}:${minutes}`;
+  return `${ptBrDayMonthFormatter.format(d)} às ${ptBrHourMinuteFormatter.format(d)}`;
 }
 
 export function timeToMinutes(time: string): number {

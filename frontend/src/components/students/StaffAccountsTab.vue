@@ -137,7 +137,8 @@ function confirmRemoveCoordinator(coordinator: CoordinatorAccount) {
         <InputText
           id="coaches-search"
           v-model="coachSearchTerm"
-          placeholder="Buscar professor por nome ou e-mail..."
+          aria-label="Buscar professor por nome ou e-mail"
+          placeholder="Buscar professor por nome ou e-mail…"
           class="search-input"
         />
       </div>
@@ -149,7 +150,7 @@ function confirmRemoveCoordinator(coordinator: CoordinatorAccount) {
 
     <div v-else-if="filteredCoaches.length === 0" class="surface-card">
       <div class="empty-state">
-        <i class="pi pi-id-card" />
+        <i class="pi pi-id-card" aria-hidden="true" />
         <div>Nenhum professor cadastrado ainda.</div>
         <Button
           v-if="isAdmin"
@@ -167,7 +168,14 @@ function confirmRemoveCoordinator(coordinator: CoordinatorAccount) {
         :key="coach.id"
         class="team-card"
         :class="{ 'is-clickable-card': isAdmin }"
+        :role="isAdmin ? 'button' : undefined"
+        :tabindex="isAdmin ? 0 : undefined"
+        :aria-label="isAdmin ? `Gerenciar professor ${coach.name}` : undefined"
         @click="isAdmin && emit('openCoachProfile', coach)"
+        @keydown.enter.self="isAdmin && emit('openCoachProfile', coach)"
+        @keydown.space.self.prevent="
+          isAdmin && emit('openCoachProfile', coach)
+        "
       >
         <div class="team-card-header">
           <div class="team-identity">
@@ -222,7 +230,7 @@ function confirmRemoveCoordinator(coordinator: CoordinatorAccount) {
       <div class="page-header coordinators-header">
         <div>
           <h2 class="coordinators-title">
-            <i class="pi pi-shield coordinators-icon" />
+            <i class="pi pi-shield coordinators-icon" aria-hidden="true" />
             <span>Coordenadores</span>
             <span class="page-tab-count tabular-nums">
               {{ coordinators.length }}
@@ -240,7 +248,8 @@ function confirmRemoveCoordinator(coordinator: CoordinatorAccount) {
           <InputText
             id="coordinators-search"
             v-model="coordinatorSearchTerm"
-            placeholder="Buscar coordenador por nome ou e-mail..."
+            aria-label="Buscar coordenador por nome ou e-mail"
+            placeholder="Buscar coordenador por nome ou e-mail…"
             class="search-input"
           />
         </div>
@@ -255,7 +264,7 @@ function confirmRemoveCoordinator(coordinator: CoordinatorAccount) {
         class="surface-card"
       >
         <div class="empty-state">
-          <i class="pi pi-shield" />
+          <i class="pi pi-shield" aria-hidden="true" />
           <div>Nenhum coordenador cadastrado ainda.</div>
           <Button
             label="Cadastrar Primeiro Coordenador"
@@ -271,7 +280,14 @@ function confirmRemoveCoordinator(coordinator: CoordinatorAccount) {
           v-for="coordinator in filteredCoordinators"
           :key="coordinator.id"
           class="team-card is-clickable-card"
+          role="button"
+          tabindex="0"
+          :aria-label="`Gerenciar coordenador ${coordinator.name}`"
           @click="emit('openCoordinatorProfile', coordinator)"
+          @keydown.enter.self="emit('openCoordinatorProfile', coordinator)"
+          @keydown.space.self.prevent="
+            emit('openCoordinatorProfile', coordinator)
+          "
         >
           <div class="team-card-header">
             <div class="team-identity">

@@ -8,6 +8,7 @@ import {
   useTemplateRef,
   watch,
 } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import Button from 'primevue/button';
 import DatePicker from 'primevue/datepicker';
 import Select from 'primevue/select';
@@ -101,6 +102,10 @@ function saveLevelFilter(level: ClassLevel | null) {
   }
 }
 
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+const route = useRoute();
+const router = useRouter();
 const toast = useToast();
 const { state: modalState, openCreate, openEdit } = useBookingModal();
 const {
@@ -117,7 +122,49 @@ const nowTime = shallowRef(getBrasiliaTimeParts());
 let clockTimer: ReturnType<typeof setInterval> | null = null;
 let activeController: AbortController | null = null;
 
-const selectedDateISO = shallowRef<string>(nowTime.value.dateISO);
+function resolveInitialDateISO(): string {
+  const qDate = route.query.date;
+  if (typeof qDate === 'string' && ISO_DATE_RE.test(qDate)) {
+    return qDate;
+  }
+  return nowTime.value.dateISO;
+}
+
+const selectedDateISO = shallowRef<string>(resolveInitialDateISO());
+
+watch(
+  () => route.query.date,
+  (qDate) => {
+    if (
+      typeof qDate === 'string' &&
+      ISO_DATE_RE.test(qDate) &&
+      qDate !== selectedDateISO.value
+    ) {
+      selectedDateISO.value = qDate;
+    } else if (
+      qDate === undefined &&
+      selectedDateISO.value !== nowTime.value.dateISO
+    ) {
+      selectedDateISO.value = nowTime.value.dateISO;
+    }
+  },
+);
+
+watch(selectedDateISO, (nextDate) => {
+  const currentQueryDate =
+    typeof route.query.date === 'string' ? route.query.date : undefined;
+  const desiredQueryDate =
+    nextDate === nowTime.value.dateISO ? undefined : nextDate;
+  if (currentQueryDate === desiredQueryDate) return;
+
+  const nextQuery = { ...route.query };
+  if (desiredQueryDate) {
+    nextQuery.date = desiredQueryDate;
+  } else {
+    delete nextQuery.date;
+  }
+  void router.replace({ query: nextQuery });
+});
 const selectedDateObj = computed({
   get: () => parseDateISO(selectedDateISO.value),
   set: (val: Date | null) => {
@@ -450,10 +497,10 @@ onBeforeUnmount(() => {
         isStudent &&
         (myDayEnrolledClasses.length > 0 || myDayWaitlistedClasses.length > 0)
       "
-      :formattedLongDate="formattedLongDate"
-      :enrolledClasses="myDayEnrolledClasses"
-      :waitlistedClasses="myDayWaitlistedClasses"
-      :studentId="studentId"
+      :formatted-long-date="formattedLongDate"
+      :enrolled-classes="myDayEnrolledClasses"
+      :waitlisted-classes="myDayWaitlistedClasses"
+      :student-id="studentId"
       @select-booking="handleBookingClick"
       @leave-waitlist="handleLeaveWaitlist"
     />
@@ -475,6 +522,7 @@ onBeforeUnmount(() => {
             id="schedule-date-picker"
             v-model="selectedDateObj"
             dateFormat="dd/mm/yy"
+            ariaLabel="Selecionar data da grade"
             showIcon
             iconDisplay="input"
             size="small"
@@ -614,18 +662,18 @@ onBeforeUnmount(() => {
       <ScheduleCourtTimeline
         v-else-if="schedule && activeCourtSchedule"
         ref="timelineRef"
-        :courtSchedule="activeCourtSchedule"
+        :court-schedule="activeCourtSchedule"
         :bookings="activeCourtBookings"
-        :selectedLevel="selectedLevel"
-        :isToday="isToday"
-        :nowHour="nowTime.hour"
-        :nowTotalMinutes="nowTime.totalMinutes"
-        :nowLabel="nowTime.label"
-        :isAuthenticated="isAuthenticated"
-        :isAdmin="isAdmin"
-        :isStaff="isStaff"
-        :isStudent="isStudent"
-        :studentId="studentId"
+        :selected-level="selectedLevel"
+        :is-today="isToday"
+        :now-hour="nowTime.hour"
+        :now-total-minutes="nowTime.totalMinutes"
+        :now-label="nowTime.label"
+        :is-authenticated="isAuthenticated"
+        :is-admin="isAdmin"
+        :is-staff="isStaff"
+        :is-student="isStudent"
+        :student-id="studentId"
         @slot-click="handleSlotClick"
         @booking-click="handleBookingClick"
         @clear-level-filter="selectedLevel = null"

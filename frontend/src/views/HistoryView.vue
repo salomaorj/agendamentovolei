@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, shallowRef, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import DataTable from 'primevue/datatable';
 import Column from 'primevue/column';
 import InputText from 'primevue/inputtext';
@@ -34,9 +35,38 @@ import {
 } from '../utils/date';
 import CoachClassModal from '../components/CoachClassModal.vue';
 
+const route = useRoute();
+const router = useRouter();
 const toast = useToast();
 
-const activeTab = shallowRef<'classes' | 'students'>('classes');
+const activeTab = shallowRef<'classes' | 'students'>(
+  route.query.tab === 'students' ? 'students' : 'classes',
+);
+
+watch(
+  () => route.query.tab,
+  (qTab) => {
+    const nextTab = qTab === 'students' ? 'students' : 'classes';
+    if (nextTab !== activeTab.value) {
+      activeTab.value = nextTab;
+    }
+  },
+);
+
+watch(activeTab, (tab) => {
+  const currentTab =
+    typeof route.query.tab === 'string' ? route.query.tab : undefined;
+  const desiredTab = tab === 'students' ? 'students' : undefined;
+  if (currentTab === desiredTab) return;
+
+  const nextQuery = { ...route.query };
+  if (desiredTab) {
+    nextQuery.tab = desiredTab;
+  } else {
+    delete nextQuery.tab;
+  }
+  void router.replace({ query: nextQuery });
+});
 
 const history = shallowRef<ClassHistoryResponse | null>(null);
 const courts = shallowRef<Court[]>([]);
@@ -326,7 +356,8 @@ onBeforeUnmount(() => {
         <InputText
           id="history-search"
           v-model="searchTerm"
-          placeholder="Buscar por aluno, professor, quadra ou observação..."
+          aria-label="Buscar no histórico por aluno, professor, quadra ou observação"
+          placeholder="Buscar por aluno, professor, quadra ou observação…"
           class="filter-search"
         />
 
@@ -334,6 +365,7 @@ onBeforeUnmount(() => {
           id="history-start-date"
           v-model="filterStartDate"
           dateFormat="dd/mm/yy"
+          ariaLabel="Data inicial do histórico"
           placeholder="De (data)"
           showIcon
           iconDisplay="input"
@@ -345,6 +377,7 @@ onBeforeUnmount(() => {
           id="history-end-date"
           v-model="filterEndDate"
           dateFormat="dd/mm/yy"
+          ariaLabel="Data final do histórico"
           placeholder="Até (data)"
           showIcon
           iconDisplay="input"
@@ -358,6 +391,7 @@ onBeforeUnmount(() => {
           :options="courts"
           optionLabel="name"
           optionValue="_id"
+          aria-label="Filtrar histórico por quadra"
           placeholder="Todas as quadras"
           showClear
           class="filter-court"
@@ -367,6 +401,7 @@ onBeforeUnmount(() => {
           id="history-filter-level"
           v-model="filterLevel"
           :options="CLASS_LEVELS"
+          aria-label="Filtrar histórico por nível"
           placeholder="Todos os níveis"
           showClear
           class="filter-level"
@@ -378,6 +413,7 @@ onBeforeUnmount(() => {
           :options="statusOptions"
           optionLabel="label"
           optionValue="value"
+          aria-label="Filtrar histórico por status"
           placeholder="Todos os status"
           showClear
           class="filter-status"
@@ -537,6 +573,7 @@ onBeforeUnmount(() => {
               text
               rounded
               size="small"
+              aria-label="Ver detalhes, fila e histórico de saídas"
               v-tooltip.top="'Ver detalhes, fila e histórico de saídas'"
               @click="openInspectModal(data)"
             />

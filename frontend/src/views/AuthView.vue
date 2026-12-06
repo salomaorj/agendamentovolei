@@ -441,6 +441,8 @@ onMounted(() => {
             <InputText
               id="google-reg-phone"
               v-model="googleCompleteForm.phone"
+              type="tel"
+              inputmode="tel"
               autocomplete="tel"
               placeholder="(21) 99999-9999"
               fluid
@@ -507,7 +509,7 @@ onMounted(() => {
             :aria-selected="activeTab === 'login'"
             @click="switchTab('login')"
           >
-            <i class="pi pi-sign-in" />
+            <i class="pi pi-sign-in" aria-hidden="true" />
             Entrar
           </button>
           <button
@@ -518,7 +520,7 @@ onMounted(() => {
             :aria-selected="activeTab === 'register'"
             @click="switchTab('register')"
           >
-            <i class="pi pi-user-plus" />
+            <i class="pi pi-user-plus" aria-hidden="true" />
             Criar Conta
           </button>
         </div>
@@ -540,8 +542,8 @@ onMounted(() => {
             :class="{ 'is-loading': googleLoading }"
           />
           <div v-if="googleLoading" class="google-loading-hint">
-            <i class="pi pi-spin pi-spinner google-loading-icon" />
-            Validando sua conta Google...
+            <i class="pi pi-spin pi-spinner google-loading-icon" aria-hidden="true" />
+            Validando sua conta Google…
           </div>
 
           <div class="auth-divider" aria-hidden="true">
@@ -562,6 +564,7 @@ onMounted(() => {
               v-model="loginForm.email"
               type="email"
               autocomplete="email"
+              spellcheck="false"
               placeholder="seu@email.com.br"
               fluid
             />
@@ -617,6 +620,7 @@ onMounted(() => {
                 v-model="registerForm.email"
                 type="email"
                 autocomplete="email"
+                spellcheck="false"
                 placeholder="voce@email.com.br"
                 fluid
               />
@@ -627,6 +631,8 @@ onMounted(() => {
               <InputText
                 id="reg-phone"
                 v-model="registerForm.phone"
+                type="tel"
+                inputmode="tel"
                 autocomplete="tel"
                 placeholder="(21) 99999-9999"
                 fluid

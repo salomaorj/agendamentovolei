@@ -63,7 +63,7 @@ const isEmailUnchanged = computed(() => {
 });
 
 const accountStatusLabel = computed(() => {
-  if (!profile.value) return 'Verificando conta de acesso...';
+  if (!profile.value) return 'Verificando conta de acesso…';
   if (!profile.value.hasAccount) return 'Sem conta de login ainda';
   if (profile.value.googleLinked && !profile.value.hasPassword) {
     return 'Conta Google (sem senha local)';
@@ -309,6 +309,7 @@ async function handleResetPassword() {
                 v-model="emailInput"
                 type="email"
                 autocomplete="off"
+                spellcheck="false"
                 placeholder="aluno@email.com.br"
                 fluid
               />

@@ -104,7 +104,7 @@ async function handleCancelClass() {
         <InputText
           id="cancel-reason-input"
           v-model="reason"
-          placeholder="Ex: Chuva forte, falta de alunos..."
+          placeholder="Ex: Chuva forte, falta de alunos…"
           fluid
         />
       </div>

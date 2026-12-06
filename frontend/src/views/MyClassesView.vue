@@ -147,7 +147,12 @@ onMounted(() => {
             :key="item._id"
             class="team-card student-day-card"
             :class="{ 'is-cancelled-card': item.status === 'cancelled' }"
+            role="button"
+            tabindex="0"
+            :aria-label="`Ver detalhes da aula ${item.court?.name || ''} das ${item.startTime} às ${item.endTime}`"
             @click="openClassModal(item)"
+            @keydown.enter.self="openClassModal(item)"
+            @keydown.space.self.prevent="openClassModal(item)"
           >
             <div class="team-card-header">
               <div class="class-card-identity">
@@ -160,7 +165,7 @@ onMounted(() => {
                 <div class="class-identity-text">
                   <h3 class="class-card-title-row">
                     <span>{{ item.court?.name }}</span>
-                    <span class="title-dot">·</span>
+                    <span class="title-dot" aria-hidden="true">·</span>
                     <span class="time-range-nowrap">
                       {{ item.startTime }} – {{ item.endTime }}
                     </span>
@@ -197,7 +202,7 @@ onMounted(() => {
               v-if="item.status === 'cancelled'"
               class="cancel-reason-banner"
             >
-              <i class="pi pi-ban" />
+              <i class="pi pi-ban" aria-hidden="true" />
               <span>
                 <strong>Aula cancelada</strong>
                 <template v-if="item.cancellationReason">
@@ -208,7 +213,7 @@ onMounted(() => {
 
             <div class="class-details-list">
               <div class="class-detail-row">
-                <i class="pi pi-users icon-ocean" />
+                <i class="pi pi-users icon-ocean" aria-hidden="true" />
                 <span class="tabular-nums">
                   <strong>
                     {{ item.students?.length ?? 0 }} /
@@ -218,7 +223,7 @@ onMounted(() => {
                 </span>
               </div>
               <div v-if="item.coachName" class="class-detail-row">
-                <i class="pi pi-user icon-muted" />
+                <i class="pi pi-user icon-muted" aria-hidden="true" />
                 <span>{{ item.coachName }}</span>
               </div>
               <div v-if="item.notes" class="class-notes">
@@ -251,7 +256,12 @@ onMounted(() => {
             v-for="item in waitlistedClasses"
             :key="`wl-${item._id}`"
             class="team-card student-day-card waitlist-card"
+            role="button"
+            tabindex="0"
+            :aria-label="`Ver detalhes da aula na fila de espera ${item.court?.name || ''} das ${item.startTime} às ${item.endTime}`"
             @click="openClassModal(item)"
+            @keydown.enter.self="openClassModal(item)"
+            @keydown.space.self.prevent="openClassModal(item)"
           >
             <div class="team-card-header">
               <div class="class-card-identity">
@@ -264,7 +274,7 @@ onMounted(() => {
                 <div class="class-identity-text">
                   <h3 class="class-card-title-row">
                     <span>{{ item.court?.name }}</span>
-                    <span class="title-dot">·</span>
+                    <span class="title-dot" aria-hidden="true">·</span>
                     <span class="time-range-nowrap">
                       {{ item.startTime }} – {{ item.endTime }}
                     </span>
@@ -300,7 +310,7 @@ onMounted(() => {
 
             <div class="waitlist-info">
               <div>
-                <i class="pi pi-clock icon-amber" />
+                <i class="pi pi-clock icon-amber" aria-hidden="true" />
                 Aplicação registrada em
                 <strong class="tabular-nums">
                   {{

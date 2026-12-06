@@ -144,6 +144,7 @@ async function handleSubmit() {
           <InputText
             id="student-name"
             v-model="form.name"
+            autocomplete="off"
             placeholder="Ex: Ana Clara Silva"
             fluid
           />
@@ -156,6 +157,8 @@ async function handleSubmit() {
               id="student-phone"
               v-model="form.phone"
               type="tel"
+              inputmode="tel"
+              autocomplete="off"
               placeholder="(21) 99999-9999"
               fluid
             />
@@ -178,6 +181,8 @@ async function handleSubmit() {
             id="student-email"
             v-model="form.email"
             type="email"
+            autocomplete="off"
+            spellcheck="false"
             placeholder="aluno@email.com.br"
             fluid
           />
@@ -189,7 +194,7 @@ async function handleSubmit() {
             id="student-notes"
             v-model="form.notes"
             rows="2"
-            placeholder="Preferência de horário, objetivo do treino, restrições..."
+            placeholder="Preferência de horário, objetivo do treino, restrições…"
             autoResize
             fluid
           />

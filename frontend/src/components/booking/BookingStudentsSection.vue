@@ -257,9 +257,9 @@ async function handleQuickAddStudent() {
       :options="selectableStudents"
       optionLabel="name"
       optionValue="_id"
-      placeholder="Selecione até 16 alunos cadastrados..."
+      placeholder="Selecione até 16 alunos cadastrados…"
       filter
-      filterPlaceholder="Buscar aluno pelo nome ou telefone..."
+      filterPlaceholder="Buscar aluno pelo nome ou telefone…"
       :selectionLimit="MAX_STUDENTS_PER_CLASS"
       :loading="loadingOptions"
       :maxSelectedLabels="3"
@@ -300,9 +300,10 @@ async function handleQuickAddStudent() {
           :options="availableWaitlistStudents"
           optionLabel="name"
           optionValue="_id"
-          placeholder="Selecionar aluno para a fila de espera..."
+          aria-label="Selecionar aluno para a fila de espera"
+          placeholder="Selecionar aluno para a fila de espera…"
           filter
-          filterPlaceholder="Buscar aluno pelo nome ou telefone..."
+          filterPlaceholder="Buscar aluno pelo nome ou telefone…"
           :loading="loadingOptions"
           emptyMessage="Todos os alunos ativos já estão inscritos ou na fila de espera."
           emptyFilterMessage="Nenhum aluno encontrado."
@@ -350,12 +351,18 @@ async function handleQuickAddStudent() {
       <div class="form-row">
         <InputText
           v-model="quickStudent.name"
+          aria-label="Nome completo do aluno"
+          autocomplete="name"
           placeholder="Nome completo *"
           size="small"
           fluid
         />
         <InputText
           v-model="quickStudent.phone"
+          type="tel"
+          inputmode="tel"
+          autocomplete="tel"
+          aria-label="WhatsApp ou telefone do aluno"
           placeholder="WhatsApp / Telefone *"
           size="small"
           fluid

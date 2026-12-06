@@ -10,21 +10,31 @@ import { useExportBookingModal } from './composables/useExportBookingModal';
 import { useAuth } from './composables/useAuth';
 import { useNavigationLoading } from './composables/useNavigationLoading';
 
-const BookingModal = defineAsyncComponent(
-  () => import('./components/BookingModal.vue'),
-);
-const RentalModal = defineAsyncComponent(
-  () => import('./components/RentalModal.vue'),
-);
-const ExportBookingModal = defineAsyncComponent(
-  () => import('./components/ExportBookingModal.vue'),
-);
-const ChangePasswordModal = defineAsyncComponent(
-  () => import('./components/ChangePasswordModal.vue'),
-);
-const UserProfileModal = defineAsyncComponent(
-  () => import('./components/UserProfileModal.vue'),
-);
+const BookingModal = defineAsyncComponent({
+  loader: () => import('./components/BookingModal.vue'),
+  delay: 200,
+  timeout: 15000,
+});
+const RentalModal = defineAsyncComponent({
+  loader: () => import('./components/RentalModal.vue'),
+  delay: 200,
+  timeout: 15000,
+});
+const ExportBookingModal = defineAsyncComponent({
+  loader: () => import('./components/ExportBookingModal.vue'),
+  delay: 200,
+  timeout: 15000,
+});
+const ChangePasswordModal = defineAsyncComponent({
+  loader: () => import('./components/ChangePasswordModal.vue'),
+  delay: 200,
+  timeout: 15000,
+});
+const UserProfileModal = defineAsyncComponent({
+  loader: () => import('./components/UserProfileModal.vue'),
+  delay: 200,
+  timeout: 15000,
+});
 
 const route = useRoute();
 const router = useRouter();
@@ -146,6 +156,10 @@ async function handleLogout() {
 
 <template>
   <div class="app-shell">
+    <a href="#main-content" class="skip-link">
+      Pular para o conteúdo principal
+    </a>
+
     <div v-if="isNavigating" class="route-loading-bar" aria-hidden="true" />
     <Toast position="top-right" />
     <ConfirmDialog />
@@ -192,7 +206,7 @@ async function handleLogout() {
               <path d="M6.8 20c1.4-4 4.8-7 9-8.2" />
             </svg>
           </div>
-          <div class="brand-text">
+          <div class="brand-text" translate="no">
             <span class="brand-name">Escolinha Bernard de Vôlei</span>
             <span class="brand-sub">Arena Shopping Tijuca</span>
           </div>
@@ -205,7 +219,7 @@ async function handleLogout() {
             :to="item.to"
             class="nav-item"
           >
-            <i :class="item.icon" class="nav-item-icon" />
+            <i :class="item.icon" class="nav-item-icon" aria-hidden="true" />
             <span>{{ item.label }}</span>
           </RouterLink>
         </nav>
@@ -236,10 +250,11 @@ async function handleLogout() {
                 id="btn-user-profile"
                 type="button"
                 class="user-chip-trigger"
+                aria-label="Ver meu perfil"
                 v-tooltip.bottom="'Ver meu perfil'"
                 @click="profileModalVisible = true"
               >
-                <i class="pi pi-user user-chip-icon" />
+                <i class="pi pi-user user-chip-icon" aria-hidden="true" />
                 <span class="user-chip-name">{{ userFirstName }}</span>
               </button>
               <Button
@@ -267,13 +282,40 @@ async function handleLogout() {
       </div>
     </header>
 
-    <main :class="isAuthRoute ? 'auth-main' : 'app-main'">
+    <main
+      id="main-content"
+      tabindex="-1"
+      :class="isAuthRoute ? 'auth-main' : 'app-main'"
+    >
       <RouterView />
     </main>
   </div>
 </template>
 
 <style scoped>
+.skip-link {
+  position: fixed;
+  top: 0.65rem;
+  left: 0.75rem;
+  z-index: 200;
+  padding: 0.55rem 0.95rem;
+  border-radius: 10px;
+  background: var(--ink-900);
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 0.85rem;
+  text-decoration: none;
+  box-shadow: var(--shadow-lg);
+  transform: translateY(-200%);
+  transition: transform 0.16s ease;
+}
+
+.skip-link:focus-visible {
+  transform: translateY(0);
+  outline: 2px solid var(--sun-500);
+  outline-offset: 2px;
+}
+
 .route-loading-bar {
   position: fixed;
   top: 0;
@@ -281,7 +323,12 @@ async function handleLogout() {
   right: 0;
   height: 3px;
   z-index: 100;
-  background: linear-gradient(90deg, var(--sun-500), var(--ocean-500), var(--sun-500));
+  background: linear-gradient(
+    90deg,
+    var(--sun-500),
+    var(--ocean-500),
+    var(--sun-500)
+  );
   background-size: 200% 100%;
   animation: route-loading-slide 1.1s linear infinite;
 }
@@ -293,6 +340,16 @@ async function handleLogout() {
 
 .header-login-link {
   text-decoration: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .route-loading-bar {
+    animation: none;
+  }
+
+  .skip-link {
+    transition: none;
+  }
 }
 
 @keyframes route-loading-slide {

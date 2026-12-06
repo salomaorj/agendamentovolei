@@ -128,7 +128,7 @@ async function handleSubmit() {
           id="court-name"
           v-model="form.name"
           maxlength="60"
-          placeholder="Ex: Quadra Principal, Quadra Coberta..."
+          placeholder="Ex: Quadra Principal, Quadra Coberta…"
           fluid
         />
       </div>
