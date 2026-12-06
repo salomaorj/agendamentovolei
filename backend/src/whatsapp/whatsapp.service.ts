@@ -61,6 +61,14 @@ export interface CheckinOpenedWhatsAppContext {
   classes: CheckinOpenedClassSummary[];
 }
 
+export interface WhatsAppDispatchLogEntry {
+  at: string;
+  number: string;
+  event: string;
+  status: 'sent' | 'failed' | 'not_configured';
+  detail?: string;
+}
+
 export interface WhatsAppConnectionStatus {
   configured: boolean;
   connected: boolean;
@@ -82,17 +90,18 @@ export class WhatsAppService {
   private readonly appUrl: string;
 
   constructor(private readonly configService: ConfigService) {
-    this.baseUrl = (
-      this.configService.get<string>('EVOLUTION_API_URL') ?? ''
+    this.baseUrl = WhatsAppService.sanitizeEnv(
+      this.configService.get<string>('EVOLUTION_API_URL'),
     )
-      .trim()
+      .replace(/\/+$/, '')
+      .replace(/\/manager$/i, '')
       .replace(/\/+$/, '');
-    this.apiKey = (
-      this.configService.get<string>('EVOLUTION_API_KEY') ?? ''
-    ).trim();
-    this.instanceName = (
-      this.configService.get<string>('EVOLUTION_INSTANCE_NAME') ?? ''
-    ).trim();
+    this.apiKey = WhatsAppService.sanitizeEnv(
+      this.configService.get<string>('EVOLUTION_API_KEY'),
+    );
+    this.instanceName = WhatsAppService.sanitizeEnv(
+      this.configService.get<string>('EVOLUTION_INSTANCE_NAME'),
+    );
     this.defaultCountryCode =
       (
         this.configService.get<string>('EVOLUTION_DEFAULT_COUNTRY_CODE') ?? '55'
@@ -150,6 +159,15 @@ export class WhatsAppService {
       digits.length <= 12
     ) {
       digits = digits.slice(1);
+    }
+
+    // Número local sem DDD (8 ou 9 dígitos) -> assume DDD padrão da arena (21)
+    if (
+      !hasExplicitPlus &&
+      this.defaultCountryCode === '55' &&
+      (digits.length === 9 ? digits.startsWith('9') : /^[2-9]\d{7}$/.test(digits))
+    ) {
+      return `55${process.env.EVOLUTION_DEFAULT_DDD?.replace(/\D/g, '') || '21'}${digits}`;
     }
 
     // Standard Brazilian DDD + number (10 or 11 digits) -> prepend country code (55)
@@ -467,67 +485,124 @@ export class WhatsAppService {
     return { sent, number: normalizedPhone };
   }
 
-  async sendTextMessage(number: string, text: string): Promise<boolean> {
-    if (!this.isConfigured()) {
-      this.logger.log(
-        `[WhatsApp simulado — configure EVOLUTION_API_URL, EVOLUTION_API_KEY e EVOLUTION_INSTANCE_NAME] Para: ${number}`,
-      );
-      return false;
-    }
+  private readonly dispatchLog: WhatsAppDispatchLogEntry[] = [];
+  private sendQueue: Promise<unknown> = Promise.resolve();
 
-    const endpoint = `${this.baseUrl}/message/sendText/${encodeURIComponent(this.instanceName)}`;
+  getRecentDispatches(): WhatsAppDispatchLogEntry[] {
+    return [...this.dispatchLog];
+  }
+
+  private recordDispatch(entry: WhatsAppDispatchLogEntry): void {
+    this.dispatchLog.unshift(entry);
+    if (this.dispatchLog.length > 30) this.dispatchLog.length = 30;
+  }
+
+  private static sanitizeEnv(value: string | undefined): string {
+    return (value ?? '').trim().replace(/^["']+|["']+$/g, '').trim();
+  }
+
+  /** Serializa os envios (a sessão Baileys perde mensagens em requisições simultâneas). */
+  async sendTextMessage(number: string, text: string): Promise<boolean> {
+    const run = this.sendQueue.then(async () => {
+      const result = await this.doSendTextMessage(number, text);
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      return result;
+    });
+    this.sendQueue = run.catch(() => undefined);
+    return run;
+  }
+
+  private async postText(
+    endpoint: string,
+    number: string,
+    text: string,
+  ): Promise<{ ok: boolean; status: number; body: string }> {
     const headers = {
       'Content-Type': 'application/json',
       apikey: this.apiKey,
     };
-
-    try {
-      // Evolution API v2 expects { number, text } at the top level
-      let response = await fetch(endpoint, {
+    const variants: unknown[] = [
+      { number, text },
+      { number, textMessage: { text } },
+      {
+        number,
+        options: { delay: 1200, presence: 'composing' },
+        textMessage: { text },
+      },
+    ];
+    let last = { ok: false, status: 0, body: '' };
+    for (const payload of variants) {
+      const response = await fetch(endpoint, {
         method: 'POST',
         headers,
-        body: JSON.stringify({ number, text }),
+        body: JSON.stringify(payload),
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
+      if (response.ok) return { ok: true, status: response.status, body: '' };
+      const body = await this.safeReadText(response);
+      last = { ok: false, status: response.status, body };
+      if (response.status !== 400 && response.status !== 422) break;
+      if (/exists"?\s*:\s*false/i.test(body)) break; // número inexistente, não é erro de payload
+    }
+    return last;
+  }
 
-      // Automatic fallback for legacy Evolution API v1 ({ number, textMessage: { text } })
-      if (response.status === 400) {
-        const errorBody = await this.safeReadText(response);
-        if (errorBody.toLowerCase().includes('textmessage')) {
-          response = await fetch(endpoint, {
-            method: 'POST',
-            headers,
-            body: JSON.stringify({ number, textMessage: { text } }),
-            signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-          });
-        } else {
-          this.logger.error(
-            `Falha ao enviar WhatsApp via Evolution API para ${number} (HTTP 400): ${errorBody}`,
-          );
-          return false;
-        }
-      }
-
-      if (!response.ok) {
-        const errorBody = await this.safeReadText(response);
-        this.logger.error(
-          `Falha ao enviar WhatsApp via Evolution API para ${number} (HTTP ${response.status}): ${errorBody}`,
-        );
-        return false;
-      }
-
+  private async doSendTextMessage(
+    number: string,
+    text: string,
+  ): Promise<boolean> {
+    const at = new Date().toISOString();
+    const event = text.split('\n')[0]?.slice(0, 60) ?? '';
+    if (!this.isConfigured()) {
       this.logger.log(
-        `Mensagem enviada via WhatsApp (Evolution API) para ${number}.`,
+        `[WhatsApp simulado — configure EVOLUTION_API_URL, EVOLUTION_API_KEY e EVOLUTION_INSTANCE_NAME] Para: ${number}`,
       );
-      return true;
-    } catch (error) {
-      this.logger.error(
-        `Erro ao conectar na Evolution API para enviar WhatsApp para ${number}: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-      );
+      this.recordDispatch({
+        at,
+        number,
+        event,
+        status: 'not_configured',
+        detail: 'Evolution API não configurada',
+      });
       return false;
     }
+
+    const endpoint = `${this.baseUrl}/message/sendText/${encodeURIComponent(this.instanceName)}`;
+    const candidates = [number];
+    // Brasil: tenta com/sem o 9º dígito quando o número não existe no WhatsApp
+    const m = /^55(\d{2})(9?)(\d{8})$/.exec(number);
+    if (m) candidates.push(m[2] ? `55${m[1]}${m[3]}` : `55${m[1]}9${m[3]}`);
+
+    let lastError = '';
+    try {
+      for (const candidate of candidates) {
+        const result = await this.postText(endpoint, candidate, text);
+        if (result.ok) {
+          this.logger.log(
+            `Mensagem enviada via WhatsApp (Evolution API) para ${candidate}.`,
+          );
+          this.recordDispatch({ at, number: candidate, event, status: 'sent' });
+          return true;
+        }
+        lastError = `HTTP ${result.status}: ${result.body.slice(0, 300)}`;
+        this.logger.error(
+          `Falha ao enviar WhatsApp via Evolution API para ${candidate} (${lastError})`,
+        );
+      }
+    } catch (error) {
+      lastError = error instanceof Error ? error.message : String(error);
+      this.logger.error(
+        `Erro ao conectar na Evolution API para enviar WhatsApp para ${number}: ${lastError}`,
+      );
+    }
+    this.recordDispatch({
+      at,
+      number,
+      event,
+      status: 'failed',
+      detail: lastError,
+    });
+    return false;
   }
 
   private formatDatePtBR(iso: string): string {

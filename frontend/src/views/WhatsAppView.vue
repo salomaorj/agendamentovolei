@@ -5,6 +5,7 @@ import {
   extractErrorMessage,
   isRequestCanceled,
   whatsappApi,
+  type WhatsAppDispatchLogEntry,
 } from '../services/api';
 import type { WhatsAppConnectionStatus } from '../types';
 import WhatsAppStatusCard from '../components/whatsapp/WhatsAppStatusCard.vue';
@@ -54,6 +55,25 @@ const status = shallowRef<WhatsAppConnectionStatus | null>(null);
 const loading = shallowRef(true);
 const loadError = shallowRef('');
 const lastCheckedAt = shallowRef('');
+const dispatches = shallowRef<WhatsAppDispatchLogEntry[]>([]);
+
+async function fetchDispatches() {
+  try {
+    dispatches.value = await whatsappApi.getDispatches();
+  } catch {
+    dispatches.value = [];
+  }
+}
+
+const dtf = new Intl.DateTimeFormat('pt-BR', {
+  dateStyle: 'short',
+  timeStyle: 'medium',
+});
+const STATUS_LABEL = {
+  sent: 'Enviado',
+  failed: 'Falhou',
+  not_configured: 'Não configurado',
+} as const;
 
 let statusController: AbortController | null = null;
 
@@ -115,6 +135,7 @@ async function fetchStatus(showFeedback = false) {
 
 onMounted(() => {
   fetchStatus(false);
+  fetchDispatches();
 });
 
 onUnmounted(() => {
@@ -149,6 +170,31 @@ onUnmounted(() => {
         :connected="isConnected"
       />
     </div>
+
+    <article class="surface-card wa-info-card">
+      <div class="wa-section-heading">
+        <i class="pi pi-history wa-section-icon" aria-hidden="true" />
+        <h2 class="wa-section-title">Últimos envios (diagnóstico)</h2>
+        <button
+          type="button"
+          class="p-button p-button-text p-button-sm"
+          aria-label="Atualizar últimos envios"
+          @click="fetchDispatches"
+        >
+          Atualizar
+        </button>
+      </div>
+      <p v-if="dispatches.length === 0" class="wa-section-subtitle">
+        Nenhum envio registrado desde o último deploy.
+      </p>
+      <ul v-else class="wa-dispatch-list">
+        <li v-for="d in dispatches" :key="d.at + d.number + d.status">
+          <strong>{{ STATUS_LABEL[d.status] }}</strong> ·
+          {{ dtf.format(new Date(d.at)) }} · {{ d.number }} · {{ d.event }}
+          <span v-if="d.detail"> — {{ d.detail }}</span>
+        </li>
+      </ul>
+    </article>
 
     <article class="surface-card wa-info-card">
       <div class="wa-info-grid">
@@ -220,6 +266,13 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
+.wa-dispatch-list {
+  margin: 0;
+  padding-left: 1.1rem;
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+
 .whatsapp-page {
   display: flex;
   flex-direction: column;

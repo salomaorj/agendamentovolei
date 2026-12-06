@@ -526,7 +526,21 @@ export const rentalsApi = {
   },
 };
 
+export interface WhatsAppDispatchLogEntry {
+  at: string;
+  number: string;
+  event: string;
+  status: 'sent' | 'failed' | 'not_configured';
+  detail?: string;
+}
+
 export const whatsappApi = {
+  async getDispatches(): Promise<WhatsAppDispatchLogEntry[]> {
+    const { data } = await api.get<WhatsAppDispatchLogEntry[]>(
+      '/whatsapp/dispatches',
+    );
+    return data;
+  },
   async getStatus(signal?: AbortSignal): Promise<WhatsAppConnectionStatus> {
     const { data } = await api.get<WhatsAppConnectionStatus>(
       '/whatsapp/status',

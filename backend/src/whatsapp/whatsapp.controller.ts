@@ -24,6 +24,17 @@ export class WhatsAppController {
     return this.whatsAppService.getConnectionState();
   }
 
+  @Get('dispatches')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.ADMIN)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: '[Admin] Lista os últimos 30 envios de WhatsApp (diagnóstico)',
+  })
+  getDispatches() {
+    return this.whatsAppService.getRecentDispatches();
+  }
+
   @Post('test')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(UserRole.ADMIN)
