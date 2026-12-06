@@ -42,6 +42,9 @@ As skills abaixo estão versionadas dentro de `.agents/skills/` e **DEVEM ser li
    - Modo "dev sênior preguiçoso": menor mudança que resolve a tarefa completa, sem abstrações ou dependências desnecessárias, sem nunca cortar validação, segurança ou acessibilidade. Fonte oficial: `DietrichGebert/ponytail` (MIT). Níveis: `lite`, `full` (padrão), `ultra`.
    - Usar também, quando couber: `ponytail-review` (revisar mudanças), `ponytail-audit`, `ponytail-debt`, `ponytail-gain`, `ponytail-help`.
 
+6. **[`owasp-security`](.agents/skills/owasp-security/SKILL.md)**
+   - Guia e checklist de segurança (OWASP Top 10:2025, ASVS 5.0, LLM/Agentic AI 2026). Aplicar ao revisar código, mexer em autenticação, autorização, dados não confiáveis, arquivos/URLs, dependências ou Docker/CI. Fonte: `agamm/claude-code-owasp`.
+
 > **Nota:** Não utilizar padrões ou skills de React (`vercel-react-best-practices`); o frontend deste projeto é 100% **Vue 3**.
 
 ---
