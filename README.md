@@ -1,113 +1,212 @@
 # Escolinha Bernard de Vôlei - Arena Shopping Tijuca — Sistema de Agendamento de Vôlei de Praia
 
-Sistema completo para gestão de alunos e agendamento de aulas de hora em hora (até **16 alunos por aula**) em uma escola de vôlei de praia com **2 quadras oficiais disponíveis**, desenvolvido com **Vue 3 + PrimeVue 4**, **NestJS** e **MongoDB**, pronto para deploy no **Coolify**.
+Sistema completo para gestão de alunos, aluguel de quadras e agendamento de aulas de hora em hora (até **16 alunos por aula** + fila de espera automática) em uma arena de vôlei de praia com **2 quadras oficiais**, desenvolvido com **Vue 3 + Vite + PrimeVue 5** no frontend, **NestJS + TypeScript** no backend e **MongoDB** (Mongoose).
 
 ---
 
-## Funcionalidades
-
-- **Visualização Pública sem Cadastro (`/`)**: Qualquer visitante pode consultar os horários das aulas na **Quadra 1** e **Quadra 2**, nível da turma e quantidade de vagas ocupadas (`X / 16 alunos`), **sem expor os nomes dos alunos** (protegido no próprio backend).
-- **Perfis de Acesso (Admin e Aluno com JWT)**:
-  - **Perfil Admin**: entra com e-mail e senha, cria/edita/apaga aulas, define o nível da turma (**Iniciante**, **Iniciante Plus**, **Intermediário**, **Intermediário Plus**, **Avançado**), cancela aulas informando motivo (ex.: chuva, falta de alunos), adiciona ou remove alunos das aulas, gerencia o cadastro de alunos (`/alunos`) e configura a **Quadra 1** e a **Quadra 2** (`/quadras`).
-  - **Perfil Aluno**: cria conta com e-mail e senha (`/entrar`), reserva 1 das **16 vagas** da aula (check-in encerrado automaticamente ao atingir 16 alunos) e acompanha suas reservas e avisos de cancelamento em `/minhas-aulas`.
-- **Notificações por E-mail (SMTP)**: Envia e-mail automático ao aluno sempre que uma aula em que ele está inscrito for **cancelada/removida** (incluindo o motivo) ou quando o **nome do aluno for retirado da aula** pela administração (configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` e `APP_URL` no Coolify).
-- **Prevenção de Conflitos e Controle Atômico no Backend (MongoDB + NestJS)**:
-  - Garante aulas em horários cheios de 1 hora (`HH:00`, duração fixa de 1h) e limite atômico de até **16 alunos por aula**.
-  - Bloqueia sobreposição de horários na mesma quadra e impede que o mesmo aluno se inscreva simultaneamente nas duas quadras no mesmo horário.
-  - Valida horário de funcionamento de cada quadra e bloqueios de manutenção.
-- **Seed Automático**: Ao iniciar, garante **Quadra 1** e **Quadra 2**, conta inicial de Admin (`ADMIN_EMAIL` / `ADMIN_PASSWORD`), alunos iniciais e aulas de exemplo.
-- **Documentação OpenAPI (Swagger)**: Disponível em `/api/docs`.
-
----
-
-## Arquitetura
+## Arquitetura do Projeto
 
 ```text
 agendamentovolei/
-├── backend/                 # API NestJS + TypeScript + Mongoose (MongoDB) + Swagger
-├── frontend/                # SPA Vue 3 + TypeScript + PrimeVue 4 + Nginx reverse proxy
-├── docker-compose.yml       # Stack pronta para deploy no Coolify
-├── docker-compose.local.yml # Override para expor portas localmente via Docker Compose
-└── .env.example             # Variáveis de ambiente recomendadas para o Coolify
+├── .agents/skills/          # Skills de IA do projeto (vue-best-practices, vue-router, web-design, coolify)
+├── AGENTS.md                # Instruções e regras obrigatórias para assistentes de IA no VS Code
+├── backend/                 # API NestJS 12 + TypeScript + Mongoose 9 + Vitest + Swagger
+│   └── .env.example         # Variáveis de ambiente locais do backend
+├── frontend/                # SPA Vue 3.5 + Vite 8 + PrimeVue 5 + Vue Router + Nginx (prod)
+│   └── .env.example         # Variáveis de ambiente locais do frontend
+├── docker-compose.dev.yml   # MongoDB 7 (porta 27017) + Mongo Express (porta 8081) p/ dev local
+├── docker-compose.yml       # Stack de produção usada pelo Coolify (backend + frontend)
+├── docker-compose.local.yml # Override opcional p/ subir backend + frontend + mongo em containers
+└── .env.example             # Referência completa de todas as variáveis de ambiente do projeto
 ```
 
-Em produção (Coolify), o container `frontend` (Nginx) serve o app Vue e faz proxy reverso interno de `/api/*` para `http://backend:3000/api/*`. Assim, **apenas 1 domínio HTTPS** precisa ser configurado no Coolify, mantendo o backend e o MongoDB isolados na rede interna e eliminando problemas de CORS.
+---
+
+## Setup Local no VS Code (Passo a Passo)
+
+### 1. Pré-requisitos
+
+- **Node.js recomendado:** **v22 LTS** (`>= 22.12`, também compatível com Node 24.x) e **npm >= 10**
+  - Verifique com `node -v` e `npm -v`.
+- **Docker Desktop / Docker Engine** (opcional — recomendado para rodar o MongoDB local com 1 comando; alternativa: **MongoDB Atlas** na nuvem).
+- **Extensões recomendadas no VS Code** (já configuradas em `.vscode/extensions.json`):
+  - `Vue - Official` (`Vue.volar`)
+  - `Prettier - Code formatter` (`esbenp.prettier-vscode`)
+  - `Oxc` (`oxc.oxc-vscode`)
 
 ---
 
-## Deploy no Coolify (com MongoDB externo já criado no Coolify)
+### 2. Instalar Dependências (`backend` e `frontend`)
 
-1. No painel do **Coolify**, clique em **+ New Resource** → **Public / Private Repository (GitHub)** e selecione este repositório (`morpheux/agendamentovolei`).
-2. Em **Build Pack**, selecione **Docker Compose** (o Coolify detectará automaticamente o [`docker-compose.yml`](docker-compose.yml) na raiz com os serviços `backend` e `frontend`).
-3. Em **General → Network**, ative a opção **Connect To Predefined Network** (`coolify`) para que o serviço `backend` consiga resolver o hostname interno do seu MongoDB no Coolify.
-4. Na aba **Environment Variables**, adicione (sem commitar credenciais no repositório):
+Na raiz do projeto no terminal integrado do VS Code, instale as dependências das duas pastas:
+
+```bash
+# Instalar dependências do Backend (NestJS)
+cd backend
+npm install
+
+# Instalar dependências do Frontend (Vue 3 + Vite)
+cd ../frontend
+npm install
+
+# Voltar para a raiz
+cd ..
+```
+
+---
+
+### 3. Configurar Variáveis de Ambiente
+
+Crie os arquivos `.env` locais (já ignorados pelo `.gitignore`) a partir dos exemplos:
+
+```bash
+cp backend/.env.example backend/.env
+cp frontend/.env.example frontend/.env
+```
+
+Principais variáveis em `backend/.env`:
+
+| Variável | Padrão Local | Descrição |
+| --- | --- | --- |
+| `PORT` | `3000` | Porta HTTP da API NestJS (`http://localhost:3000/api`) |
+| `MONGODB_URI` | `mongodb://localhost:27017/agendamentovolei` | String de conexão do MongoDB (Docker local ou Atlas) |
+| `MONGODB_DB_NAME` | `agendamentovolei` | Nome do banco utilizado pelo Mongoose |
+| `CORS_ORIGIN` | `http://localhost:5173,http://localhost:8080` | Origens liberadas no CORS |
+| `APP_URL` | `http://localhost:5173` | URL base usada em links de e-mail e WhatsApp |
+| `JWT_SECRET` | *(defina uma string longa)* | Segredo de assinatura dos tokens JWT |
+| `ADMIN_NAME` | `Administrador` | Nome inicial do admin criado no primeiro boot |
+| `ADMIN_EMAIL` | `admin@escolinhabernard.com.br` | E-mail inicial do admin criado no primeiro boot |
+| `ADMIN_PASSWORD` | *(vazio -> usa `admin123` localmente)* | Senha inicial do admin criado no primeiro boot |
+| `GOOGLE_CLIENT_ID` | *(opcional)* | Client ID OAuth 2.0 Web para login social com Google |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | *(opcionais)* | Envio real de e-mails (se vazio, registra no console) |
+| `EVOLUTION_API_URL`, `EVOLUTION_API_KEY`, `EVOLUTION_INSTANCE_NAME` | *(opcionais)* | Disparo de notificações WhatsApp via Evolution API |
+
+Principais variáveis em `frontend/.env`:
+
+| Variável | Padrão Local | Descrição |
+| --- | --- | --- |
+| `VITE_API_URL` | `/api` | Usa automaticamente o proxy do Vite (`/api` -> `http://localhost:3000`) |
+| `VITE_PRIMEUI_LICENSE` | *(opcional)* | Chave de licença PrimeUI/PrimeVue |
+
+---
+
+### 4. Conectar ao MongoDB (Docker Local ou MongoDB Atlas)
+
+Escolha **uma** das duas opções abaixo:
+
+#### Opção A — MongoDB Local via Docker Compose (Recomendado)
+
+Suba o **MongoDB 7** (com volume persistente `mongodb_dev_data`) e o **Mongo Express** usando o arquivo `docker-compose.dev.yml`:
+
+```bash
+docker compose -f docker-compose.dev.yml up -d
+```
+
+- **MongoDB:** `mongodb://localhost:27017/agendamentovolei` (já configurado por padrão no `backend/.env.example`)
+- **Mongo Express (interface visual no navegador):** `http://localhost:8081`
+- Comandos úteis:
+  ```bash
+  # Ver status/logs do banco local
+  docker compose -f docker-compose.dev.yml ps
+  docker compose -f docker-compose.dev.yml logs -f mongodb
+
+  # Parar os containers mantendo os dados salvos no volume
+  docker compose -f docker-compose.dev.yml down
+
+  # Parar e apagar todos os dados do volume (reset completo do banco local)
+  docker compose -f docker-compose.dev.yml down -v
+  ```
+
+#### Opção B — MongoDB Atlas (Nuvem, sem precisar de Docker)
+
+1. Crie um cluster gratuito (M0) em https://cloud.mongodb.com.
+2. Em **Database Access**, crie um usuário e senha do banco.
+3. Em **Network Access**, libere seu IP atual (ou `0.0.0.0/0` apenas para ambiente de testes).
+4. Clique em **Connect → Drivers** e copie a connection string.
+5. Edite `backend/.env` substituindo `MONGODB_URI`:
    ```env
-   MONGODB_URI=mongodb://root:SUA_SENHA@HOST_DO_MONGO_NO_COOLIFY:27017/?directConnection=true
+   MONGODB_URI=mongodb+srv://SEU_USUARIO:SUA_SENHA@SEU_CLUSTER.mongodb.net/?retryWrites=true&w=majority
    MONGODB_DB_NAME=agendamentovolei
-   CORS_ORIGIN=https://seu-dominio.com.br
-   VITE_PRIMEUI_LICENSE=sua-chave-primeui-aqui
    ```
-   > - Mesmo que a connection string do Coolify não traga o nome do banco na URL (`/?directConnection=true`), o backend usa automaticamente `MONGODB_DB_NAME` (`agendamentovolei`).
-   > - Para **`VITE_PRIMEUI_LICENSE`** (chave gratuita Community em https://primeui.dev/licenses), marque **Available at Buildtime** no Coolify, pois o Vite injeta variáveis `VITE_*` durante o build do frontend.
-5. Na configuração do serviço **`frontend`**, informe o seu domínio (ex.: `https://volei.suaempresa.com.br:80`) para que o Traefik do Coolify gere o SSL automaticamente.
-   - O serviço `backend` **não** precisa de domínio público — o Nginx do `frontend` faz proxy reverso interno de `/api/*` para `http://backend:3000/api/*`.
-6. Clique em **Deploy**. Após o deploy:
-   - Sistema Web: `https://seu-dominio.com.br`
-   - Healthcheck da API: `https://seu-dominio.com.br/api/health`
-   - Swagger UI: `https://seu-dominio.com.br/api/docs`
 
 ---
 
-## Executando Localmente
+### 5. Seed Inicial e Migrações (`SeedService`)
 
-### Opção 1: Docker Compose completo (igual ao Coolify)
+**Não é necessário rodar nenhum comando manual de seed ou migração.**
+
+Ao iniciar o backend (`npm run start:dev`), o serviço `SeedService` (`backend/src/seed/seed.service.ts`) roda automaticamente no hook `OnApplicationBootstrap` de forma **idempotente** (só cria o que ainda não existe):
+
+1. Garante o cadastro da **Quadra 1** e **Quadra 2** com horários e especificações padrão;
+2. Garante a conta inicial de **Administrador**:
+   - **E-mail padrão:** `admin@escolinhabernard.com.br` (ou o valor de `ADMIN_EMAIL` no `backend/.env`)
+   - **Senha padrão local:** `admin123` (caso `ADMIN_PASSWORD` esteja vazio no `backend/.env`)
+3. Executa migrações automáticas de campos legados nas coleções de alunos e aulas;
+4. Popula alunos e aulas iniciais de exemplo caso o banco esteja completamente vazio.
+
+---
+
+### 6. Iniciar o Projeto em Modo de Desenvolvimento
+
+Abra **2 terminais** no VS Code:
+
+**Terminal 1 — Backend (NestJS com Watch / Hot Reload):**
+
+```bash
+cd backend
+npm run start:dev
+```
+
+- API REST: `http://localhost:3000/api`
+- Healthcheck: `http://localhost:3000/api/health`
+- Documentação Swagger (OpenAPI): `http://localhost:3000/api/docs`
+
+**Terminal 2 — Frontend (Vue 3 + Vite com HMR):**
+
+```bash
+cd frontend
+npm run dev
+```
+
+- Aplicação Web: `http://localhost:5173`
+  - O `vite.config.ts` redireciona automaticamente chamadas `/api/*` para `http://localhost:3000`, evitando qualquer erro de CORS durante o desenvolvimento.
+
+---
+
+## Scripts Úteis (Testes, Lint e Build)
+
+```bash
+# Rodar testes unitários do backend (Vitest)
+npm --prefix backend test
+
+# Rodar lint com checagem de tipos no backend (Oxlint)
+npm --prefix backend run lint
+
+# Gerar build de produção do backend
+npm --prefix backend run build
+
+# Checar tipos (vue-tsc) e gerar build de produção do frontend
+npm --prefix frontend run build
+```
+
+---
+
+## Alternativa: Rodar Tudo em Containers (Stack Completa Local)
+
+Se quiser testar os Dockerfiles de produção (`Nginx` + `NestJS` + `MongoDB`) localmente igual ao Coolify:
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.local.yml up --build
 ```
 
-Acesse:
-- Frontend (com proxy para API): `http://localhost:8080`
-- Backend API / Swagger: `http://localhost:3000/api/docs`
-
-### Opção 2: Modo Desenvolvimento (Hot Reload)
-
-1. Inicie o MongoDB (Docker ou local):
-   ```bash
-   docker run -d --name volei-mongodb -p 27017:27017 mongo:7
-   ```
-2. Inicie o Backend NestJS:
-   ```bash
-   cd backend
-   cp .env.example .env
-   npm install
-   npm run start:dev
-   ```
-3. Inicie o Frontend Vue + PrimeVue:
-   ```bash
-   cd frontend
-   npm install
-   npm run dev
-   ```
-4. Acesse `http://localhost:5173`.
+- Frontend + Proxy Nginx: `http://localhost:8080`
+- Backend / Swagger: `http://localhost:3000/api/docs`
 
 ---
 
-## Principais Endpoints da API
+## Deploy em Produção no Coolify
 
-| Método | Rota | Descrição |
-| --- | --- | --- |
-| `GET` | `/api/health` | Status da API |
-| `GET` | `/api/courts` | Lista as 2 quadras disponíveis |
-| `PATCH` | `/api/courts/:id` | Atualiza horários, specs ou status de manutenção da quadra |
-| `GET` | `/api/students` | Lista alunos cadastrados (filtros: `search`, `active`, `level`) |
-| `POST` | `/api/students` | Cadastra um novo aluno |
-| `PATCH` | `/api/students/:id` | Atualiza dados do aluno |
-| `DELETE` | `/api/students/:id` | Remove um aluno e o desvincula das aulas |
-| `GET` | `/api/bookings` | Lista aulas (filtros: `date`, `startDate`, `endDate`, `courtId`, `studentId`, `status`) |
-| `GET` | `/api/bookings/schedule?date=YYYY-MM-DD` | Grade diária das 2 quadras + taxa de ocupação e alunos inscritos |
-| `GET` | `/api/bookings/stats?date=YYYY-MM-DD` | Estatísticas do dia, alunos ativos e próximas aulas |
-| `POST` | `/api/bookings` | Cria aula de 1h (até 16 alunos) com validação de conflitos |
-| `PATCH` | `/api/bookings/:id` | Edita aula/alunos com validação de conflitos |
-| `PATCH` | `/api/bookings/:id/status` | Atualiza apenas o status da aula |
-| `DELETE` | `/api/bookings/:id` | Exclui permanentemente uma aula |
+1. No painel do **Coolify**, crie um recurso **Docker Compose** apontando para o repositório GitHub (`morpheux/agendamentovolei`), usando o `docker-compose.yml` da raiz.
+2. Em **General → Network**, ative **Connect To Predefined Network** (`coolify`) caso o MongoDB rode em outro recurso dentro do mesmo servidor Coolify.
+3. Configure as variáveis listadas em `.env.example` na aba **Environment Variables** do Coolify (marque `VITE_PRIMEUI_LICENSE` como *Available at Buildtime* se utilizá-la).
+4. Associe o domínio HTTPS ao serviço **`frontend`** na porta `80` (o Nginx interno encaminha `/api/*` para `http://backend:3000/api/*`).
