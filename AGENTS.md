@@ -40,6 +40,7 @@ As skills abaixo estão versionadas dentro de `.agents/skills/` e **DEVEM ser li
 
 5. **[`ponytail`](.agents/skills/ponytail/SKILL.md)** *(opcional)*
    - Modo "dev sênior preguiçoso": menor mudança que resolve a tarefa completa, sem abstrações ou dependências desnecessárias, sem nunca cortar validação, segurança ou acessibilidade. Fonte oficial: `DietrichGebert/ponytail` (MIT). Níveis: `lite`, `full` (padrão), `ultra`.
+   - Skills complementares: `ponytail-review`, `ponytail-audit`, `ponytail-debt`, `ponytail-gain`, `ponytail-help`.
 
 > **Nota:** Não utilizar padrões ou skills de React (`vercel-react-best-practices`); o frontend deste projeto é 100% **Vue 3**.
 
