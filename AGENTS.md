@@ -38,6 +38,9 @@ As skills abaixo estão versionadas dentro de `.agents/skills/` e **DEVEM ser li
 4. **[`verify-coolify-deploy`](.agents/skills/verify-coolify-deploy/SKILL.md)**
    - Sempre que fizer commit e `git push origin main` para deploy, acompanhar os GitHub Deployments (`gh api repos/morpheux/agendamentovolei/deployments`) até o estado final (`success`, `failure` ou `error`) e informar os links de ambiente e log do Coolify.
 
+5. **[`ponytail`](.agents/skills/ponytail/SKILL.md)** *(opcional)*
+   - Modo "dev sênior preguiçoso": menor mudança que resolve a tarefa completa, sem abstrações ou dependências desnecessárias, sem nunca cortar validação, segurança ou acessibilidade. Fonte oficial: `DietrichGebert/ponytail` (MIT). Níveis: `lite`, `full` (padrão), `ultra`.
+
 > **Nota:** Não utilizar padrões ou skills de React (`vercel-react-best-practices`); o frontend deste projeto é 100% **Vue 3**.
 
 ---
