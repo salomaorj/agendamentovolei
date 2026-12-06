@@ -32,6 +32,12 @@ describe('WhatsAppService (Evolution API)', () => {
     expect(service.normalizePhoneNumber('+55 (21) 99999-8888')).toBe(
       '5521999998888',
     );
+    expect(service.normalizePhoneNumber('+55 (021) 99999-8888')).toBe(
+      '5521999998888',
+    );
+    expect(service.normalizePhoneNumber('005521999998888')).toBe(
+      '5521999998888',
+    );
     expect(service.normalizePhoneNumber('+1 415 555 0100')).toBe('14155550100');
     expect(service.normalizePhoneNumber('12345')).toBeNull();
     expect(service.normalizePhoneNumber('')).toBeNull();

@@ -679,7 +679,12 @@ onBeforeUnmount(() => {
     <CoachClassModal
       v-model:visible="inspectModalVisible"
       :booking="inspectingBooking"
-      @updated="fetchBookings"
+      @updated="
+        (updated) => {
+          inspectingBooking = updated;
+          fetchBookings();
+        }
+      "
     />
   </section>
 </template>

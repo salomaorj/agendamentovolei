@@ -683,13 +683,23 @@ onBeforeUnmount(() => {
     <StudentClassModal
       v-model:visible="studentModalVisible"
       :booking="selectedStudentBooking"
-      @updated="fetchData"
+      @updated="
+        (updated) => {
+          selectedStudentBooking = updated;
+          fetchData();
+        }
+      "
     />
 
     <CoachClassModal
       v-model:visible="coachModalVisible"
       :booking="selectedCoachBooking"
-      @updated="fetchData"
+      @updated="
+        (updated) => {
+          selectedCoachBooking = updated;
+          fetchData();
+        }
+      "
     />
   </section>
 </template>

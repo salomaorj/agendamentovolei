@@ -238,16 +238,22 @@ export class BookingsController {
 
   @Delete(':id/waitlist/:studentId')
   @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles(UserRole.ADMIN)
+  @Roles(UserRole.ADMIN, UserRole.COACH, UserRole.COORDINATOR)
   @ApiBearerAuth()
   @ApiOperation({
-    summary: '[Admin] Remove um aluno da fila de espera da aula',
+    summary:
+      '[Admin/Professor/Coordenador] Remove um aluno da fila de espera da aula',
   })
   adminRemoveFromWaitlist(
     @Param('id') id: string,
     @Param('studentId') studentId: string,
+    @CurrentUser() user: AuthJwtPayload,
   ) {
-    return this.bookingsService.leaveWaitlist(id, studentId, 'admin');
+    return this.bookingsService.leaveWaitlist(
+      id,
+      studentId,
+      this.resolveVisibility(user),
+    );
   }
 
   @Patch(':id')
@@ -347,17 +353,22 @@ export class BookingsController {
 
   @Delete(':id/students/:studentId')
   @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles(UserRole.ADMIN)
+  @Roles(UserRole.ADMIN, UserRole.COACH, UserRole.COORDINATOR)
   @ApiBearerAuth()
   @ApiOperation({
     summary:
-      '[Admin] Remove um aluno da aula, registra no histórico, notifica por e-mail e promove o 1º da fila',
+      '[Admin/Professor/Coordenador] Remove um aluno da aula, registra no histórico, notifica e promove automaticamente o 1º da fila',
   })
   removeStudent(
     @Param('id') id: string,
     @Param('studentId') studentId: string,
+    @CurrentUser() user: AuthJwtPayload,
   ) {
-    return this.bookingsService.removeStudentFromBooking(id, studentId);
+    return this.bookingsService.removeStudentFromBooking(
+      id,
+      studentId,
+      this.resolveVisibility(user),
+    );
   }
 
   @Delete()

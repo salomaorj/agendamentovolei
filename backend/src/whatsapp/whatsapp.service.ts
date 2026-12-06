@@ -129,8 +129,26 @@ export class WhatsAppService {
     let digits = trimmed.replace(/\D/g, '');
     if (!digits) return null;
 
+    // Strip international "00" prefix (e.g. 005521999998888 -> 5521999998888)
+    if (!hasExplicitPlus && digits.startsWith('00') && digits.length >= 14) {
+      digits = digits.slice(2);
+    }
+
+    // Strip trunk prefix "0" after Brazil country code (e.g. +55 021 99999-8888 -> 5521999998888)
+    if (
+      digits.startsWith(`${this.defaultCountryCode}0`) &&
+      (digits.length === 13 || digits.length === 14)
+    ) {
+      digits = `${this.defaultCountryCode}${digits.slice(this.defaultCountryCode.length + 1)}`;
+    }
+
     // Strip trunk prefix "0" on local Brazilian numbers (e.g. 021999998888)
-    if (!hasExplicitPlus && digits.startsWith('0') && digits.length >= 11 && digits.length <= 12) {
+    if (
+      !hasExplicitPlus &&
+      digits.startsWith('0') &&
+      digits.length >= 11 &&
+      digits.length <= 12
+    ) {
       digits = digits.slice(1);
     }
 

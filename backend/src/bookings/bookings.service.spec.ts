@@ -1759,4 +1759,98 @@ describe('BookingsService', () => {
       ),
     ).rejects.toThrow(BadRequestException);
   });
+
+  it('deve promover o 1º da fila e notificar por WhatsApp quando professor/coordenador remove um aluno de uma aula lotada', async () => {
+    const otherFifteen = Array.from({ length: 15 }, () => new Types.ObjectId());
+    const fullWithWaitlist = {
+      _id: bookingId,
+      court: mockCourt,
+      date: '2030-06-15',
+      startTime: '19:00',
+      endTime: '20:00',
+      classLevel: ClassLevel.INTERMEDIARIO,
+      status: BookingStatus.CONFIRMED,
+      students: [studentId, ...otherFifteen],
+      waitlist: [
+        { student: waitlistFirstId, joinedAt: new Date('2030-06-10T10:00:00Z') },
+      ],
+      maxStudents: MAX_STUDENTS_PER_CLASS,
+    };
+
+    const afterPull = {
+      ...fullWithWaitlist,
+      students: [...otherFifteen],
+      waitlist: [
+        { student: waitlistFirstId, joinedAt: new Date('2030-06-10T10:00:00Z') },
+      ],
+      save: vi.fn().mockResolvedValue(undefined),
+    };
+
+    mockBookingModel.findById
+      .mockReturnValueOnce({
+        populate: vi.fn().mockReturnValue({
+          exec: vi.fn().mockResolvedValue(fullWithWaitlist),
+        }),
+      })
+      .mockReturnValueOnce({
+        populate: vi.fn().mockReturnValue({
+          exec: vi.fn().mockResolvedValue(afterPull),
+        }),
+      })
+      .mockReturnValueOnce(
+        mockFindByIdWith3Populates({
+          ...afterPull,
+          students: [...otherFifteen, mockWaitlistFirst],
+          waitlist: [],
+          withdrawalHistory: [
+            {
+              student: studentId,
+              studentName: mockStudent.name,
+              removedAt: new Date(),
+              removedBy: 'admin',
+              promotedStudentName: mockWaitlistFirst.name,
+            },
+          ],
+          toObject() {
+            return this;
+          },
+        }),
+      );
+
+    mockBookingModel.updateOne.mockReturnValue({
+      exec: vi.fn().mockResolvedValue({ modifiedCount: 1 }),
+    });
+    mockBookingModel.findOne.mockReturnValue({
+      exec: vi.fn().mockResolvedValue(null),
+    });
+    mockStudentModel.findById
+      .mockReturnValueOnce({ exec: vi.fn().mockResolvedValue(mockStudent) })
+      .mockReturnValueOnce({
+        exec: vi.fn().mockResolvedValue(mockWaitlistFirst),
+      });
+
+    const result = await service.removeStudentFromBooking(
+      bookingId.toString(),
+      studentId.toString(),
+      'coach',
+    );
+
+    expect(afterPull.students).toContain(waitlistFirstId);
+    expect(afterPull.waitlist).toHaveLength(0);
+    expect(mockWhatsAppService.notifyPromotedFromWaitlist).toHaveBeenCalledWith(
+      expect.objectContaining({
+        student: {
+          name: mockWaitlistFirst.name,
+          phone: mockWaitlistFirst.phone,
+        },
+      }),
+    );
+    expect(mockWhatsAppService.notifyEnrollmentChanged).toHaveBeenCalledWith(
+      expect.objectContaining({
+        student: { name: mockStudent.name, phone: mockStudent.phone },
+        action: 'removed',
+      }),
+    );
+    expect(result.withdrawalHistory).toHaveLength(1);
+  });
 });

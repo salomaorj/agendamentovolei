@@ -208,12 +208,13 @@ const waitlistStudentIds = computed(() =>
     .map((entry) => entry.student?._id)
     .filter((id): id is string => Boolean(id)),
 );
-const serverEnrolledCount = computed(
-  () => state.editingBooking?.students?.length ?? 0,
-);
-const canInsertWaitlist = computed(
+const isLiveStudentManageMode = computed(
   () =>
     isEditing.value &&
+    !isEditSeriesMode.value &&
+    !form.applyToFutureSeries &&
+    state.editingBooking?.status !== 'cancelled' &&
+    state.editingBooking?.status !== 'completed' &&
     form.status !== 'cancelled' &&
     form.status !== 'completed',
 );
@@ -253,8 +254,9 @@ function handleStudentCreated(created: Student) {
   );
 }
 
-function handleWaitlistUpdated(updated: Booking) {
+function applyUpdatedBooking(updated: Booking) {
   setEditingBooking(updated);
+  form.studentIds = (updated.students ?? []).map((s) => s._id);
   notifyChanged();
 }
 
@@ -275,8 +277,7 @@ async function handleRemoveFromWaitlist(studentId: string) {
       state.editingBooking._id,
       studentId,
     );
-    setEditingBooking(updated);
-    notifyChanged();
+    applyUpdatedBooking(updated);
     toast.add({
       severity: 'info',
       summary: 'Removido da fila de espera',
@@ -516,9 +517,19 @@ async function handleSubmit() {
   }
 
   saving.value = true;
+  const isApplyingSeries = Boolean(
+    isEditing.value && isEditingRecurring.value && form.applyToFutureSeries,
+  );
+  const currentServerIds = enrolledStudentIds.value;
+  const shouldIncludeStudentIds =
+    !isEditing.value ||
+    isApplyingSeries ||
+    form.studentIds.length !== currentServerIds.length ||
+    form.studentIds.some((id, idx) => id !== currentServerIds[idx]);
+
   const payload = {
     courtId: form.courtId,
-    studentIds: [...form.studentIds],
+    ...(shouldIncludeStudentIds ? { studentIds: [...form.studentIds] } : {}),
     classLevel: form.classLevel,
     classType: form.classType,
     date: startDateISO,
@@ -534,7 +545,7 @@ async function handleSubmit() {
       form.checkinOpenDaysBefore !== null
         ? form.checkinOpenTime?.trim() || '08:00'
         : '',
-    ...(isEditing.value && isEditingRecurring.value && form.applyToFutureSeries
+    ...(isApplyingSeries
       ? {
           applyToFutureSeries: true,
           repeatDaysOfWeek: repeatDays,
@@ -576,6 +587,7 @@ async function handleSubmit() {
           life: 5000,
         });
       } else {
+        const finalCount = updated.students?.length ?? form.studentIds.length;
         toast.add({
           severity: payload.status === 'cancelled' ? 'warn' : 'success',
           summary:
@@ -585,12 +597,15 @@ async function handleSubmit() {
           detail:
             payload.status === 'cancelled'
               ? payload.cancellationReason || 'Cancelamento registrado.'
-              : `Horário ${payload.startTime}–${payload.endTime} (${payload.studentIds.length}/${MAX_STUDENTS_PER_CLASS} alunos) salvo.`,
+              : `Horário ${payload.startTime}–${payload.endTime} (${finalCount}/${MAX_STUDENTS_PER_CLASS} alunos) salvo.`,
           life: 3200,
         });
       }
     } else {
-      const created = await bookingsApi.create(payload);
+      const created = await bookingsApi.create({
+        ...payload,
+        studentIds: [...form.studentIds],
+      });
       const createdCount = created.createdCount ?? 1;
       const skippedCount = created.skippedCount ?? 0;
 
@@ -612,7 +627,7 @@ async function handleSubmit() {
         toast.add({
           severity: 'success',
           summary: 'Aula criada',
-          detail: `Aula de ${payload.startTime}–${payload.endTime} criada com ${payload.studentIds.length}/${MAX_STUDENTS_PER_CLASS} alunos.`,
+          detail: `Aula de ${payload.startTime}–${payload.endTime} criada com ${form.studentIds.length}/${MAX_STUDENTS_PER_CLASS} alunos.`,
           life: 3200,
         });
       }
@@ -953,15 +968,15 @@ function handleDelete(scope: 'single' | 'future' = 'single') {
         v-model:student-ids="form.studentIds"
         :students="students"
         :enrolled-student-ids="enrolledStudentIds"
+        :enrolled-students-snapshot="state.editingBooking?.students ?? []"
         :class-level="form.classLevel"
         :loading-options="loadingOptions"
         :reset-nonce="state.openNonce"
         :booking-id="state.editingBooking?._id ?? null"
-        :can-insert-waitlist="canInsertWaitlist"
-        :server-enrolled-count="serverEnrolledCount"
+        :live-manage-mode="isLiveStudentManageMode"
         :waitlist-student-ids="waitlistStudentIds"
         @student-created="handleStudentCreated"
-        @waitlist-updated="handleWaitlistUpdated"
+        @booking-updated="applyUpdatedBooking"
         @error="errorMessage = $event"
       />
 

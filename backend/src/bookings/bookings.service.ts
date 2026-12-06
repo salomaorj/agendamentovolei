@@ -546,8 +546,61 @@ export class BookingsService {
     }
 
     // If admin manually enrolled someone who was on the waitlist, remove them from waitlist
-    const enrolledIdSet = new Set(studentObjectIds.map((s) => s.toString()));
     const previousStudentIdSet = new Set(previousStudentIds);
+    const existingWaitlistIdSet = new Set(
+      (existing.waitlist ?? []).map((entry) => entry.student.toString()),
+    );
+    const rawRequestedIdSet = new Set(studentObjectIds.map((s) => s.toString()));
+    const removedPreviousCount = previousStudentIds.filter(
+      (prevId) => !rawRequestedIdSet.has(prevId),
+    ).length;
+
+    const remainingExistingWaitlist = (existing.waitlist ?? []).filter(
+      (entry) => !rawRequestedIdSet.has(entry.student.toString()),
+    );
+
+    const effectiveMaxStudents = existing.maxStudents || MAX_STUDENTS_PER_CLASS;
+    const reservedSpotsForWaitlist =
+      dto.studentIds !== undefined &&
+      status !== BookingStatus.CANCELLED &&
+      status !== BookingStatus.COMPLETED &&
+      removedPreviousCount > 0 &&
+      remainingExistingWaitlist.length > 0
+        ? Math.min(removedPreviousCount, remainingExistingWaitlist.length)
+        : 0;
+    const directEnrollLimit = Math.max(
+      0,
+      effectiveMaxStudents - reservedSpotsForWaitlist,
+    );
+
+    const effectiveStudentObjectIds: Types.ObjectId[] = [];
+    const overflowWaitlistEntries: WaitlistEntry[] = [];
+
+    if (reservedSpotsForWaitlist > 0 && studentObjectIds.length > directEnrollLimit) {
+      // Keep previously enrolled + manually promoted waitlisted students first, then new additions up to directEnrollLimit
+      for (const studentObjId of studentObjectIds) {
+        const sid = studentObjId.toString();
+        const isExistingOrWaitlisted =
+          previousStudentIdSet.has(sid) || existingWaitlistIdSet.has(sid);
+        if (
+          isExistingOrWaitlisted ||
+          effectiveStudentObjectIds.length < directEnrollLimit
+        ) {
+          effectiveStudentObjectIds.push(studentObjId);
+        } else {
+          overflowWaitlistEntries.push({
+            student: studentObjId,
+            joinedAt: new Date(),
+          });
+        }
+      }
+    } else {
+      effectiveStudentObjectIds.push(...studentObjectIds);
+    }
+
+    const enrolledIdSet = new Set(
+      effectiveStudentObjectIds.map((s) => s.toString()),
+    );
     const manuallyPromotedWaitlistIds = (existing.waitlist ?? [])
       .map((entry) => entry.student.toString())
       .filter(
@@ -555,9 +608,12 @@ export class BookingsService {
           enrolledIdSet.has(waitlistStudentId) &&
           !previousStudentIdSet.has(waitlistStudentId),
       );
-    const filteredWaitlist = (existing.waitlist ?? []).filter(
-      (entry) => !enrolledIdSet.has(entry.student.toString()),
-    );
+    const filteredWaitlist = [
+      ...remainingExistingWaitlist.filter(
+        (entry) => !enrolledIdSet.has(entry.student.toString()),
+      ),
+      ...overflowWaitlistEntries,
+    ];
 
     const nextCheckinDaysBefore =
       dto.checkinOpenDaysBefore !== undefined
@@ -605,7 +661,7 @@ export class BookingsService {
 
     if (!willRemoveExistingForWeekdayChange) {
       existing.court = court._id;
-      existing.students = studentObjectIds;
+      existing.students = effectiveStudentObjectIds;
       if (dto.studentIds !== undefined) {
         existing.preEnrolledStudents = studentObjectIds;
       }
@@ -736,6 +792,8 @@ export class BookingsService {
         previousStudentIds.filter((prevId) => !enrolledIdSet.has(prevId)),
       );
 
+      const futureIdsNeedingWaitlistPromotion: string[] = [];
+
       for (const future of keptFutureBookings) {
         if (scheduleChanged) {
           if (conflictDateSet.has(future.date)) {
@@ -779,18 +837,25 @@ export class BookingsService {
         }
 
         if (dto.studentIds !== undefined) {
+          const prevFutureCount = future.students?.length ?? 0;
           future.preEnrolledStudents = studentObjectIds;
           const keptStudents = (future.students ?? []).filter(
             (s) => !removedPreIdSet.has(s.toString()),
           );
+          const hadRemoved = keptStudents.length < prevFutureCount;
           const currentIds = new Set(keptStudents.map((s) => s.toString()));
           const mergedStudents: Types.ObjectId[] = [...keptStudents];
+          const futureMax = future.maxStudents || MAX_STUDENTS_PER_CLASS;
+          const reservedForWaitlist = hadRemoved
+            ? Math.min(
+                prevFutureCount - keptStudents.length,
+                (future.waitlist ?? []).length,
+              )
+            : 0;
+          const mergeLimit = Math.max(0, futureMax - reservedForWaitlist);
+
           for (const pid of preIds) {
-            if (
-              !currentIds.has(pid) &&
-              mergedStudents.length <
-                (future.maxStudents || MAX_STUDENTS_PER_CLASS)
-            ) {
+            if (!currentIds.has(pid) && mergedStudents.length < mergeLimit) {
               mergedStudents.push(new Types.ObjectId(pid));
               currentIds.add(pid);
             }
@@ -799,6 +864,16 @@ export class BookingsService {
           future.waitlist = (future.waitlist ?? []).filter(
             (entry) => !currentIds.has(entry.student.toString()),
           );
+
+          if (
+            hadRemoved &&
+            future.waitlist.length > 0 &&
+            future.students.length < futureMax &&
+            future.status !== BookingStatus.CANCELLED &&
+            future.status !== BookingStatus.COMPLETED
+          ) {
+            futureIdsNeedingWaitlistPromotion.push(future._id.toString());
+          }
         }
       }
 
@@ -807,6 +882,10 @@ export class BookingsService {
         await Promise.all(
           keptFutureBookings.slice(i, i + CHUNK_SIZE).map((f) => f.save()),
         );
+      }
+
+      for (const futureBookingId of futureIdsNeedingWaitlistPromotion) {
+        await this.promoteFromWaitlist(futureBookingId);
       }
 
       updatedFutureCount = keptFutureBookings.length;
@@ -1211,7 +1290,7 @@ export class BookingsService {
           $addToSet: { students: student._id },
           $pull: { waitlist: { student: student._id } },
         },
-        { new: true },
+        { returnDocument: 'after' },
       )
       .exec();
 
@@ -1332,7 +1411,11 @@ export class BookingsService {
     return this.findOne(bookingId, visibility);
   }
 
-  async removeStudentFromBooking(bookingId: string, studentId: string) {
+  async removeStudentFromBooking(
+    bookingId: string,
+    studentId: string,
+    visibility: BookingVisibility = 'admin',
+  ) {
     if (!isValidObjectId(bookingId) || !isValidObjectId(studentId)) {
       throw new BadRequestException('ID da aula ou do aluno inválido.');
     }
@@ -1343,6 +1426,11 @@ export class BookingsService {
       .exec();
     if (!existing) {
       throw new NotFoundException('Aula não encontrada.');
+    }
+    if (existing.status === BookingStatus.COMPLETED) {
+      throw new BadRequestException(
+        'Não é possível remover alunos de uma aula já concluída.',
+      );
     }
 
     const wasEnrolled = (existing.students ?? []).some(
@@ -1390,7 +1478,7 @@ export class BookingsService {
       }
     }
 
-    return this.findOne(bookingId, 'admin');
+    return this.findOne(bookingId, visibility);
   }
 
   async checkIn(bookingId: string, studentId: string) {
@@ -1468,7 +1556,7 @@ export class BookingsService {
           $addToSet: { students: studentObjectId },
           $pull: { waitlist: { student: studentObjectId } },
         },
-        { new: true },
+        { returnDocument: 'after' },
       )
       .exec();
 
@@ -2347,7 +2435,14 @@ export class BookingsService {
     const remainingWaitlist: WaitlistEntry[] = [];
 
     for (const entry of currentWaitlist) {
-      const candidateIdStr = entry.student.toString();
+      const rawRef = entry.student as unknown as
+        | Types.ObjectId
+        | { _id?: Types.ObjectId };
+      const entryStudentId =
+        rawRef && typeof rawRef === 'object' && '_id' in rawRef && rawRef._id
+          ? rawRef._id
+          : (entry.student as Types.ObjectId);
+      const candidateIdStr = entryStudentId.toString();
 
       if (enrolledIds.has(candidateIdStr)) {
         continue;
@@ -2358,7 +2453,7 @@ export class BookingsService {
         continue;
       }
 
-      const candidate = await this.studentModel.findById(entry.student).exec();
+      const candidate = await this.studentModel.findById(entryStudentId).exec();
       if (!candidate || !candidate.active) {
         continue;
       }
@@ -2387,7 +2482,21 @@ export class BookingsService {
       remainingWaitlist.length !== currentWaitlist.length
     ) {
       booking.waitlist = remainingWaitlist;
-      await booking.save();
+      try {
+        await booking.save();
+      } catch {
+        await this.bookingModel
+          .updateOne(
+            { _id: booking._id },
+            {
+              $set: {
+                students: booking.students,
+                waitlist: remainingWaitlist,
+              },
+            },
+          )
+          .exec();
+      }
     }
 
     const court = booking.court as unknown as Court;
@@ -2447,7 +2556,7 @@ export class BookingsService {
             checkinNotificationSentAt: null,
           },
           { $set: { checkinNotificationSentAt: referenceDate } },
-          { new: true },
+          { returnDocument: 'after' },
         )
         .exec();
 

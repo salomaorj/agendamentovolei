@@ -35,6 +35,8 @@ const allStudents = shallowRef<Student[]>([]);
 const loadingStudents = shallowRef(false);
 const selectedStudentId = shallowRef<string | null>(null);
 const addingStudent = shallowRef(false);
+const removingStudentId = shallowRef<string | null>(null);
+const removingWaitlistId = shallowRef<string | null>(null);
 const errorMessage = shallowRef('');
 
 watch(
@@ -47,6 +49,8 @@ watch(
     });
     localBooking.value = nextBooking;
     selectedStudentId.value = null;
+    removingStudentId.value = null;
+    removingWaitlistId.value = null;
     errorMessage.value = '';
 
     loadingStudents.value = true;
@@ -131,21 +135,46 @@ async function handleAddStudent() {
   if (!localBooking.value || !selectedStudentId.value) return;
   errorMessage.value = '';
   addingStudent.value = true;
-  const insertingToWaitlist = isClassFull.value;
+  let wentToWaitlist = isClassFull.value;
+  const bookingId = localBooking.value._id;
+  const targetStudentId = selectedStudentId.value;
+
   try {
-    const updated = insertingToWaitlist
-      ? await bookingsApi.addStudentToWaitlist(
-          localBooking.value._id,
-          selectedStudentId.value,
-        )
-      : await bookingsApi.addStudent(
-          localBooking.value._id,
-          selectedStudentId.value,
+    let updated: Booking;
+    if (wentToWaitlist) {
+      try {
+        updated = await bookingsApi.addStudentToWaitlist(
+          bookingId,
+          targetStudentId,
         );
+      } catch (err) {
+        if (extractErrorMessage(err).includes('vagas disponíveis')) {
+          updated = await bookingsApi.addStudent(bookingId, targetStudentId);
+          wentToWaitlist = false;
+        } else {
+          throw err;
+        }
+      }
+    } else {
+      try {
+        updated = await bookingsApi.addStudent(bookingId, targetStudentId);
+      } catch (err) {
+        if (extractErrorMessage(err).includes('limite máximo')) {
+          updated = await bookingsApi.addStudentToWaitlist(
+            bookingId,
+            targetStudentId,
+          );
+          wentToWaitlist = true;
+        } else {
+          throw err;
+        }
+      }
+    }
+
     localBooking.value = updated;
     selectedStudentId.value = null;
 
-    if (insertingToWaitlist) {
+    if (wentToWaitlist) {
       const waitlistCount = updated.waitlist?.length ?? 1;
       toast.add({
         severity: 'warn',
@@ -166,6 +195,71 @@ async function handleAddStudent() {
     errorMessage.value = extractErrorMessage(err);
   } finally {
     addingStudent.value = false;
+  }
+}
+
+async function handleRemoveStudent(student: Student) {
+  if (!localBooking.value || removingStudentId.value) return;
+  errorMessage.value = '';
+  removingStudentId.value = student._id;
+  try {
+    const updated = await bookingsApi.removeStudent(
+      localBooking.value._id,
+      student._id,
+    );
+    localBooking.value = updated;
+
+    const latestWithdrawal = updated.withdrawalHistory?.[0];
+    const promotedName =
+      latestWithdrawal &&
+      latestWithdrawal.studentName === student.name &&
+      latestWithdrawal.promotedStudentName
+        ? latestWithdrawal.promotedStudentName
+        : '';
+
+    if (promotedName) {
+      toast.add({
+        severity: 'success',
+        summary: 'Vaga preenchida pela fila!',
+        detail: `"${student.name}" saiu da aula e "${promotedName}" entrou automaticamente da fila de espera (notificado por WhatsApp/e-mail).`,
+        life: 4500,
+      });
+    } else {
+      toast.add({
+        severity: 'info',
+        summary: 'Aluno removido da aula',
+        detail: `"${student.name}" foi removido(a) (${updated.students?.length ?? 0}/${maxStudents.value} alunos).`,
+        life: 3200,
+      });
+    }
+    emit('updated', updated);
+  } catch (err) {
+    errorMessage.value = extractErrorMessage(err);
+  } finally {
+    removingStudentId.value = null;
+  }
+}
+
+async function handleRemoveFromWaitlist(studentId: string) {
+  if (!localBooking.value || removingWaitlistId.value) return;
+  errorMessage.value = '';
+  removingWaitlistId.value = studentId;
+  try {
+    const updated = await bookingsApi.adminRemoveFromWaitlist(
+      localBooking.value._id,
+      studentId,
+    );
+    localBooking.value = updated;
+    toast.add({
+      severity: 'info',
+      summary: 'Removido da fila de espera',
+      life: 2600,
+    });
+    emit('updated', updated);
+  } catch (err) {
+    errorMessage.value = extractErrorMessage(err);
+  } finally {
+    removingWaitlistId.value = null;
   }
 }
 </script>
@@ -321,6 +415,25 @@ async function handleAddStudent() {
           >
             <span class="student-roster-index tabular-nums">{{ idx + 1 }}.</span>
             <span class="student-roster-name">{{ student.name }}</span>
+            <button
+              v-if="isClassEditable"
+              type="button"
+              class="student-roster-remove"
+              :aria-label="`Remover ${student.name} da aula`"
+              :disabled="removingStudentId !== null || addingStudent"
+              v-tooltip.top="'Remover aluno da aula'"
+              @click="handleRemoveStudent(student)"
+            >
+              <i
+                class="pi remove-icon"
+                :class="
+                  removingStudentId === student._id
+                    ? 'pi-spin pi-spinner'
+                    : 'pi-times'
+                "
+                aria-hidden="true"
+              />
+            </button>
           </div>
         </div>
         <div v-else class="section-empty-hint">
@@ -332,7 +445,7 @@ async function handleAddStudent() {
       <div class="waitlist-box">
         <div class="staff-section-header">
           <span>
-            <i class="pi pi-clock icon-section-amber" />
+            <i class="pi pi-clock icon-section-amber" aria-hidden="true" />
             Fila de Espera (ordem de chegada)
           </span>
           <span class="waitlist-count-pill tabular-nums">
@@ -350,9 +463,30 @@ async function handleAddStudent() {
               <span class="waitlist-pos tabular-nums">{{ idx + 1 }}º</span>
               <span class="waitlist-entry-name">{{ entry.student?.name }}</span>
             </div>
-            <span class="tabular-nums waitlist-entry-time">
-              {{ formatDateTimePtBR(entry.joinedAt) }}
-            </span>
+            <div class="waitlist-entry-actions">
+              <span class="tabular-nums waitlist-entry-time">
+                {{ formatDateTimePtBR(entry.joinedAt) }}
+              </span>
+              <button
+                v-if="isClassEditable && entry.student?._id"
+                type="button"
+                class="student-roster-remove"
+                :aria-label="`Remover ${entry.student.name} da fila de espera`"
+                :disabled="removingWaitlistId !== null"
+                v-tooltip.top="'Remover da fila de espera'"
+                @click="handleRemoveFromWaitlist(entry.student._id)"
+              >
+                <i
+                  class="pi remove-icon"
+                  :class="
+                    removingWaitlistId === entry.student._id
+                      ? 'pi-spin pi-spinner'
+                      : 'pi-times'
+                  "
+                  aria-hidden="true"
+                />
+              </button>
+            </div>
           </div>
         </div>
         <div v-else class="section-empty-hint">
@@ -534,9 +668,19 @@ async function handleAddStudent() {
   font-weight: 600;
 }
 
+.waitlist-entry-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
 .waitlist-entry-time {
   font-size: 0.75rem;
   color: var(--ink-500);
+}
+
+.remove-icon {
+  font-size: 0.72rem;
 }
 
 .history-entry-content {
