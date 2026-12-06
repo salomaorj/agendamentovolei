@@ -387,6 +387,33 @@ export class AuthService {
     };
   }
 
+  async adminPromoteToAdmin(userId: string, actingUserId: string) {
+    if (!isValidObjectId(userId)) {
+      throw new BadRequestException('ID de usuário inválido.');
+    }
+    if (userId === actingUserId) {
+      throw new BadRequestException('Você já é administrador.');
+    }
+    const user = await this.userModel.findById(userId).exec();
+    if (!user) {
+      throw new NotFoundException('Usuário não encontrado.');
+    }
+    if (user.role === UserRole.ADMIN) {
+      throw new BadRequestException('Este usuário já é administrador.');
+    }
+    if (!user.active) {
+      throw new BadRequestException(
+        'Ative a conta do usuário antes de torná-lo administrador.',
+      );
+    }
+
+    user.role = UserRole.ADMIN;
+    user.student = null;
+    await user.save();
+
+    return { userId: user._id.toString(), role: user.role };
+  }
+
   async adminGetUserProfile(userId: string) {
     if (!isValidObjectId(userId)) {
       throw new BadRequestException('ID de usuário inválido.');

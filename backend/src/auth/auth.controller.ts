@@ -122,6 +122,21 @@ export class AuthController {
     return this.authService.adminGetUserProfile(id);
   }
 
+  @Patch('users/:id/promote-admin')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.ADMIN)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary:
+      '[Admin] Torna um aluno, professor ou coordenador administrador (o perfil anterior deixa de existir)',
+  })
+  adminPromoteToAdmin(
+    @Param('id') id: string,
+    @CurrentUser() user: AuthJwtPayload,
+  ) {
+    return this.authService.adminPromoteToAdmin(id, user.sub);
+  }
+
   @Patch('users/:id/password')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(UserRole.ADMIN)

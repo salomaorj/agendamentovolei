@@ -39,6 +39,7 @@ const { target } = defineProps<{
 const emit = defineEmits<{
   editStudent: [student: Student];
   emailUpdated: [role: UserRole];
+  promoted: [role: UserRole];
 }>();
 
 const toast = useToast();
@@ -51,6 +52,41 @@ const emailInput = shallowRef('');
 const savingEmail = shallowRef(false);
 const emailErrorMessage = shallowRef('');
 const emailSuccessMessage = shallowRef('');
+
+const confirmingPromote = shallowRef(false);
+const promoting = shallowRef(false);
+const promoteErrorMessage = shallowRef('');
+
+const canPromote = computed(
+  () =>
+    !loadingProfile.value &&
+    Boolean(profile.value?.userId) &&
+    profile.value?.role !== 'admin',
+);
+
+async function handlePromoteToAdmin() {
+  const current = profile.value;
+  if (!current?.userId) return;
+  promoting.value = true;
+  promoteErrorMessage.value = '';
+  try {
+    await authApi.adminPromoteToAdmin(current.userId);
+    toast.add({
+      severity: 'success',
+      summary: 'Administrador definido',
+      detail: `"${current.name}" agora é administrador. Peça para que entre novamente no sistema.`,
+      life: 5000,
+    });
+    const previousRole = current.role;
+    confirmingPromote.value = false;
+    visible.value = false;
+    emit('promoted', previousRole);
+  } catch (err) {
+    promoteErrorMessage.value = extractErrorMessage(err);
+  } finally {
+    promoting.value = false;
+  }
+}
 
 const savingPassword = shallowRef(false);
 const passwordErrorMessage = shallowRef('');
@@ -172,6 +208,8 @@ const accountStatusLabel = computed(() => {
 
 function resetFormStates(initialEmail: string) {
   profileErrorMessage.value = '';
+  confirmingPromote.value = false;
+  promoteErrorMessage.value = '';
   emailInput.value = initialEmail;
   emailErrorMessage.value = '';
   emailSuccessMessage.value = '';
@@ -464,6 +502,58 @@ function handleOpenEditStudent() {
             </span>
           </div>
         </template>
+      </div>
+
+      <div v-if="canPromote" class="admin-action-card">
+        <div class="admin-action-header">
+          <i class="pi pi-shield admin-action-icon" aria-hidden="true" />
+          <div>
+            <h3 class="admin-action-title">Perfil de Administrador</h3>
+            <p class="admin-action-subtitle">
+              Torna este usuário administrador. Ele deixa de ser
+              {{ roleLabel.toLowerCase() }} e passa a ter acesso total.
+            </p>
+          </div>
+        </div>
+        <Message v-if="promoteErrorMessage" severity="error" :closable="false">
+          {{ promoteErrorMessage }}
+        </Message>
+        <Button
+          v-if="!confirmingPromote"
+          id="btn-admin-promote"
+          type="button"
+          label="Tornar administrador"
+          icon="pi pi-shield"
+          severity="warn"
+          outlined
+          fluid
+          @click="confirmingPromote = true"
+        />
+        <div v-else class="form-grid" role="alert">
+          <Message severity="warn" :closable="false">
+            Confirma tornar <strong>{{ displayProfile.name }}</strong>
+            administrador? Esta ação remove o perfil atual dele.
+          </Message>
+          <div class="header-actions">
+            <Button
+              type="button"
+              label="Cancelar"
+              severity="secondary"
+              text
+              :disabled="promoting"
+              @click="confirmingPromote = false"
+            />
+            <Button
+              id="btn-admin-promote-confirm"
+              type="button"
+              label="Sim, tornar administrador"
+              icon="pi pi-check"
+              severity="warn"
+              :loading="promoting"
+              @click="handlePromoteToAdmin"
+            />
+          </div>
+        </div>
       </div>
 
       <!-- Direct Email & Password Management (Coaches & Coordinators — for Students, consolidated inside "Editar Aluno") -->

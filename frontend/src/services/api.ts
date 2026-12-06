@@ -25,6 +25,7 @@ import type {
   RecurrenceEndUpdateResponse,
   RegisterPayload,
   SendTestWhatsAppPayload,
+  UserRole,
   SendTestWhatsAppResponse,
   StatsResponse,
   Student,
@@ -193,6 +194,14 @@ export const authApi = {
     const { data } = await api.get<AdminAccountProfile>(
       `/auth/users/${userId}/profile`,
       { signal },
+    );
+    return data;
+  },
+  async adminPromoteToAdmin(
+    userId: string,
+  ): Promise<{ userId: string; role: UserRole }> {
+    const { data } = await api.patch<{ userId: string; role: UserRole }>(
+      `/auth/users/${userId}/promote-admin`,
     );
     return data;
   },

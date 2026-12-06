@@ -547,6 +547,7 @@ onMounted(() => {
       :target="profileTarget"
       @edit-student="openEditStudent"
       @email-updated="handleProfileEmailUpdated"
+      @promoted="handleProfileEmailUpdated"
     />
   </section>
 </template>
