@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsNotEmpty, IsString } from 'class-validator';
+import { IsNotEmpty, IsString, MaxLength } from 'class-validator';
 
 export class GoogleLoginDto {
   @ApiProperty({
@@ -7,5 +7,6 @@ export class GoogleLoginDto {
   })
   @IsString()
   @IsNotEmpty({ message: 'Token do Google não informado.' })
+  @MaxLength(4096)
   idToken: string;
 }

@@ -9,6 +9,7 @@ export class GoogleRegisterDto {
   })
   @IsString()
   @IsNotEmpty({ message: 'Sessão de cadastro com Google inválida ou expirada.' })
+  @MaxLength(4096)
   registrationToken: string;
 
   @ApiProperty({ example: 'Ana Clara Silva' })

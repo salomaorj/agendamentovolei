@@ -41,6 +41,9 @@ export class User {
 
   @Prop({ default: true })
   active: boolean;
+
+  @Prop({ default: 0 })
+  tokenVersion: number;
 }
 
 export const UserSchema = SchemaFactory.createForClass(User);

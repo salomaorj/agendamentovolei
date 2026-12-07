@@ -9,10 +9,11 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { StudentsService } from './students.service.js';
 import { CreateStudentDto } from './dto/create-student.dto.js';
 import { UpdateStudentDto } from './dto/update-student.dto.js';
+import { QueryStudentDto } from './dto/query-student.dto.js';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../auth/guards/roles.guard.js';
 import { Roles } from '../auth/decorators/roles.decorator.js';
@@ -38,15 +39,8 @@ export class StudentsController {
     summary:
       '[Admin/Professor/Coordenador] Lista todos os alunos cadastrados com filtros opcionais',
   })
-  @ApiQuery({ name: 'search', required: false })
-  @ApiQuery({ name: 'active', required: false, enum: ['true', 'false'] })
-  @ApiQuery({ name: 'level', required: false })
-  findAll(
-    @Query('search') search?: string,
-    @Query('active') active?: string,
-    @Query('level') level?: string,
-  ) {
-    return this.studentsService.findAll({ search, active, level });
+  findAll(@Query() query: QueryStudentDto) {
+    return this.studentsService.findAll(query);
   }
 
   @Get(':id')

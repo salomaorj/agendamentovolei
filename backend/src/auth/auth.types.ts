@@ -6,4 +6,5 @@ export interface AuthJwtPayload {
   name: string;
   role: UserRole;
   studentId: string | null;
+  tokenVersion?: number;
 }

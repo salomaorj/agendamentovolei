@@ -23,7 +23,7 @@ export class CreateCoordinatorDto {
 
   @ApiProperty({ example: 'senha123' })
   @IsString()
-  @MinLength(6, { message: 'A senha deve ter ao menos 6 caracteres.' })
+  @MinLength(8, { message: 'A senha deve ter ao menos 8 caracteres.' })
   @MaxLength(72)
   password: string;
 }

@@ -345,6 +345,7 @@ export class AuthService {
 
     user.passwordHash = await hashPassword(dto.newPassword);
     user.hasPassword = true;
+    user.tokenVersion = (user.tokenVersion ?? 0) + 1;
     await user.save();
 
     return { updated: true };
@@ -409,6 +410,7 @@ export class AuthService {
 
     user.role = UserRole.ADMIN;
     user.student = null;
+    user.tokenVersion = (user.tokenVersion ?? 0) + 1;
     await user.save();
 
     return { userId: user._id.toString(), role: user.role };
@@ -482,6 +484,7 @@ export class AuthService {
 
     user.passwordHash = await hashPassword(dto.newPassword);
     user.hasPassword = true;
+    user.tokenVersion = (user.tokenVersion ?? 0) + 1;
     await user.save();
 
     return { updated: true, accountCreated: false };
@@ -572,6 +575,7 @@ export class AuthService {
       }
       user.passwordHash = await hashPassword(dto.newPassword);
       user.hasPassword = true;
+      user.tokenVersion = (user.tokenVersion ?? 0) + 1;
       await user.save();
       return { updated: true, accountCreated: false };
     }
@@ -706,9 +710,9 @@ export class AuthService {
   }
 
   private assertPasswordConfirmation(dto: AdminResetPasswordDto) {
-    if (!dto.newPassword || dto.newPassword.length < 6) {
+    if (!dto.newPassword || dto.newPassword.length < 8) {
       throw new BadRequestException(
-        'A nova senha deve ter ao menos 6 caracteres.',
+        'A nova senha deve ter ao menos 8 caracteres.',
       );
     }
     if (dto.newPassword !== dto.confirmPassword) {
@@ -846,6 +850,7 @@ export class AuthService {
       name: student?.name ?? user.name,
       role: user.role,
       studentId,
+      tokenVersion: user.tokenVersion ?? 0,
     };
 
     const accessToken = await this.jwtService.signAsync(payload);

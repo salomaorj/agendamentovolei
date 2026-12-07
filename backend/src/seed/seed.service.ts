@@ -132,14 +132,24 @@ export class SeedService implements OnApplicationBootstrap {
       return;
     }
 
+    const isProd = this.configService.get<string>('NODE_ENV') === 'production';
+    const configuredPassword = (
+      this.configService.get<string>('ADMIN_PASSWORD') ?? ''
+    ).trim();
+
+    if (isProd && configuredPassword.length < 8) {
+      throw new Error(
+        'ADMIN_PASSWORD obrigatória em produção (mínimo 8 caracteres) para criar o administrador inicial.',
+      );
+    }
+
     const adminEmail = (
       this.configService.get<string>('ADMIN_EMAIL') ||
       'admin@escolinhabernard.com.br'
     )
       .trim()
       .toLowerCase();
-    const adminPassword =
-      this.configService.get<string>('ADMIN_PASSWORD') || 'admin123';
+    const adminPassword = configuredPassword || 'admin123';
     const adminName =
       this.configService.get<string>('ADMIN_NAME') || 'Administrador';
 
@@ -154,9 +164,9 @@ export class SeedService implements OnApplicationBootstrap {
     }).save();
 
     this.logger.log(`Conta de administrador inicial criada: ${adminEmail}`);
-    if (!this.configService.get<string>('ADMIN_PASSWORD')) {
+    if (!configuredPassword) {
       this.logger.warn(
-        'Usando senha padrão de admin (ADMIN_PASSWORD não configurada). Altere a senha pelo painel ou configure ADMIN_PASSWORD no Coolify.',
+        'Usando senha padrão de admin em ambiente local (ADMIN_PASSWORD não configurada).',
       );
     }
   }

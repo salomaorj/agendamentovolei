@@ -9,7 +9,7 @@ services:
     container_name: agendamentovolei-mongodb
     restart: unless-stopped
     ports:
-      - "27017:27017"
+      - "127.0.0.1:27017:27017"
     environment:
       MONGO_INITDB_DATABASE: agendamentovolei
     volumes:
@@ -26,7 +26,7 @@ services:
     container_name: agendamentovolei-mongo-express
     restart: unless-stopped
     ports:
-      - "8081:8081"
+      - "127.0.0.1:8081:8081"
     environment:
       ME_CONFIG_MONGODB_URL: mongodb://mongodb:27017/
       ME_CONFIG_MONGODB_ENABLE_ADMIN: "true"

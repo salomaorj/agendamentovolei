@@ -90,12 +90,13 @@ export class WhatsAppService {
   private readonly appUrl: string;
 
   constructor(private readonly configService: ConfigService) {
-    this.baseUrl = WhatsAppService.sanitizeEnv(
+    const rawBaseUrl = WhatsAppService.sanitizeEnv(
       this.configService.get<string>('EVOLUTION_API_URL'),
     )
       .replace(/\/+$/, '')
       .replace(/\/manager$/i, '')
       .replace(/\/+$/, '');
+    this.baseUrl = WhatsAppService.validateBaseUrl(rawBaseUrl);
     this.apiKey = WhatsAppService.sanitizeEnv(
       this.configService.get<string>('EVOLUTION_API_KEY'),
     );
@@ -423,6 +424,7 @@ export class WhatsAppService {
         headers: {
           apikey: this.apiKey,
         },
+        redirect: 'error',
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
 
@@ -501,6 +503,19 @@ export class WhatsAppService {
     return (value ?? '').trim().replace(/^["']+|["']+$/g, '').trim();
   }
 
+  private static validateBaseUrl(rawUrl: string): string {
+    if (!rawUrl) return '';
+    try {
+      const parsed = new URL(rawUrl);
+      if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+        return '';
+      }
+      return rawUrl;
+    } catch {
+      return '';
+    }
+  }
+
   /** Serializa os envios (a sessão Baileys perde mensagens em requisições simultâneas). */
   async sendTextMessage(number: string, text: string): Promise<boolean> {
     const run = this.sendQueue.then(async () => {
@@ -536,6 +551,7 @@ export class WhatsAppService {
         method: 'POST',
         headers,
         body: JSON.stringify(payload),
+        redirect: 'error',
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
       if (response.ok) return { ok: true, status: response.status, body: '' };

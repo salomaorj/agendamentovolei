@@ -33,8 +33,8 @@ async function handleSubmit() {
     errorMessage.value = 'Preencha a senha atual e a nova senha.';
     return;
   }
-  if (form.newPassword.length < 6) {
-    errorMessage.value = 'A nova senha deve ter pelo menos 6 caracteres.';
+  if (form.newPassword.length < 8) {
+    errorMessage.value = 'A nova senha deve ter pelo menos 8 caracteres.';
     return;
   }
   if (form.newPassword !== form.confirmPassword) {
@@ -98,7 +98,7 @@ async function handleSubmit() {
           v-model="form.newPassword"
           :feedback="false"
           toggleMask
-          placeholder="Mínimo 6 caracteres"
+          placeholder="Mínimo 8 caracteres"
           fluid
         />
       </div>

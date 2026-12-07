@@ -9,7 +9,7 @@ import { isValidObjectId, Model } from 'mongoose';
 import { Student, StudentDocument } from './schemas/student.schema.js';
 import { CreateStudentDto } from './dto/create-student.dto.js';
 import { UpdateStudentDto } from './dto/update-student.dto.js';
-import { User, UserDocument } from '../auth/schemas/user.schema.js';
+import { User, UserDocument, UserRole } from '../auth/schemas/user.schema.js';
 import {
   Booking,
   BookingDocument,
@@ -170,6 +170,12 @@ export class StudentsService {
               waitlist: { student: student._id },
             },
           },
+        )
+        .exec(),
+      this.userModel
+        .updateMany(
+          { student: student._id, role: UserRole.STUDENT },
+          { $set: { active: false, student: null }, $inc: { tokenVersion: 1 } },
         )
         .exec(),
       this.studentModel.deleteOne({ _id: student._id }).exec(),

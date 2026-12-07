@@ -34,9 +34,9 @@ watch(visible, (open) => {
 
 async function handleSubmit() {
   errorMessage.value = '';
-  if (!form.name.trim() || !form.email.trim() || form.password.length < 6) {
+  if (!form.name.trim() || !form.email.trim() || form.password.length < 8) {
     errorMessage.value =
-      'Preencha nome, e-mail válido e senha com no mínimo 6 caracteres.';
+      'Preencha nome, e-mail válido e senha com no mínimo 8 caracteres.';
     return;
   }
 
@@ -108,7 +108,7 @@ async function handleSubmit() {
           :feedback="false"
           toggleMask
           :inputProps="{ autocomplete: 'new-password' }"
-          placeholder="Mínimo 6 caracteres"
+          placeholder="Mínimo 8 caracteres"
           fluid
         />
       </div>

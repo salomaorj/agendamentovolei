@@ -333,9 +333,9 @@ async function handleResetPassword() {
       'Preencha a nova senha e a confirmação de senha.';
     return;
   }
-  if (passwordForm.newPassword.length < 6) {
+  if (passwordForm.newPassword.length < 8) {
     passwordErrorMessage.value =
-      'A nova senha deve ter pelo menos 6 caracteres.';
+      'A nova senha deve ter pelo menos 8 caracteres.';
     return;
   }
   if (passwordForm.newPassword !== passwordForm.confirmPassword) {
@@ -684,7 +684,7 @@ function handleOpenEditStudent() {
                 v-model="passwordForm.newPassword"
                 :feedback="false"
                 toggleMask
-                placeholder="Mínimo 6 caracteres"
+                placeholder="Mínimo 8 caracteres"
                 :inputProps="{ autocomplete: 'new-password' }"
                 fluid
               />

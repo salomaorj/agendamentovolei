@@ -326,8 +326,8 @@ async function handleRegister() {
     errorMessage.value = 'Preencha todos os campos obrigatórios.';
     return;
   }
-  if (registerForm.password.length < 6) {
-    errorMessage.value = 'A senha deve ter pelo menos 6 caracteres.';
+  if (registerForm.password.length < 8) {
+    errorMessage.value = 'A senha deve ter pelo menos 8 caracteres.';
     return;
   }
   if (registerForm.password !== registerForm.confirmPassword) {
@@ -658,7 +658,7 @@ onMounted(() => {
                 v-model="registerForm.password"
                 :feedback="false"
                 toggleMask
-                placeholder="Mínimo 6 caracteres"
+                placeholder="Mínimo 8 caracteres"
                 :inputProps="{ autocomplete: 'new-password' }"
                 fluid
               />

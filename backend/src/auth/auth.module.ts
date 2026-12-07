@@ -20,12 +20,26 @@ import { RolesGuard } from './guards/roles.guard.js';
     JwtModule.registerAsync({
       imports: [ConfigModule],
       inject: [ConfigService],
-      useFactory: (configService: ConfigService) => ({
-        secret:
-          configService.get<string>('JWT_SECRET') ||
-          'escolinha-bernard-volei-jwt-secret-change-in-prod',
-        signOptions: { expiresIn: '7d' },
-      }),
+      useFactory: (configService: ConfigService) => {
+        const isProd = configService.get<string>('NODE_ENV') === 'production';
+        const configuredSecret = (
+          configService.get<string>('JWT_SECRET') ?? ''
+        ).trim();
+
+        if (isProd && configuredSecret.length < 32) {
+          throw new Error(
+            'JWT_SECRET obrigatória em produção com pelo menos 32 caracteres.',
+          );
+        }
+
+        return {
+          secret:
+            configuredSecret ||
+            'escolinha-bernard-volei-dev-jwt-secret-local-only',
+          signOptions: { expiresIn: '7d', algorithm: 'HS256' },
+          verifyOptions: { algorithms: ['HS256'] },
+        };
+      },
     }),
   ],
   controllers: [AuthController],
