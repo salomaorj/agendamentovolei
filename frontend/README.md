@@ -1,5 +1,35 @@
-# Vue 3 + TypeScript + Vite
+# Frontend — Escolinha Bernard de Vôlei (Vue 3 SPA)
 
-This template should help get you started developing with Vue 3 and TypeScript in Vite. The template uses Vue 3 `<script setup>` SFCs, check out the [script setup docs](https://v3.vuejs.org/api/sfc-script-setup.html#sfc-script-setup) to learn more.
+Aplicação web **SPA** em **Vue 3.5** (`<script setup lang="ts">`), **Vite 8**, **PrimeVue 5** e **Vue Router 5**. Em produção é compilada e servida por **Nginx 1.27** (`nginx.conf`).
 
-Learn more about the recommended Project Setup and IDE Support in the [Vue Docs TypeScript Guide](https://vuejs.org/guide/typescript/overview.html#project-setup).
+## Estrutura (`src/`)
+
+| Pasta | Conteúdo |
+| --- | --- |
+| `views/` | 9 páginas principais: `ScheduleView`, `RentalsView`, `MyClassesView`, `BookingsView`, `HistoryView`, `StudentsView`, `CourtsView`, `WhatsAppView`, `AuthView` |
+| `components/` | Modais e painéis reutilizáveis (aulas, aluguéis, alunos, professores/coordenadores, perfil, WhatsApp, exportação) |
+| `composables/` | Estado e lógica compartilhada (`useAuth`, `useBookingModal`, `useRentalModal`, `useExportBookingModal`, `useNavigationLoading`) |
+| `router/` | Rotas e navigation guards por perfil (`index.ts`) |
+| `services/` | Cliente Axios (`api.ts`) configurado com `VITE_API_URL` (padrão `/api`) e interceptor de Bearer token |
+| `types/` | Contratos TypeScript compartilhados com a API |
+| `utils/` | Helpers de datas (`pt-BR`/Brasília), usuário e exportação |
+| `theme/` | Preset visual PrimeVue (`preset.ts`) |
+
+## Scripts (`package.json`)
+
+| Comando | Ação |
+| --- | --- |
+| `npm run dev` | Sobe o servidor Vite em `http://localhost:5173` com proxy `/api` → `http://localhost:3000` |
+| `npm run build` | Executa checagem estrita de tipos (`vue-tsc -b`) e gera build em `dist/` (`vite build`) |
+| `npm run preview` | Pré-visualiza o bundle gerado em `dist/` |
+
+## Proxy e Produção
+
+- **Desenvolvimento (`vite.config.ts`):** encaminha `/api` para `http://localhost:3000`.
+- **Produção (`nginx.conf` + `Dockerfile`):** serve `dist/`, aplica headers de segurança/CSP, cache de 1 ano em `/assets/`, rate-limit (`10r/m`) em `/api/auth/` e proxy de `/api/` para `http://backend:3000/api/`.
+
+## Documentação Relacionada
+
+- Setup local e visão geral: [`../README.md`](../README.md)
+- Rotas SPA, variáveis `VITE_*` e Nginx: [`../docs/reference.md`](../docs/reference.md)
+- Regras de Vue/Router/UI do projeto: [`../AGENTS.md`](../AGENTS.md)
