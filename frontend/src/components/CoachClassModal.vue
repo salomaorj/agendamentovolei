@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, shallowRef, watch } from 'vue';
 import Dialog from 'primevue/dialog';
-import Select from 'primevue/select';
+import MultiSelect from 'primevue/multiselect';
 import Button from 'primevue/button';
 import Tag from 'primevue/tag';
 import Message from 'primevue/message';
@@ -15,6 +15,12 @@ import {
   getClassTypeStyle,
   getStatusMeta,
 } from '../utils/date';
+import {
+  buildBatchEnrollmentToast,
+  buildOverflowPreviewText,
+  enrollOrWaitlistBatch,
+  formatBatchEnrollmentErrors,
+} from '../utils/liveEnrollment';
 import { useExportBookingModal } from '../composables/useExportBookingModal';
 
 const visible = defineModel<boolean>('visible', { required: true });
@@ -33,7 +39,7 @@ const { openExport } = useExportBookingModal();
 const localBooking = shallowRef<Booking | null>(null);
 const allStudents = shallowRef<Student[]>([]);
 const loadingStudents = shallowRef(false);
-const selectedStudentId = shallowRef<string | null>(null);
+const selectedStudentIds = shallowRef<string[]>([]);
 const addingStudent = shallowRef(false);
 const removingStudentId = shallowRef<string | null>(null);
 const removingWaitlistId = shallowRef<string | null>(null);
@@ -48,7 +54,7 @@ watch(
       active = false;
     });
     localBooking.value = nextBooking;
-    selectedStudentId.value = null;
+    selectedStudentIds.value = [];
     removingStudentId.value = null;
     removingWaitlistId.value = null;
     errorMessage.value = '';
@@ -73,6 +79,9 @@ const withdrawalHistory = computed(
 );
 const maxStudents = computed(
   () => localBooking.value?.maxStudents || MAX_STUDENTS_PER_CLASS,
+);
+const remainingSpots = computed(() =>
+  Math.max(0, maxStudents.value - enrolledList.value.length),
 );
 
 const isClassEditable = computed(() => {
@@ -105,16 +114,46 @@ const availableStudentsToAdd = computed(() => {
   );
 });
 
+watch(availableStudentsToAdd, (available) => {
+  if (selectedStudentIds.value.length === 0) return;
+  const availableIds = new Set(available.map((s) => s._id));
+  const filtered = selectedStudentIds.value.filter((id) =>
+    availableIds.has(id),
+  );
+  if (filtered.length !== selectedStudentIds.value.length) {
+    selectedStudentIds.value = filtered;
+  }
+});
+
 const studentSelectPlaceholder = computed(() =>
   isClassFull.value
-    ? 'Selecionar aluno para a fila de espera…'
-    : 'Inserir aluno cadastrado nesta aula…',
+    ? 'Selecionar alunos para a fila de espera…'
+    : 'Selecionar alunos cadastrados para esta aula…',
 );
 
 const studentSelectEmptyMessage = computed(() =>
   isClassFull.value
     ? 'Todos os alunos ativos já estão inscritos ou na fila de espera.'
     : 'Todos os alunos ativos já estão nesta aula.',
+);
+
+const overflowPreviewText = computed(() =>
+  buildOverflowPreviewText(
+    remainingSpots.value,
+    selectedStudentIds.value.length,
+  ),
+);
+
+const addButtonLabel = computed(() => {
+  const count = selectedStudentIds.value.length;
+  if (isClassFull.value) {
+    return count > 0 ? `Inserir na fila (${count})` : 'Inserir na fila';
+  }
+  return count > 0 ? `Inserir (${count})` : 'Inserir';
+});
+
+const addButtonSeverity = computed(() =>
+  isClassFull.value || Boolean(overflowPreviewText.value) ? 'warn' : undefined,
 );
 
 function handleExportCurrent() {
@@ -131,68 +170,38 @@ function handleExportCurrent() {
   });
 }
 
-async function handleAddStudent() {
-  if (!localBooking.value || !selectedStudentId.value) return;
+async function handleAddStudents() {
+  if (!localBooking.value || selectedStudentIds.value.length === 0) return;
   errorMessage.value = '';
   addingStudent.value = true;
-  let wentToWaitlist = isClassFull.value;
-  const bookingId = localBooking.value._id;
-  const targetStudentId = selectedStudentId.value;
 
   try {
-    let updated: Booking;
-    if (wentToWaitlist) {
-      try {
-        updated = await bookingsApi.addStudentToWaitlist(
-          bookingId,
-          targetStudentId,
-        );
-      } catch (err) {
-        if (extractErrorMessage(err).includes('vagas disponíveis')) {
-          updated = await bookingsApi.addStudent(bookingId, targetStudentId);
-          wentToWaitlist = false;
-        } else {
-          throw err;
-        }
-      }
-    } else {
-      try {
-        updated = await bookingsApi.addStudent(bookingId, targetStudentId);
-      } catch (err) {
-        if (extractErrorMessage(err).includes('limite máximo')) {
-          updated = await bookingsApi.addStudentToWaitlist(
-            bookingId,
-            targetStudentId,
-          );
-          wentToWaitlist = true;
-        } else {
-          throw err;
-        }
-      }
+    const studentNamesById = new Map(
+      allStudents.value.map((s) => [s._id, s.name]),
+    );
+    const result = await enrollOrWaitlistBatch({
+      bookingId: localBooking.value._id,
+      studentIds: selectedStudentIds.value,
+      initialIsFull: isClassFull.value,
+      maxStudents: maxStudents.value,
+      studentNamesById,
+    });
+
+    selectedStudentIds.value = result.failed.map((item) => item.studentId);
+
+    if (result.latestBooking) {
+      localBooking.value = result.latestBooking;
+      emit('updated', result.latestBooking);
     }
 
-    localBooking.value = updated;
-    selectedStudentId.value = null;
-
-    if (wentToWaitlist) {
-      const waitlistCount = updated.waitlist?.length ?? 1;
-      toast.add({
-        severity: 'warn',
-        summary: 'Aluno inserido na fila de espera',
-        detail: `Aula lotada — aluno adicionado na ${waitlistCount}ª posição da fila de espera.`,
-        life: 3600,
-      });
-    } else {
-      toast.add({
-        severity: 'success',
-        summary: 'Aluno inserido na aula',
-        detail: `Turma agora com ${updated.students?.length ?? 0}/${maxStudents.value} alunos.`,
-        life: 3000,
-      });
+    const summaryToast = buildBatchEnrollmentToast(result, maxStudents.value);
+    if (summaryToast) {
+      toast.add(summaryToast);
     }
-    emit('updated', updated);
-  } catch (err) {
-    errorMessage.value = extractErrorMessage(err);
+
+    if (result.failed.length > 0) {
+      errorMessage.value = formatBatchEnrollmentErrors(result.failed);
+    }
   } finally {
     addingStudent.value = false;
   }
@@ -362,23 +371,36 @@ async function handleRemoveFromWaitlist(studentId: string) {
             class="waitlist-insert-notice"
           >
             <strong>Aula lotada ({{ enrolledList.length }}/{{ maxStudents }}):</strong>
-            o aluno inserido abaixo ficará na <strong>fila de espera</strong>
+            os alunos inseridos abaixo ficarão na <strong>fila de espera</strong>
             por ordem de chegada.
+          </Message>
+          <Message
+            v-else-if="overflowPreviewText"
+            severity="warn"
+            :closable="false"
+            class="waitlist-insert-notice"
+          >
+            {{ overflowPreviewText }}
           </Message>
 
           <div class="add-student-row">
-            <Select
-              v-model="selectedStudentId"
+            <MultiSelect
+              v-model="selectedStudentIds"
               :options="availableStudentsToAdd"
-              optionLabel="name"
-              optionValue="_id"
+              option-label="name"
+              option-value="_id"
               :aria-label="studentSelectPlaceholder"
               :placeholder="studentSelectPlaceholder"
               filter
-              filterPlaceholder="Buscar aluno…"
+              :filter-fields="['name', 'phone']"
+              filter-placeholder="Buscar aluno pelo nome ou telefone…"
+              :show-toggle-all="false"
+              :max-selected-labels="2"
+              selected-items-label="{0} alunos selecionados"
               :loading="loadingStudents"
-              :emptyMessage="studentSelectEmptyMessage"
-              emptyFilterMessage="Nenhum aluno encontrado."
+              :disabled="addingStudent || Boolean(removingStudentId)"
+              :empty-message="studentSelectEmptyMessage"
+              empty-filter-message="Nenhum aluno encontrado."
               class="add-student-select"
             >
               <template #option="{ option }">
@@ -392,17 +414,19 @@ async function handleRemoveFromWaitlist(studentId: string) {
                   </span>
                 </div>
               </template>
-            </Select>
+            </MultiSelect>
             <Button
               type="button"
-              :label="isClassFull ? 'Inserir na fila' : 'Inserir'"
+              :label="addButtonLabel"
               :icon="isClassFull ? 'pi pi-clock' : 'pi pi-user-plus'"
-              :severity="isClassFull ? 'warn' : undefined"
+              :severity="addButtonSeverity"
               size="small"
-              :disabled="!selectedStudentId"
+              :disabled="
+                selectedStudentIds.length === 0 || Boolean(removingStudentId)
+              "
               :loading="addingStudent"
               class="add-student-btn"
-              @click="handleAddStudent"
+              @click="handleAddStudents"
             />
           </div>
         </template>

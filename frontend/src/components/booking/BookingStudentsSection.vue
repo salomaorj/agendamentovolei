@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive, shallowRef, watch } from 'vue';
 import MultiSelect from 'primevue/multiselect';
-import Select from 'primevue/select';
 import InputText from 'primevue/inputtext';
 import Button from 'primevue/button';
 import Message from 'primevue/message';
@@ -18,6 +17,13 @@ import {
   type ClassLevel,
   type Student,
 } from '../../types';
+import {
+  buildBatchEnrollmentToast,
+  buildOverflowPreviewText,
+  enrollOrWaitlistBatch,
+  enrollOrWaitlistOnServer,
+  formatBatchEnrollmentErrors,
+} from '../../utils/liveEnrollment';
 
 const studentIds = defineModel<string[]>('studentIds', { required: true });
 
@@ -53,7 +59,7 @@ const toast = useToast();
 
 const showQuickAdd = shallowRef(false);
 const quickAddSaving = shallowRef(false);
-const selectedLiveStudentId = shallowRef<string | null>(null);
+const selectedLiveStudentIds = shallowRef<string[]>([]);
 const addingLiveStudent = shallowRef(false);
 const removingStudentId = shallowRef<string | null>(null);
 const quickStudent = reactive({
@@ -65,7 +71,7 @@ watch(
   () => resetNonce,
   () => {
     showQuickAdd.value = false;
-    selectedLiveStudentId.value = null;
+    selectedLiveStudentIds.value = [];
     removingStudentId.value = null;
     quickStudent.name = '';
     quickStudent.phone = '';
@@ -121,10 +127,21 @@ const availableStudentsForLiveAdd = computed(() => {
   );
 });
 
+watch(availableStudentsForLiveAdd, (available) => {
+  if (selectedLiveStudentIds.value.length === 0) return;
+  const availableIds = new Set(available.map((s) => s._id));
+  const filtered = selectedLiveStudentIds.value.filter((id) =>
+    availableIds.has(id),
+  );
+  if (filtered.length !== selectedLiveStudentIds.value.length) {
+    selectedLiveStudentIds.value = filtered;
+  }
+});
+
 const liveSelectPlaceholder = computed(() =>
   isClassFull.value
-    ? 'Selecionar aluno para a fila de espera…'
-    : 'Selecionar aluno para inserir nesta aula…',
+    ? 'Selecionar alunos para a fila de espera…'
+    : 'Selecionar alunos para inserir nesta aula…',
 );
 
 const liveSelectEmptyMessage = computed(() =>
@@ -133,81 +150,56 @@ const liveSelectEmptyMessage = computed(() =>
     : 'Todos os alunos ativos já estão inscritos nesta aula.',
 );
 
-async function enrollOrWaitlistOnServer(
-  targetBookingId: string,
-  targetStudentId: string,
-  preferWaitlist: boolean,
-): Promise<{ updated: Booking; wentToWaitlist: boolean }> {
-  if (preferWaitlist) {
-    try {
-      const updated = await bookingsApi.addStudentToWaitlist(
-        targetBookingId,
-        targetStudentId,
-      );
-      return { updated, wentToWaitlist: true };
-    } catch (err) {
-      const msg = extractErrorMessage(err);
-      if (msg.includes('vagas disponíveis')) {
-        const updated = await bookingsApi.addStudent(
-          targetBookingId,
-          targetStudentId,
-        );
-        return { updated, wentToWaitlist: false };
-      }
-      throw err;
-    }
-  }
+const overflowPreviewText = computed(() =>
+  buildOverflowPreviewText(
+    remainingSpots.value,
+    selectedLiveStudentIds.value.length,
+  ),
+);
 
-  try {
-    const updated = await bookingsApi.addStudent(
-      targetBookingId,
-      targetStudentId,
-    );
-    return { updated, wentToWaitlist: false };
-  } catch (err) {
-    const msg = extractErrorMessage(err);
-    if (msg.includes('limite máximo')) {
-      const updated = await bookingsApi.addStudentToWaitlist(
-        targetBookingId,
-        targetStudentId,
-      );
-      return { updated, wentToWaitlist: true };
-    }
-    throw err;
+const liveAddButtonLabel = computed(() => {
+  const count = selectedLiveStudentIds.value.length;
+  if (isClassFull.value) {
+    return count > 0 ? `Inserir na fila (${count})` : 'Inserir na fila';
   }
-}
+  return count > 0 ? `Inserir (${count})` : 'Inserir';
+});
 
-async function handleLiveAddStudent() {
-  if (!bookingId || !selectedLiveStudentId.value) return;
+const liveAddButtonSeverity = computed(() =>
+  isClassFull.value || Boolean(overflowPreviewText.value) ? 'warn' : undefined,
+);
+
+async function handleLiveAddStudents() {
+  if (!bookingId || selectedLiveStudentIds.value.length === 0) return;
   emit('error', '');
   addingLiveStudent.value = true;
   try {
-    const { updated, wentToWaitlist } = await enrollOrWaitlistOnServer(
+    const studentNamesById = new Map(students.map((s) => [s._id, s.name]));
+    const result = await enrollOrWaitlistBatch({
       bookingId,
-      selectedLiveStudentId.value,
-      isClassFull.value,
-    );
-    selectedLiveStudentId.value = null;
-    emit('bookingUpdated', updated);
+      studentIds: selectedLiveStudentIds.value,
+      initialIsFull: isClassFull.value,
+      maxStudents: MAX_STUDENTS_PER_CLASS,
+      studentNamesById,
+    });
 
-    if (wentToWaitlist) {
-      const waitlistCount = updated.waitlist?.length ?? 1;
-      toast.add({
-        severity: 'warn',
-        summary: 'Aluno inserido na fila de espera',
-        detail: `Aula lotada — aluno adicionado na ${waitlistCount}ª posição da fila.`,
-        life: 3600,
-      });
-    } else {
-      toast.add({
-        severity: 'success',
-        summary: 'Aluno inserido na aula',
-        detail: `Turma agora com ${updated.students?.length ?? 0}/${MAX_STUDENTS_PER_CLASS} alunos.`,
-        life: 3000,
-      });
+    selectedLiveStudentIds.value = result.failed.map((item) => item.studentId);
+
+    if (result.latestBooking) {
+      emit('bookingUpdated', result.latestBooking);
     }
-  } catch (err) {
-    emit('error', extractErrorMessage(err));
+
+    const summaryToast = buildBatchEnrollmentToast(
+      result,
+      MAX_STUDENTS_PER_CLASS,
+    );
+    if (summaryToast) {
+      toast.add(summaryToast);
+    }
+
+    if (result.failed.length > 0) {
+      emit('error', formatBatchEnrollmentErrors(result.failed));
+    }
   } finally {
     addingLiveStudent.value = false;
   }
@@ -383,24 +375,37 @@ async function handleQuickAddStudent() {
         <strong>
           Aula lotada ({{ enrolledCount }}/{{ MAX_STUDENTS_PER_CLASS }}):
         </strong>
-        o aluno inserido abaixo ficará na <strong>fila de espera</strong> por
-        ordem de chegada.
+        os alunos inseridos abaixo ficarão na <strong>fila de espera</strong>
+        por ordem de chegada.
+      </Message>
+      <Message
+        v-else-if="overflowPreviewText"
+        severity="warn"
+        :closable="false"
+        class="waitlist-insert-message"
+      >
+        {{ overflowPreviewText }}
       </Message>
 
       <div class="live-add-row">
-        <Select
+        <MultiSelect
           id="booking-live-add-student"
-          v-model="selectedLiveStudentId"
+          v-model="selectedLiveStudentIds"
           :options="availableStudentsForLiveAdd"
-          optionLabel="name"
-          optionValue="_id"
+          option-label="name"
+          option-value="_id"
           :aria-label="liveSelectPlaceholder"
           :placeholder="liveSelectPlaceholder"
           filter
-          filterPlaceholder="Buscar aluno pelo nome ou telefone…"
+          :filter-fields="['name', 'phone']"
+          filter-placeholder="Buscar aluno pelo nome ou telefone…"
+          :show-toggle-all="false"
+          :max-selected-labels="2"
+          selected-items-label="{0} alunos selecionados"
           :loading="loadingOptions"
-          :emptyMessage="liveSelectEmptyMessage"
-          emptyFilterMessage="Nenhum aluno encontrado."
+          :disabled="addingLiveStudent || Boolean(removingStudentId)"
+          :empty-message="liveSelectEmptyMessage"
+          empty-filter-message="Nenhum aluno encontrado."
           class="live-add-select"
         >
           <template #option="{ option }">
@@ -413,18 +418,20 @@ async function handleQuickAddStudent() {
               </div>
             </div>
           </template>
-        </Select>
+        </MultiSelect>
         <Button
           id="btn-booking-live-add-student"
           type="button"
-          :label="isClassFull ? 'Inserir na fila' : 'Inserir'"
+          :label="liveAddButtonLabel"
           :icon="isClassFull ? 'pi pi-clock' : 'pi pi-user-plus'"
-          :severity="isClassFull ? 'warn' : undefined"
+          :severity="liveAddButtonSeverity"
           size="small"
-          :disabled="!selectedLiveStudentId || Boolean(removingStudentId)"
+          :disabled="
+            selectedLiveStudentIds.length === 0 || Boolean(removingStudentId)
+          "
           :loading="addingLiveStudent"
           class="live-add-btn"
-          @click="handleLiveAddStudent"
+          @click="handleLiveAddStudents"
         />
       </div>
     </template>
@@ -435,18 +442,19 @@ async function handleQuickAddStudent() {
       id="booking-students"
       v-model="studentIds"
       :options="selectableStudents"
-      optionLabel="name"
-      optionValue="_id"
+      option-label="name"
+      option-value="_id"
       aria-label="Selecionar alunos para a aula"
       placeholder="Selecione até 16 alunos cadastrados…"
       filter
-      filterPlaceholder="Buscar aluno pelo nome ou telefone…"
-      :selectionLimit="MAX_STUDENTS_PER_CLASS"
+      :filter-fields="['name', 'phone']"
+      filter-placeholder="Buscar aluno pelo nome ou telefone…"
+      :selection-limit="MAX_STUDENTS_PER_CLASS"
       :loading="loadingOptions"
-      :maxSelectedLabels="3"
-      selectedItemsLabel="{0} alunos selecionados"
-      emptyMessage="Nenhum aluno cadastrado. Clique em 'Novo aluno' acima."
-      emptyFilterMessage="Nenhum aluno encontrado."
+      :max-selected-labels="3"
+      selected-items-label="{0} alunos selecionados"
+      empty-message="Nenhum aluno cadastrado. Clique em 'Novo aluno' acima."
+      empty-filter-message="Nenhum aluno encontrado."
       fluid
     >
       <template #option="{ option }">
