@@ -459,4 +459,187 @@ export interface SendTestWhatsAppResponse {
   number: string;
 }
 
+export type TournamentFormat =
+  | 'doubles_mixed'
+  | 'doubles_male'
+  | 'king_of_the_beach';
+
+export type TournamentStatus =
+  | 'registration'
+  | 'groups'
+  | 'knockout'
+  | 'final_group'
+  | 'completed';
+
+export type TournamentSeries = 'ouro' | 'prata';
+
+export type TournamentMatchRound =
+  | 'group'
+  | 'qf'
+  | 'sf'
+  | 'third_place'
+  | 'final'
+  | 'kob_final';
+
+export type TournamentMatchStatus = 'pending' | 'in_progress' | 'completed';
+
+export type TournamentPlayerSource = 'student' | 'guest';
+
+export interface TournamentGuest {
+  _id: string;
+  name: string;
+  phone: string;
+  level: StudentLevel;
+  gender: StudentGender;
+}
+
+export interface CreateTournamentGuestPayload {
+  name: string;
+  phone: string;
+  level: StudentLevel;
+  gender: StudentGender;
+}
+
+export interface TournamentPlayerRef {
+  source: TournamentPlayerSource;
+  refId: string;
+  name: string;
+  gender: StudentGender;
+  level: StudentLevel;
+}
+
+export interface TournamentEntry {
+  id: string;
+  displayName: string;
+  players: TournamentPlayerRef[];
+  createdAt: string;
+  isMine: boolean;
+}
+
+export interface TournamentGroup {
+  id: string;
+  name: string;
+  stage: 'group' | 'final_group';
+  entryIds: string[];
+  tieBreakOrder: string[];
+}
+
+export interface TournamentSetScore {
+  scoreA: number;
+  scoreB: number;
+}
+
+export interface TournamentMatch {
+  id: string;
+  stage: 'group' | 'knockout' | 'final_group';
+  series: TournamentSeries | null;
+  round: TournamentMatchRound;
+  groupId: string | null;
+  matchNumber: number;
+  label: string;
+  sideAEntryIds: string[];
+  sideBEntryIds: string[];
+  isBye: boolean;
+  sets: TournamentSetScore[];
+  status: TournamentMatchStatus;
+  winnerSide: 'A' | 'B' | null;
+  nextMatchId: string | null;
+  nextMatchSlot: 'A' | 'B' | null;
+  loserNextMatchId: string | null;
+  loserNextMatchSlot: 'A' | 'B' | null;
+}
+
+export interface TournamentStandingRow {
+  entryId: string;
+  displayName: string;
+  players: TournamentPlayerRef[];
+  played: number;
+  wins: number;
+  losses: number;
+  tablePoints: number;
+  pointsFor: number;
+  pointsAgainst: number;
+  pointDiff: number;
+  tied: boolean;
+  tieResolvedByDraw: boolean;
+}
+
+export interface TournamentGroupStandings {
+  groupId: string;
+  groupName: string;
+  stage: 'group' | 'final_group';
+  rows: TournamentStandingRow[];
+  allMatchesCompleted: boolean;
+  needsTieBreakDraw: boolean;
+  unresolvedTieClusters: string[][];
+}
+
+export interface TournamentPodiumPlace {
+  entryId: string;
+  displayName: string;
+}
+
+export interface TournamentSeriesPodium {
+  first: TournamentPodiumPlace | null;
+  second: TournamentPodiumPlace | null;
+  third: TournamentPodiumPlace | null;
+}
+
+export interface TournamentPodium {
+  ouro?: TournamentSeriesPodium;
+  prata?: TournamentSeriesPodium;
+  king?: TournamentSeriesPodium;
+}
+
+export interface TournamentCategory {
+  _id: string;
+  slug: string;
+  name: string;
+  categoryLabel: string;
+  format: TournamentFormat;
+  date: string;
+  maxEntries: number;
+  pointsToWin: 15 | 18 | 21;
+  setsToWin: number;
+  registrationOpen: boolean;
+  status: TournamentStatus;
+  displayOrder: number;
+  entries: TournamentEntry[];
+  groups: TournamentGroup[];
+  matches: TournamentMatch[];
+  standingsByGroup: TournamentGroupStandings[];
+  podium: TournamentPodium;
+  hasScoredMatches: boolean;
+  canDrawGroups: boolean;
+  canDrawNextPhase: boolean;
+  canResetPhase: boolean;
+}
+
+export interface EligiblePartnerOption {
+  _id: string;
+  name: string;
+  level: StudentLevel;
+  gender: StudentGender | null;
+}
+
+export interface UpdateCategoryConfigPayload {
+  date?: string;
+  pointsToWin?: 15 | 18 | 21;
+  setsToWin?: number;
+  registrationOpen?: boolean;
+}
+
+export interface AdminEnrollPlayerPayload {
+  source: TournamentPlayerSource;
+  refId: string;
+}
+
+export interface UpdateMatchScorePayload {
+  mode: 'point' | 'final' | 'reset';
+  side?: 'A' | 'B';
+  delta?: 1 | -1;
+  sets?: TournamentSetScore[];
+}
+
+
 

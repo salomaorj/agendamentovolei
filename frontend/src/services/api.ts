@@ -1,6 +1,7 @@
 import axios, { AxiosError } from 'axios';
 import type {
   AdminAccountProfile,
+  AdminEnrollPlayerPayload,
   AdminResetPasswordResponse,
   AdminUpdateEmailResponse,
   AuthResponse,
@@ -17,8 +18,10 @@ import type {
   CreateRentalPayload,
   CreateRentalResponse,
   CreateStudentPayload,
+  CreateTournamentGuestPayload,
   DailyRentalScheduleResponse,
   DailyScheduleResponse,
+  EligiblePartnerOption,
   GoogleAuthConfig,
   GoogleLoginResponse,
   LoginPayload,
@@ -31,7 +34,11 @@ import type {
   Student,
   StudentGender,
   StudentWhatsAppNotificationPreferences,
+  TournamentCategory,
+  TournamentGuest,
   UpdateBookingResponse,
+  UpdateCategoryConfigPayload,
+  UpdateMatchScorePayload,
   UpdateMyProfileResponse,
   UpdateWhatsAppNotificationsResponse,
   WhatsAppConnectionStatus,
@@ -584,5 +591,140 @@ export const whatsappApi = {
     return data;
   },
 };
+
+export const tournamentsApi = {
+  async listCategories(signal?: AbortSignal): Promise<TournamentCategory[]> {
+    const { data } = await api.get<TournamentCategory[]>(
+      '/tournaments/categories',
+      { signal },
+    );
+    return data;
+  },
+  async listEligiblePartners(
+    categoryId?: string,
+    signal?: AbortSignal,
+  ): Promise<EligiblePartnerOption[]> {
+    const { data } = await api.get<EligiblePartnerOption[]>(
+      '/tournaments/eligible-partners',
+      {
+        params: categoryId ? { categoryId } : undefined,
+        signal,
+      },
+    );
+    return data;
+  },
+  async selfEnroll(
+    categoryId: string,
+    partnerStudentId?: string,
+  ): Promise<TournamentCategory> {
+    const { data } = await api.post<TournamentCategory>(
+      `/tournaments/categories/${categoryId}/enroll`,
+      partnerStudentId ? { partnerStudentId } : {},
+    );
+    return data;
+  },
+  async selfWithdraw(categoryId: string): Promise<TournamentCategory> {
+    const { data } = await api.delete<TournamentCategory>(
+      `/tournaments/categories/${categoryId}/enroll`,
+    );
+    return data;
+  },
+  async updateCategoryConfig(
+    categoryId: string,
+    payload: UpdateCategoryConfigPayload,
+  ): Promise<TournamentCategory> {
+    const { data } = await api.patch<TournamentCategory>(
+      `/tournaments/categories/${categoryId}/config`,
+      payload,
+    );
+    return data;
+  },
+  async adminAddEntry(
+    categoryId: string,
+    players: AdminEnrollPlayerPayload[],
+  ): Promise<TournamentCategory> {
+    const { data } = await api.post<TournamentCategory>(
+      `/tournaments/categories/${categoryId}/entries`,
+      { players },
+    );
+    return data;
+  },
+  async adminRemoveEntry(
+    categoryId: string,
+    entryId: string,
+  ): Promise<TournamentCategory> {
+    const { data } = await api.delete<TournamentCategory>(
+      `/tournaments/categories/${categoryId}/entries/${entryId}`,
+    );
+    return data;
+  },
+  async drawGroups(categoryId: string): Promise<TournamentCategory> {
+    const { data } = await api.post<TournamentCategory>(
+      `/tournaments/categories/${categoryId}/draw-groups`,
+    );
+    return data;
+  },
+  async resolveGroupTie(
+    categoryId: string,
+    groupId: string,
+  ): Promise<TournamentCategory> {
+    const { data } = await api.post<TournamentCategory>(
+      `/tournaments/categories/${categoryId}/groups/${groupId}/resolve-tie`,
+    );
+    return data;
+  },
+  async drawNextPhase(categoryId: string): Promise<TournamentCategory> {
+    const { data } = await api.post<TournamentCategory>(
+      `/tournaments/categories/${categoryId}/draw-next-phase`,
+    );
+    return data;
+  },
+  async resetPhase(categoryId: string): Promise<TournamentCategory> {
+    const { data } = await api.post<TournamentCategory>(
+      `/tournaments/categories/${categoryId}/reset-phase`,
+    );
+    return data;
+  },
+  async updateMatchScore(
+    categoryId: string,
+    matchId: string,
+    payload: UpdateMatchScorePayload,
+  ): Promise<TournamentCategory> {
+    const { data } = await api.patch<TournamentCategory>(
+      `/tournaments/categories/${categoryId}/matches/${matchId}/score`,
+      payload,
+    );
+    return data;
+  },
+  async listGuests(signal?: AbortSignal): Promise<TournamentGuest[]> {
+    const { data } = await api.get<TournamentGuest[]>('/tournaments/guests', {
+      signal,
+    });
+    return data;
+  },
+  async createGuest(
+    payload: CreateTournamentGuestPayload,
+  ): Promise<TournamentGuest> {
+    const { data } = await api.post<TournamentGuest>(
+      '/tournaments/guests',
+      payload,
+    );
+    return data;
+  },
+  async updateGuest(
+    id: string,
+    payload: Partial<CreateTournamentGuestPayload>,
+  ): Promise<TournamentGuest> {
+    const { data } = await api.patch<TournamentGuest>(
+      `/tournaments/guests/${id}`,
+      payload,
+    );
+    return data;
+  },
+  async removeGuest(id: string): Promise<void> {
+    await api.delete(`/tournaments/guests/${id}`);
+  },
+};
+
 
 

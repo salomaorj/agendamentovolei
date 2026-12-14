@@ -11,6 +11,7 @@ import { StudentsModule } from './students/students.module.js';
 import { BookingsModule } from './bookings/bookings.module.js';
 import { RentalsModule } from './rentals/rentals.module.js';
 import { SeedModule } from './seed/seed.module.js';
+import { TournamentsModule } from './tournaments/tournaments.module.js';
 
 @Module({
   imports: [
@@ -33,6 +34,7 @@ import { SeedModule } from './seed/seed.module.js';
     StudentsModule,
     BookingsModule,
     RentalsModule,
+    TournamentsModule,
     SeedModule,
   ],
   controllers: [AppController],

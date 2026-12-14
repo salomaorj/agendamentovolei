@@ -36,6 +36,12 @@ const router = createRouter({
       meta: { title: 'Aluguel de Quadra' },
     },
     {
+      path: '/torneio',
+      name: 'tournament',
+      component: () => import('../views/TournamentView.vue'),
+      meta: { title: 'Torneio de Fim de Ano' },
+    },
+    {
       path: '/minhas-aulas',
       name: 'my-classes',
       component: () => import('../views/MyClassesView.vue'),
