@@ -27,6 +27,11 @@ export interface UpdateWhatsAppNotificationsResponse {
   whatsappNotifications: StudentWhatsAppNotificationPreferences;
 }
 
+export interface UpdateMyProfileResponse {
+  updated: boolean;
+  gender: StudentGender;
+}
+
 export interface AuthUser {
   id: string;
   name: string;
@@ -36,7 +41,14 @@ export interface AuthUser {
   studentId: string | null;
   student?: Pick<
     Student,
-    '_id' | 'name' | 'phone' | 'email' | 'level' | 'active' | 'whatsappNotifications'
+    | '_id'
+    | 'name'
+    | 'phone'
+    | 'email'
+    | 'level'
+    | 'gender'
+    | 'active'
+    | 'whatsappNotifications'
   > | null;
 }
 
@@ -56,6 +68,7 @@ export interface AdminAccountProfile {
     phone: string;
     email: string;
     level: StudentLevel;
+    gender: StudentGender | null;
     notes: string;
     active: boolean;
   } | null;
@@ -86,6 +99,7 @@ export interface GooglePendingProfile {
   email: string;
   phone: string;
   level: StudentLevel;
+  gender: StudentGender | null;
 }
 
 export type GoogleLoginResponse =
@@ -101,6 +115,7 @@ export interface CompleteGoogleRegistrationPayload {
   name: string;
   phone: string;
   level: StudentLevel;
+  gender: StudentGender;
 }
 
 export interface LoginPayload {
@@ -114,6 +129,7 @@ export interface RegisterPayload {
   password: string;
   phone: string;
   level: StudentLevel;
+  gender: StudentGender;
 }
 
 export interface Court {
@@ -144,12 +160,15 @@ export type ClassType = 'Aula' | 'Bate-bola';
 
 export type StudentLevel = ClassLevel;
 
+export type StudentGender = 'Masculino' | 'Feminino';
+
 export interface Student {
   _id: string;
   name: string;
   phone?: string;
   email?: string;
   level: StudentLevel;
+  gender?: StudentGender | null;
   notes?: string;
   active: boolean;
   whatsappNotifications?: StudentWhatsAppNotificationPreferences;
@@ -162,6 +181,7 @@ export interface CreateStudentPayload {
   phone: string;
   email?: string;
   level: StudentLevel;
+  gender: StudentGender;
   notes?: string;
   active: boolean;
 }
@@ -340,6 +360,8 @@ export const CLASS_LEVELS: ClassLevel[] = [
 export const CLASS_TYPES: ClassType[] = ['Aula', 'Bate-bola'];
 
 export const STUDENT_LEVELS: StudentLevel[] = CLASS_LEVELS;
+
+export const STUDENT_GENDERS: StudentGender[] = ['Masculino', 'Feminino'];
 
 export const WEEKDAY_OPTIONS: { value: number; short: string; label: string }[] =
   [

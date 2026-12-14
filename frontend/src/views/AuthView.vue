@@ -16,7 +16,12 @@ import Message from 'primevue/message';
 import { useToast } from 'primevue/usetoast';
 import { authApi, extractErrorMessage } from '../services/api';
 import { useAuth } from '../composables/useAuth';
-import { STUDENT_LEVELS, type StudentLevel } from '../types';
+import {
+  STUDENT_GENDERS,
+  STUDENT_LEVELS,
+  type StudentGender,
+  type StudentLevel,
+} from '../types';
 import { getClassLevelStyle } from '../utils/date';
 
 interface GoogleAccountsId {
@@ -121,10 +126,12 @@ const googleCompleteForm = reactive<{
   name: string;
   phone: string;
   level: StudentLevel | null;
+  gender: StudentGender | null;
 }>({
   name: '',
   phone: '',
   level: 'Iniciante',
+  gender: null,
 });
 
 const loginForm = reactive({
@@ -137,6 +144,7 @@ const registerForm = reactive<{
   email: string;
   phone: string;
   level: StudentLevel;
+  gender: StudentGender | null;
   password: string;
   confirmPassword: string;
 }>({
@@ -144,6 +152,7 @@ const registerForm = reactive<{
   email: '',
   phone: '',
   level: 'Iniciante',
+  gender: null,
   password: '',
   confirmPassword: '',
 });
@@ -243,6 +252,7 @@ async function handleGoogleCredential(idToken: string) {
     googleCompleteForm.name = result.profile.name;
     googleCompleteForm.phone = result.profile.phone;
     googleCompleteForm.level = result.profile.level || 'Iniciante';
+    googleCompleteForm.gender = result.profile.gender ?? null;
   } catch (err) {
     errorMessage.value = extractErrorMessage(err);
   } finally {
@@ -257,10 +267,11 @@ async function handleCompleteGoogleRegistration() {
   const name = googleCompleteForm.name.trim();
   const phone = googleCompleteForm.phone.trim();
   const level = googleCompleteForm.level;
+  const gender = googleCompleteForm.gender;
 
-  if (!name || !phone || !level) {
+  if (!name || !phone || !level || !gender) {
     errorMessage.value =
-      'Informe seu nome completo, WhatsApp/telefone e nível para concluir o cadastro.';
+      'Informe seu nome completo, WhatsApp/telefone, nível e sexo para concluir o cadastro.';
     return;
   }
 
@@ -271,6 +282,7 @@ async function handleCompleteGoogleRegistration() {
       name,
       phone,
       level,
+      gender,
     });
     toast.add({
       severity: 'success',
@@ -321,6 +333,7 @@ async function handleRegister() {
     !registerForm.email.trim() ||
     !registerForm.phone.trim() ||
     !registerForm.level ||
+    !registerForm.gender ||
     !registerForm.password
   ) {
     errorMessage.value = 'Preencha todos os campos obrigatórios.';
@@ -342,6 +355,7 @@ async function handleRegister() {
       email: registerForm.email.trim(),
       phone: registerForm.phone.trim(),
       level: registerForm.level,
+      gender: registerForm.gender,
       password: registerForm.password,
     });
     toast.add({
@@ -449,31 +463,45 @@ onMounted(() => {
             />
           </div>
 
-          <div class="form-field">
-            <label for="google-reg-level">Nível *</label>
-            <Select
-              id="google-reg-level"
-              v-model="googleCompleteForm.level"
-              :options="STUDENT_LEVELS"
-              placeholder="Selecione seu nível"
-              fluid
-            >
-              <template #value="{ value, placeholder }">
-                <span
-                  v-if="value"
-                  class="level-pill"
-                  :style="getClassLevelStyle(value)"
-                >
-                  {{ value }}
-                </span>
-                <span v-else>{{ placeholder }}</span>
-              </template>
-              <template #option="{ option }">
-                <span class="level-pill" :style="getClassLevelStyle(option)">
-                  {{ option }}
-                </span>
-              </template>
-            </Select>
+          <div class="form-row">
+            <div class="form-field">
+              <label for="google-reg-level">Nível *</label>
+              <Select
+                id="google-reg-level"
+                v-model="googleCompleteForm.level"
+                :options="STUDENT_LEVELS"
+                placeholder="Selecione seu nível"
+                fluid
+              >
+                <template #value="{ value, placeholder }">
+                  <span
+                    v-if="value"
+                    class="level-pill"
+                    :style="getClassLevelStyle(value)"
+                  >
+                    {{ value }}
+                  </span>
+                  <span v-else>{{ placeholder }}</span>
+                </template>
+                <template #option="{ option }">
+                  <span class="level-pill" :style="getClassLevelStyle(option)">
+                    {{ option }}
+                  </span>
+                </template>
+              </Select>
+            </div>
+
+            <div class="form-field">
+              <label for="google-reg-gender">Sexo *</label>
+              <Select
+                label-id="google-reg-gender"
+                v-model="googleCompleteForm.gender"
+                :options="STUDENT_GENDERS"
+                placeholder="Selecione…"
+                required
+                fluid
+              />
+            </div>
           </div>
 
           <div class="google-complete-actions">
@@ -640,14 +668,28 @@ onMounted(() => {
             </div>
           </div>
 
-          <div class="form-field">
-            <label for="reg-level">Nível *</label>
-            <Select
-              id="reg-level"
-              v-model="registerForm.level"
-              :options="STUDENT_LEVELS"
-              fluid
-            />
+          <div class="form-row">
+            <div class="form-field">
+              <label for="reg-level">Nível *</label>
+              <Select
+                id="reg-level"
+                v-model="registerForm.level"
+                :options="STUDENT_LEVELS"
+                fluid
+              />
+            </div>
+
+            <div class="form-field">
+              <label for="reg-gender">Sexo *</label>
+              <Select
+                label-id="reg-gender"
+                v-model="registerForm.gender"
+                :options="STUDENT_GENDERS"
+                placeholder="Selecione…"
+                required
+                fluid
+              />
+            </div>
           </div>
 
           <div class="form-row">

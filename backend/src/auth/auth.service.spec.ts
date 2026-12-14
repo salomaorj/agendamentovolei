@@ -8,11 +8,19 @@ import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { getModelToken } from '@nestjs/mongoose';
 import { Test, TestingModule } from '@nestjs/testing';
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
 import { Types } from 'mongoose';
 import { vi } from 'vitest';
 import { AuthService } from './auth.service.js';
+import { RegisterDto } from './dto/register.dto.js';
+import { GoogleRegisterDto } from './dto/google-register.dto.js';
 import { User, UserRole } from './schemas/user.schema.js';
-import { Student, StudentLevel } from '../students/schemas/student.schema.js';
+import {
+  Student,
+  StudentGender,
+  StudentLevel,
+} from '../students/schemas/student.schema.js';
 
 describe('AuthService (Google OAuth)', () => {
   let service: AuthService;
@@ -73,6 +81,7 @@ describe('AuthService (Google OAuth)', () => {
     phone: string;
     email: string;
     level: StudentLevel;
+    gender: StudentGender | null;
     active: boolean;
 
     constructor(data: Record<string, unknown>) {
@@ -80,6 +89,7 @@ describe('AuthService (Google OAuth)', () => {
       this.phone = typeof data.phone === 'string' ? data.phone : '';
       this.email = typeof data.email === 'string' ? data.email : '';
       this.level = (data.level as StudentLevel) ?? StudentLevel.INICIANTE;
+      this.gender = (data.gender as StudentGender | null) ?? null;
       this.active = data.active !== false;
     }
 
@@ -90,6 +100,7 @@ describe('AuthService (Google OAuth)', () => {
         phone: this.phone,
         email: this.email,
         level: this.level,
+        gender: this.gender,
         active: this.active,
       });
       return this;
@@ -222,6 +233,7 @@ describe('AuthService (Google OAuth)', () => {
         email: 'novo@gmail.com',
         phone: '',
         level: StudentLevel.INICIANTE,
+        gender: null,
       },
     });
   });
@@ -246,6 +258,7 @@ describe('AuthService (Google OAuth)', () => {
       name: 'Carlos Pereira',
       phone: '(21) 98888-7777',
       level: StudentLevel.INTERMEDIARIO_PLUS,
+      gender: StudentGender.MASCULINO,
     });
 
     expect(savedStudentDocs).toHaveLength(1);
@@ -254,6 +267,7 @@ describe('AuthService (Google OAuth)', () => {
       phone: '(21) 98888-7777',
       email: 'novo@gmail.com',
       level: StudentLevel.INTERMEDIARIO_PLUS,
+      gender: StudentGender.MASCULINO,
     });
     expect(savedUserDocs).toHaveLength(1);
     expect(savedUserDocs[0]).toMatchObject({
@@ -265,6 +279,7 @@ describe('AuthService (Google OAuth)', () => {
     });
     expect(res.accessToken).toBe('jwt-new-student');
     expect(res.user.hasPassword).toBe(false);
+    expect(res.user.student?.gender).toBe(StudentGender.MASCULINO);
   });
 
   it('deve rejeitar login por senha em conta criada apenas com Google', async () => {
@@ -302,6 +317,7 @@ describe('AuthService (Google OAuth)', () => {
         name: 'Carlos Pereira',
         phone: '   ',
         level: StudentLevel.INICIANTE,
+        gender: StudentGender.MASCULINO,
       }),
     ).rejects.toThrow(BadRequestException);
   });
@@ -617,5 +633,99 @@ describe('AuthService (Google OAuth)', () => {
         classCancelled: false,
       }),
     ).rejects.toThrow(BadRequestException);
+  });
+
+  it('deve atualizar o sexo (gender) no perfil do aluno autenticado', async () => {
+    const studentDoc = {
+      _id: studentId,
+      name: 'Joana',
+      gender: null as StudentGender | null,
+      active: true,
+      save: vi.fn().mockResolvedValue(undefined),
+    };
+
+    MockUserModel.findById.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue({
+        _id: userId,
+        role: UserRole.STUDENT,
+        student: studentId,
+        active: true,
+      }),
+    });
+    MockStudentModel.findById.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue(studentDoc),
+    });
+
+    const result = await service.updateMyProfile(userId.toString(), {
+      gender: StudentGender.FEMININO,
+    });
+
+    expect(result).toEqual({
+      updated: true,
+      gender: StudentGender.FEMININO,
+    });
+    expect(studentDoc.gender).toBe(StudentGender.FEMININO);
+    expect(studentDoc.save).toHaveBeenCalledTimes(1);
+  });
+
+  it('deve rejeitar atualização de perfil de aluno para perfis não-aluno', async () => {
+    MockUserModel.findById.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue({
+        _id: userId,
+        role: UserRole.COACH,
+        student: null,
+        active: true,
+      }),
+    });
+
+    await expect(
+      service.updateMyProfile(userId.toString(), {
+        gender: StudentGender.MASCULINO,
+      }),
+    ).rejects.toThrow(BadRequestException);
+  });
+
+  it('deve exigir gender válido (Masculino ou Feminino) em RegisterDto e GoogleRegisterDto', async () => {
+    const validRegister = {
+      name: 'Ana Clara Silva',
+      email: 'ana@email.com',
+      password: 'minhasenha123',
+      phone: '(21) 99999-9999',
+      level: StudentLevel.INICIANTE,
+    };
+    const validGoogle = {
+      registrationToken: 'temp-reg-token',
+      name: 'Ana Clara Silva',
+      phone: '(21) 99999-9999',
+      level: StudentLevel.INICIANTE,
+    };
+
+    for (const gender of [StudentGender.MASCULINO, StudentGender.FEMININO]) {
+      expect(
+        await validate(plainToInstance(RegisterDto, { ...validRegister, gender })),
+      ).toHaveLength(0);
+      expect(
+        await validate(
+          plainToInstance(GoogleRegisterDto, { ...validGoogle, gender }),
+        ),
+      ).toHaveLength(0);
+    }
+
+    for (const invalid of [undefined, null, '', 'Outro']) {
+      const regPayload = {
+        ...validRegister,
+        ...(invalid !== undefined ? { gender: invalid } : {}),
+      };
+      const googlePayload = {
+        ...validGoogle,
+        ...(invalid !== undefined ? { gender: invalid } : {}),
+      };
+      expect(
+        (await validate(plainToInstance(RegisterDto, regPayload))).length,
+      ).toBeGreaterThan(0);
+      expect(
+        (await validate(plainToInstance(GoogleRegisterDto, googlePayload))).length,
+      ).toBeGreaterThan(0);
+    }
   });
 });

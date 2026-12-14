@@ -29,8 +29,10 @@ import type {
   SendTestWhatsAppResponse,
   StatsResponse,
   Student,
+  StudentGender,
   StudentWhatsAppNotificationPreferences,
   UpdateBookingResponse,
+  UpdateMyProfileResponse,
   UpdateWhatsAppNotificationsResponse,
   WhatsAppConnectionStatus,
 } from '../types';
@@ -150,6 +152,15 @@ export const authApi = {
   ): Promise<UpdateWhatsAppNotificationsResponse> {
     const { data } = await api.patch<UpdateWhatsAppNotificationsResponse>(
       '/auth/me/whatsapp-notifications',
+      payload,
+    );
+    return data;
+  },
+  async updateMyProfile(payload: {
+    gender: StudentGender;
+  }): Promise<UpdateMyProfileResponse> {
+    const { data } = await api.patch<UpdateMyProfileResponse>(
+      '/auth/me/profile',
       payload,
     );
     return data;

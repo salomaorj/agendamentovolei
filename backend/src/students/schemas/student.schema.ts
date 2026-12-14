@@ -11,6 +11,11 @@ export enum StudentLevel {
   AVANCADO = 'Avançado',
 }
 
+export enum StudentGender {
+  MASCULINO = 'Masculino',
+  FEMININO = 'Feminino',
+}
+
 export interface StudentWhatsAppNotificationPreferences {
   waitlistPromoted: boolean;
   coachChanged: boolean;
@@ -79,6 +84,13 @@ export class Student {
     default: StudentLevel.INICIANTE,
   })
   level: StudentLevel;
+
+  @Prop({
+    type: String,
+    enum: [...Object.values(StudentGender), null],
+    default: null,
+  })
+  gender: StudentGender | null;
 
   @Prop({ default: '', trim: true })
   notes: string;

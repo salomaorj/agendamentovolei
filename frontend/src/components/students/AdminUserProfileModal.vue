@@ -117,6 +117,7 @@ const fallbackProfile = computed<AdminAccountProfile | null>(() => {
         phone: s.phone ?? '',
         email: s.email ?? '',
         level: s.level,
+        gender: s.gender ?? null,
         notes: s.notes ?? '',
         active: s.active,
       },
@@ -482,7 +483,7 @@ function handleOpenEditStudent() {
 
           <div class="profile-info-row">
             <span class="profile-info-label">
-              <i class="pi pi-star" />
+              <i class="pi pi-star" aria-hidden="true" />
               Nível
             </span>
             <span class="profile-info-value">
@@ -492,9 +493,19 @@ function handleOpenEditStudent() {
             </span>
           </div>
 
+          <div class="profile-info-row">
+            <span class="profile-info-label">
+              <i class="pi pi-users" aria-hidden="true" />
+              Sexo
+            </span>
+            <span class="profile-info-value">
+              {{ displayProfile.student.gender || 'Não informado' }}
+            </span>
+          </div>
+
           <div v-if="displayProfile.student.notes" class="profile-info-row">
             <span class="profile-info-label">
-              <i class="pi pi-comment" />
+              <i class="pi pi-comment" aria-hidden="true" />
               Observações
             </span>
             <span class="profile-info-value">

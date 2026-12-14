@@ -1,9 +1,17 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, shallowRef } from 'vue';
 import Dialog from 'primevue/dialog';
 import Button from 'primevue/button';
+import Select from 'primevue/select';
 import Tag from 'primevue/tag';
-import type { AuthUser, StudentWhatsAppNotificationPreferences } from '../types';
+import { useToast } from 'primevue/usetoast';
+import { authApi, extractErrorMessage } from '../services/api';
+import {
+  STUDENT_GENDERS,
+  type AuthUser,
+  type StudentGender,
+  type StudentWhatsAppNotificationPreferences,
+} from '../types';
 import { getClassLevelStyle } from '../utils/date';
 import { getInitials } from '../utils/user';
 import { useAuth } from '../composables/useAuth';
@@ -20,7 +28,9 @@ const emit = defineEmits<{
   logout: [];
 }>();
 
-const { setStudentWhatsAppNotifications } = useAuth();
+const toast = useToast();
+const { setStudentWhatsAppNotifications, setStudentGender } = useAuth();
+const savingGender = shallowRef(false);
 
 const isStudentProfile = computed(() =>
   Boolean(user?.role === 'student' && user.student),
@@ -75,6 +85,30 @@ const avatarStyle = computed(() => {
 
 const initials = computed(() => getInitials(user?.name ?? ''));
 
+async function handleGenderChange(gender: StudentGender | null) {
+  if (!gender || savingGender.value || gender === user?.student?.gender) return;
+  savingGender.value = true;
+  try {
+    const res = await authApi.updateMyProfile({ gender });
+    setStudentGender(res.gender);
+    toast.add({
+      severity: 'success',
+      summary: 'Perfil atualizado',
+      detail: `Sexo atualizado para ${res.gender}.`,
+      life: 2500,
+    });
+  } catch (err) {
+    toast.add({
+      severity: 'error',
+      summary: 'Erro ao atualizar perfil',
+      detail: extractErrorMessage(err),
+      life: 4000,
+    });
+  } finally {
+    savingGender.value = false;
+  }
+}
+
 function handleWhatsAppPreferencesUpdated(
   preferences: StudentWhatsAppNotificationPreferences,
 ) {
@@ -116,7 +150,7 @@ function handleLogout() {
       <div class="profile-info-list">
         <div class="profile-info-row">
           <span class="profile-info-label">
-            <i class="pi pi-id-card" />
+            <i class="pi pi-id-card" aria-hidden="true" />
             Tipo de perfil
           </span>
           <span class="profile-info-value">
@@ -126,7 +160,7 @@ function handleLogout() {
 
         <div class="profile-info-row">
           <span class="profile-info-label">
-            <i class="pi pi-user" />
+            <i class="pi pi-user" aria-hidden="true" />
             Nome
           </span>
           <span class="profile-info-value">{{ user.name }}</span>
@@ -134,7 +168,7 @@ function handleLogout() {
 
         <div class="profile-info-row">
           <span class="profile-info-label">
-            <i class="pi pi-envelope" />
+            <i class="pi pi-envelope" aria-hidden="true" />
             E-mail
           </span>
           <span class="profile-info-value">{{ user.email }}</span>
@@ -143,7 +177,7 @@ function handleLogout() {
         <template v-if="user.student">
           <div class="profile-info-row">
             <span class="profile-info-label">
-              <i class="pi pi-phone" />
+              <i class="pi pi-phone" aria-hidden="true" />
               Telefone
             </span>
             <span class="profile-info-value tabular-nums">
@@ -153,7 +187,7 @@ function handleLogout() {
 
           <div class="profile-info-row">
             <span class="profile-info-label">
-              <i class="pi pi-star" />
+              <i class="pi pi-star" aria-hidden="true" />
               Nível
             </span>
             <span class="profile-info-value">
@@ -167,8 +201,29 @@ function handleLogout() {
           </div>
 
           <div class="profile-info-row">
+            <label for="my-profile-gender" class="profile-info-label">
+              <i class="pi pi-users" aria-hidden="true" />
+              Sexo
+            </label>
+            <span class="profile-info-value">
+              <Select
+                label-id="my-profile-gender"
+                :model-value="user.student.gender ?? null"
+                :options="STUDENT_GENDERS"
+                aria-label="Sexo"
+                placeholder="Selecione…"
+                size="small"
+                :loading="savingGender"
+                :disabled="savingGender"
+                class="profile-gender-select"
+                @update:model-value="handleGenderChange"
+              />
+            </span>
+          </div>
+
+          <div class="profile-info-row">
             <span class="profile-info-label">
-              <i class="pi pi-check-circle" />
+              <i class="pi pi-check-circle" aria-hidden="true" />
               Situação
             </span>
             <span class="profile-info-value">
@@ -239,6 +294,10 @@ function handleLogout() {
 
 .profile-hero-tag {
   margin-top: 0.3rem;
+}
+
+.profile-gender-select {
+  min-width: 9.5rem;
 }
 
 .profile-footer {

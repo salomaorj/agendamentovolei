@@ -1,6 +1,9 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { IsEnum, IsNotEmpty, IsString, MaxLength } from 'class-validator';
-import { StudentLevel } from '../../students/schemas/student.schema.js';
+import {
+  StudentGender,
+  StudentLevel,
+} from '../../students/schemas/student.schema.js';
 
 export class GoogleRegisterDto {
   @ApiProperty({
@@ -30,4 +33,10 @@ export class GoogleRegisterDto {
       'Selecione um nível válido: Iniciante, Iniciante Plus, Intermediário, Intermediário Plus ou Avançado.',
   })
   level: StudentLevel;
+
+  @ApiProperty({ enum: StudentGender, example: StudentGender.FEMININO })
+  @IsEnum(StudentGender, {
+    message: 'Selecione um sexo válido: Masculino ou Feminino.',
+  })
+  gender: StudentGender;
 }

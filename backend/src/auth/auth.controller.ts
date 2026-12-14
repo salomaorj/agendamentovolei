@@ -20,6 +20,7 @@ import { AdminUpdateEmailDto } from './dto/admin-update-email.dto.js';
 import { CreateCoachDto } from './dto/create-coach.dto.js';
 import { CreateCoordinatorDto } from './dto/create-coordinator.dto.js';
 import { UpdateWhatsAppNotificationsDto } from './dto/update-whatsapp-notifications.dto.js';
+import { UpdateMyProfileDto } from './dto/update-my-profile.dto.js';
 import { JwtAuthGuard } from './guards/jwt-auth.guard.js';
 import { RolesGuard } from './guards/roles.guard.js';
 import { Roles } from './decorators/roles.decorator.js';
@@ -108,6 +109,20 @@ export class AuthController {
     @Body() dto: UpdateWhatsAppNotificationsDto,
   ) {
     return this.authService.updateMyWhatsAppNotifications(user.sub, dto);
+  }
+
+  @Patch('me/profile')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.STUDENT)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: '[Aluno] Atualiza dados editáveis do perfil do aluno autenticado',
+  })
+  updateMyProfile(
+    @CurrentUser() user: AuthJwtPayload,
+    @Body() dto: UpdateMyProfileDto,
+  ) {
+    return this.authService.updateMyProfile(user.sub, dto);
   }
 
   @Get('users/:id/profile')

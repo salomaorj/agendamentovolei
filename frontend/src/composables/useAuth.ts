@@ -10,6 +10,7 @@ import type {
   GoogleLoginResponse,
   LoginPayload,
   RegisterPayload,
+  StudentGender,
   StudentWhatsAppNotificationPreferences,
 } from '../types';
 
@@ -130,6 +131,17 @@ export function useAuth() {
     };
   }
 
+  function setStudentGender(gender: StudentGender | null) {
+    if (!state.user?.student) return;
+    state.user = {
+      ...state.user,
+      student: {
+        ...state.user.student,
+        gender,
+      },
+    };
+  }
+
   function logout() {
     clearSession();
   }
@@ -149,6 +161,7 @@ export function useAuth() {
     loginWithGoogle,
     completeGoogleRegistration,
     setStudentWhatsAppNotifications,
+    setStudentGender,
     logout,
   };
 }

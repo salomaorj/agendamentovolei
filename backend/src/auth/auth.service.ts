@@ -16,6 +16,7 @@ import {
   resolveWhatsAppNotifications,
   Student,
   StudentDocument,
+  StudentGender,
   StudentLevel,
 } from '../students/schemas/student.schema.js';
 import { LoginDto } from './dto/login.dto.js';
@@ -27,6 +28,7 @@ import { CreateCoachDto } from './dto/create-coach.dto.js';
 import { CreateCoordinatorDto } from './dto/create-coordinator.dto.js';
 import { GoogleRegisterDto } from './dto/google-register.dto.js';
 import { UpdateWhatsAppNotificationsDto } from './dto/update-whatsapp-notifications.dto.js';
+import { UpdateMyProfileDto } from './dto/update-my-profile.dto.js';
 import { hashPassword, verifyPassword } from './password.util.js';
 import type { AuthJwtPayload } from './auth.types.js';
 
@@ -134,6 +136,7 @@ export class AuthService {
         email: googleProfile.email,
         phone: existingStudent?.phone ?? '',
         level: existingStudent?.level ?? StudentLevel.INICIANTE,
+        gender: existingStudent?.gender ?? null,
       },
     };
   }
@@ -191,6 +194,7 @@ export class AuthService {
       student.phone = phone;
       student.email = email;
       student.level = dto.level;
+      student.gender = dto.gender;
       student.active = true;
       await student.save();
     } else {
@@ -199,6 +203,7 @@ export class AuthService {
         phone,
         email,
         level: dto.level,
+        gender: dto.gender,
         notes: '',
         active: true,
       }).save();
@@ -240,6 +245,7 @@ export class AuthService {
       student.phone = phone;
       student.email = email;
       if (dto.level) student.level = dto.level;
+      student.gender = dto.gender;
       student.active = true;
       await student.save();
     } else {
@@ -248,6 +254,7 @@ export class AuthService {
         phone,
         email,
         level: dto.level ?? StudentLevel.INICIANTE,
+        gender: dto.gender,
         notes: '',
         active: true,
       }).save();
@@ -388,6 +395,34 @@ export class AuthService {
     };
   }
 
+  async updateMyProfile(userId: string, dto: UpdateMyProfileDto): Promise<{
+    updated: boolean;
+    gender: StudentGender;
+  }> {
+    const user = await this.userModel.findById(userId).exec();
+    if (!user || !user.active) {
+      throw new UnauthorizedException('Usuário não encontrado ou inativo.');
+    }
+    if (user.role !== UserRole.STUDENT || !user.student) {
+      throw new BadRequestException(
+        'Apenas contas de aluno podem atualizar dados do perfil de aluno.',
+      );
+    }
+
+    const student = await this.studentModel.findById(user.student).exec();
+    if (!student || !student.active) {
+      throw new NotFoundException('Perfil de aluno não encontrado ou inativo.');
+    }
+
+    student.gender = dto.gender;
+    await student.save();
+
+    return {
+      updated: true,
+      gender: student.gender,
+    };
+  }
+
   async adminPromoteToAdmin(userId: string, actingUserId: string) {
     if (!isValidObjectId(userId)) {
       throw new BadRequestException('ID de usuário inválido.');
@@ -455,6 +490,7 @@ export class AuthService {
             phone: student.phone,
             email: student.email,
             level: student.level,
+            gender: student.gender ?? null,
             notes: student.notes ?? '',
             active: student.active,
           }
@@ -527,6 +563,7 @@ export class AuthService {
         phone: student.phone,
         email: student.email,
         level: student.level,
+        gender: student.gender ?? null,
         notes: student.notes ?? '',
         active: student.active,
       },
@@ -880,6 +917,7 @@ export class AuthService {
             phone: student.phone,
             email: student.email,
             level: student.level,
+            gender: student.gender ?? null,
             active: student.active,
             whatsappNotifications: resolveWhatsAppNotifications(
               student.whatsappNotifications,

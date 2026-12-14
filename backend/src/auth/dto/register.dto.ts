@@ -8,7 +8,10 @@ import {
   MaxLength,
   MinLength,
 } from 'class-validator';
-import { StudentLevel } from '../../students/schemas/student.schema.js';
+import {
+  StudentGender,
+  StudentLevel,
+} from '../../students/schemas/student.schema.js';
 
 export class RegisterDto {
   @ApiProperty({ example: 'Ana Clara Silva' })
@@ -43,4 +46,10 @@ export class RegisterDto {
   @IsOptional()
   @IsEnum(StudentLevel)
   level?: StudentLevel;
+
+  @ApiProperty({ enum: StudentGender, example: StudentGender.FEMININO })
+  @IsEnum(StudentGender, {
+    message: 'Selecione um sexo válido: Masculino ou Feminino.',
+  })
+  gender: StudentGender;
 }

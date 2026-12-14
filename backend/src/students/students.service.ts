@@ -48,6 +48,7 @@ export class StudentsService {
       phone: trimmedPhone,
       email: dto.email?.trim() ?? '',
       level: dto.level,
+      gender: dto.gender,
       notes: dto.notes?.trim() ?? '',
       active: dto.active ?? true,
     });
@@ -147,6 +148,7 @@ export class StudentsService {
     student.phone = nextPhone;
     if (dto.email !== undefined) student.email = dto.email.trim();
     if (dto.level !== undefined) student.level = dto.level;
+    if (dto.gender !== undefined) student.gender = dto.gender;
     if (dto.notes !== undefined) student.notes = dto.notes.trim();
     if (dto.active !== undefined) student.active = dto.active;
 

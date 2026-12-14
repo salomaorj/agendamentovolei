@@ -10,7 +10,7 @@ import {
   MinLength,
   ValidateIf,
 } from 'class-validator';
-import { StudentLevel } from '../schemas/student.schema.js';
+import { StudentGender, StudentLevel } from '../schemas/student.schema.js';
 
 export class CreateStudentDto {
   @ApiProperty({ example: 'Lucas Andrade' })
@@ -40,6 +40,12 @@ export class CreateStudentDto {
   @IsOptional()
   @IsEnum(StudentLevel)
   level?: StudentLevel;
+
+  @ApiProperty({ enum: StudentGender, example: StudentGender.FEMININO })
+  @IsEnum(StudentGender, {
+    message: 'Selecione um sexo válido: Masculino ou Feminino.',
+  })
+  gender: StudentGender;
 
   @ApiPropertyOptional({ example: 'Prefere aulas no período da manhã' })
   @IsOptional()

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, shallowRef, watch } from 'vue';
 import MultiSelect from 'primevue/multiselect';
+import Select from 'primevue/select';
 import InputText from 'primevue/inputtext';
 import Button from 'primevue/button';
 import Message from 'primevue/message';
@@ -13,9 +14,11 @@ import {
 } from '../../services/api';
 import {
   MAX_STUDENTS_PER_CLASS,
+  STUDENT_GENDERS,
   type Booking,
   type ClassLevel,
   type Student,
+  type StudentGender,
 } from '../../types';
 import {
   buildBatchEnrollmentToast,
@@ -62,9 +65,14 @@ const quickAddSaving = shallowRef(false);
 const selectedLiveStudentIds = shallowRef<string[]>([]);
 const addingLiveStudent = shallowRef(false);
 const removingStudentId = shallowRef<string | null>(null);
-const quickStudent = reactive({
+const quickStudent = reactive<{
+  name: string;
+  phone: string;
+  gender: StudentGender | null;
+}>({
   name: '',
   phone: '',
+  gender: null,
 });
 
 watch(
@@ -75,6 +83,7 @@ watch(
     removingStudentId.value = null;
     quickStudent.name = '';
     quickStudent.phone = '';
+    quickStudent.gender = null;
   },
 );
 
@@ -249,10 +258,14 @@ async function handleRemoveStudent(student: Student) {
 }
 
 async function handleQuickAddStudent() {
-  if (!quickStudent.name.trim() || !quickStudent.phone.trim()) {
+  if (
+    !quickStudent.name.trim() ||
+    !quickStudent.phone.trim() ||
+    !quickStudent.gender
+  ) {
     emit(
       'error',
-      'Informe o nome e o telefone para cadastrar o aluno rapidamente.',
+      'Informe o nome, o telefone e o sexo para cadastrar o aluno rapidamente.',
     );
     return;
   }
@@ -263,6 +276,7 @@ async function handleQuickAddStudent() {
       name: quickStudent.name.trim(),
       phone: quickStudent.phone.trim(),
       level: classLevel,
+      gender: quickStudent.gender,
       active: true,
     });
     emit('studentCreated', created);
@@ -309,6 +323,7 @@ async function handleQuickAddStudent() {
 
     quickStudent.name = '';
     quickStudent.phone = '';
+    quickStudent.gender = null;
     showQuickAdd.value = false;
   } catch (err) {
     emit('error', extractErrorMessage(err));
@@ -494,7 +509,16 @@ async function handleQuickAddStudent() {
           @keydown.enter.prevent="handleQuickAddStudent"
         />
       </div>
-      <div class="quick-add-actions">
+      <div class="quick-add-footer">
+        <Select
+          v-model="quickStudent.gender"
+          :options="STUDENT_GENDERS"
+          aria-label="Sexo do aluno"
+          placeholder="Sexo *"
+          size="small"
+          required
+          class="quick-add-gender"
+        />
         <Button
           type="button"
           :label="
@@ -616,10 +640,18 @@ async function handleQuickAddStudent() {
   margin-bottom: 0.45rem;
 }
 
-.quick-add-actions {
+.quick-add-footer {
   display: flex;
-  justify-content: flex-end;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
   margin-top: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.quick-add-gender {
+  min-width: 9.5rem;
+  flex: 1;
 }
 
 .remove-icon {

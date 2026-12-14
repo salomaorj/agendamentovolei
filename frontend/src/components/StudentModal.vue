@@ -9,7 +9,13 @@ import Button from 'primevue/button';
 import Message from 'primevue/message';
 import { useToast } from 'primevue/usetoast';
 import { extractErrorMessage, studentsApi } from '../services/api';
-import { STUDENT_LEVELS, type Student, type StudentLevel } from '../types';
+import {
+  STUDENT_GENDERS,
+  STUDENT_LEVELS,
+  type Student,
+  type StudentGender,
+  type StudentLevel,
+} from '../types';
 import StudentAccessManagementSection from './students/StudentAccessManagementSection.vue';
 
 const visible = defineModel<boolean>('visible', { required: true });
@@ -39,6 +45,7 @@ const form = reactive<{
   phone: string;
   email: string;
   level: StudentLevel;
+  gender: StudentGender | null;
   notes: string;
   active: boolean;
 }>({
@@ -46,6 +53,7 @@ const form = reactive<{
   phone: '',
   email: '',
   level: 'Iniciante',
+  gender: null,
   notes: '',
   active: true,
 });
@@ -59,6 +67,7 @@ watch(visible, (open) => {
     form.phone = student.phone ?? '';
     form.email = student.email ?? '';
     form.level = student.level;
+    form.gender = student.gender ?? null;
     form.notes = student.notes ?? '';
     form.active = student.active;
   } else {
@@ -66,6 +75,7 @@ watch(visible, (open) => {
     form.phone = '';
     form.email = '';
     form.level = 'Iniciante';
+    form.gender = null;
     form.notes = '';
     form.active = true;
   }
@@ -73,9 +83,14 @@ watch(visible, (open) => {
 
 async function handleSubmit() {
   errorMessage.value = '';
-  if (!form.name.trim() || !form.phone.trim()) {
-    errorMessage.value =
-      'Preencha o nome completo e o celular/WhatsApp do aluno.';
+  if (
+    !form.name.trim() ||
+    !form.phone.trim() ||
+    (!isEditing.value && !form.gender)
+  ) {
+    errorMessage.value = isEditing.value
+      ? 'Preencha o nome completo e o celular/WhatsApp do aluno.'
+      : 'Preencha o nome completo, o celular/WhatsApp e o sexo do aluno.';
     return;
   }
 
@@ -88,6 +103,7 @@ async function handleSubmit() {
         name: form.name.trim(),
         phone: form.phone.trim(),
         level: form.level,
+        ...(form.gender ? { gender: form.gender } : {}),
         notes: form.notes.trim(),
         active: form.active,
       };
@@ -99,11 +115,13 @@ async function handleSubmit() {
         life: 3000,
       });
     } else {
+      if (!form.gender) return;
       const createPayload = {
         name: form.name.trim(),
         phone: form.phone.trim(),
         email: form.email.trim(),
         level: form.level,
+        gender: form.gender,
         notes: form.notes.trim(),
         active: form.active,
       };
@@ -150,26 +168,38 @@ async function handleSubmit() {
           />
         </div>
 
-        <div class="form-row">
-          <div class="form-field">
-            <label for="student-phone">Celular / WhatsApp *</label>
-            <InputText
-              id="student-phone"
-              v-model="form.phone"
-              type="tel"
-              inputmode="tel"
-              autocomplete="off"
-              placeholder="(21) 99999-9999"
-              fluid
-            />
-          </div>
+        <div class="form-field">
+          <label for="student-phone">Celular / WhatsApp *</label>
+          <InputText
+            id="student-phone"
+            v-model="form.phone"
+            type="tel"
+            inputmode="tel"
+            autocomplete="off"
+            placeholder="(21) 99999-9999"
+            fluid
+          />
+        </div>
 
+        <div class="form-row">
           <div class="form-field">
             <label for="student-level">Nível</label>
             <Select
               id="student-level"
               v-model="form.level"
               :options="STUDENT_LEVELS"
+              fluid
+            />
+          </div>
+
+          <div class="form-field">
+            <label for="student-gender">{{ isEditing ? 'Sexo' : 'Sexo *' }}</label>
+            <Select
+              label-id="student-gender"
+              v-model="form.gender"
+              :options="STUDENT_GENDERS"
+              placeholder="Selecione…"
+              :required="!isEditing"
               fluid
             />
           </div>

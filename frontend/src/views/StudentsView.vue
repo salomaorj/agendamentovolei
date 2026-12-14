@@ -451,12 +451,16 @@ onMounted(() => {
           </div>
 
           <div class="student-details">
+            <div v-if="student.gender" class="student-detail-row">
+              <i class="pi pi-users student-detail-icon" aria-hidden="true" />
+              <span>{{ student.gender }}</span>
+            </div>
             <div v-if="student.email" class="student-detail-row">
-              <i class="pi pi-envelope student-detail-icon" />
+              <i class="pi pi-envelope student-detail-icon" aria-hidden="true" />
               <span class="student-email">{{ student.email }}</span>
             </div>
             <div v-if="student.notes" class="student-detail-row is-notes">
-              <i class="pi pi-comment student-detail-icon is-notes-icon" />
+              <i class="pi pi-comment student-detail-icon is-notes-icon" aria-hidden="true" />
               <span class="student-notes">{{ student.notes }}</span>
             </div>
           </div>
