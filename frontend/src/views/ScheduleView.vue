@@ -25,7 +25,6 @@ import {
   type ClassLevel,
   type CourtDailySchedule,
   type DailyScheduleResponse,
-  type StatsResponse,
 } from '../types';
 import {
   addDaysISO,
@@ -39,7 +38,6 @@ import { useBookingModal } from '../composables/useBookingModal';
 import { useAuth } from '../composables/useAuth';
 import StudentClassModal from '../components/StudentClassModal.vue';
 import CoachClassModal from '../components/CoachClassModal.vue';
-import ScheduleOccupancyStrip from '../components/schedule/ScheduleOccupancyStrip.vue';
 import ScheduleStudentDayClasses from '../components/schedule/ScheduleStudentDayClasses.vue';
 import ScheduleCourtTimeline from '../components/schedule/ScheduleCourtTimeline.vue';
 
@@ -175,7 +173,6 @@ const selectedDateObj = computed({
 });
 
 const schedule = shallowRef<DailyScheduleResponse | null>(null);
-const stats = shallowRef<StatsResponse | null>(null);
 const loading = shallowRef(true);
 
 const timelineRef = useTemplateRef('timelineRef');
@@ -313,15 +310,12 @@ async function fetchData() {
 
   loading.value = true;
   try {
-    const [scheduleData, statsData] = await Promise.all([
-      bookingsApi.getDailySchedule(selectedDateISO.value, controller.signal),
-      isStaff.value
-        ? bookingsApi.getStats(selectedDateISO.value, controller.signal)
-        : Promise.resolve(null),
-    ]);
+    const scheduleData = await bookingsApi.getDailySchedule(
+      selectedDateISO.value,
+      controller.signal,
+    );
     if (controller.signal.aborted) return;
     schedule.value = scheduleData;
-    stats.value = statsData;
     lastLoadedDateISO.value = selectedDateISO.value;
   } catch (err) {
     if (isRequestCanceled(err)) return;
@@ -479,17 +473,6 @@ onBeforeUnmount(() => {
         />
       </div>
     </div>
-
-    <!-- Occupancy Summary Strip (Visible only to Admin, Coaches & Coordinators) -->
-    <ScheduleOccupancyStrip
-      v-if="isStaff"
-      :courts="courtsList"
-      :totalBookings="schedule?.totalBookings ?? 0"
-      :totalEnrolledStudents="schedule?.totalEnrolledStudents ?? 0"
-      :availableCourtsCount="stats?.availableCourtsCount ?? 2"
-      :activeStudentsCount="stats?.activeStudentsCount ?? 0"
-      :isAdmin="isAdmin"
-    />
 
     <!-- Student's Enrolled / Waitlisted Classes of the Selected Day -->
     <ScheduleStudentDayClasses

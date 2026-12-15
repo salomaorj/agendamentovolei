@@ -90,9 +90,9 @@ watch(profileModalVisible, (open) => {
 
 const adminNavItems = [
   { to: '/', label: 'Grade', icon: 'pi pi-calendar' },
+  { to: '/torneio', label: 'Torneio', icon: 'pi pi-trophy' },
   { to: '/agendamentos', label: 'Aulas', icon: 'pi pi-list' },
   { to: '/aluguel', label: 'Aluguel', icon: 'pi pi-key' },
-  { to: '/torneio', label: 'Torneio', icon: 'pi pi-trophy' },
   { to: '/historico', label: 'Histórico', icon: 'pi pi-history' },
   { to: '/alunos', label: 'Alunos & Prof.', icon: 'pi pi-users' },
   { to: '/quadras', label: 'Quadras', icon: 'pi pi-map-marker' },
@@ -101,24 +101,24 @@ const adminNavItems = [
 
 const coachNavItems = [
   { to: '/', label: 'Grade', icon: 'pi pi-calendar' },
+  { to: '/torneio', label: 'Torneio', icon: 'pi pi-trophy' },
   { to: '/agendamentos', label: 'Aulas', icon: 'pi pi-list' },
   { to: '/aluguel', label: 'Aluguel', icon: 'pi pi-key' },
-  { to: '/torneio', label: 'Torneio', icon: 'pi pi-trophy' },
   { to: '/historico', label: 'Histórico', icon: 'pi pi-history' },
   { to: '/alunos', label: 'Alunos & Prof.', icon: 'pi pi-users' },
 ];
 
 const studentNavItems = [
   { to: '/', label: 'Horários & Check-in', icon: 'pi pi-calendar' },
+  { to: '/torneio', label: 'Torneio', icon: 'pi pi-trophy' },
   { to: '/minhas-aulas', label: 'Minhas Aulas', icon: 'pi pi-check-circle' },
   { to: '/aluguel', label: 'Aluguel', icon: 'pi pi-key' },
-  { to: '/torneio', label: 'Torneio', icon: 'pi pi-trophy' },
 ];
 
 const publicNavItems = [
   { to: '/', label: 'Grade de Horários', icon: 'pi pi-calendar' },
-  { to: '/aluguel', label: 'Aluguel', icon: 'pi pi-key' },
   { to: '/torneio', label: 'Torneio', icon: 'pi pi-trophy' },
+  { to: '/aluguel', label: 'Aluguel', icon: 'pi pi-key' },
 ];
 
 const navItems = computed(() => {
