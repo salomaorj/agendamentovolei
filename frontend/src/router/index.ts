@@ -39,7 +39,7 @@ const router = createRouter({
       path: '/torneio',
       name: 'tournament',
       component: () => import('../views/TournamentView.vue'),
-      meta: { title: 'Torneio de Fim de Ano' },
+      meta: { title: 'Torneios' },
     },
     {
       path: '/minhas-aulas',

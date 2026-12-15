@@ -110,6 +110,13 @@ export function formatDateShortPtBR(iso: string): string {
   return ptBrShortDateFormatter.format(date);
 }
 
+export function formatDayMonthPtBR(iso: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
+  const date = parseDateISO(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  return ptBrDayMonthFormatter.format(date);
+}
+
 const brasiliaShortDateTimeFormatter = new Intl.DateTimeFormat('pt-BR', {
   timeZone: 'America/Sao_Paulo',
   day: '2-digit',
