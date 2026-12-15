@@ -474,22 +474,30 @@ export function generateDoublesGroupStage(
     tieBreakOrder: [],
   }));
 
+  const groupNameMap = new Map(groups.map((g) => [g.id, g.name]));
+  const groupMatchSeq = new Map(groups.map((g) => [g.id, 0]));
+  const turns = scheduleDoublesTwoCourts(groups);
   const matches: TournamentMatch[] = [];
-  let matchNumber = 1;
 
-  for (const group of groups) {
-    const pairs = buildRoundRobinPairs(group.entryIds);
-    pairs.forEach(([a, b], idx) => {
+  turns.forEach((turn, turnIdx) => {
+    const slot = turnIdx + 1;
+    turn.forEach((item, idxInTurn) => {
+      const seq = (groupMatchSeq.get(item.groupId) ?? 0) + 1;
+      groupMatchSeq.set(item.groupId, seq);
+      const groupName = groupNameMap.get(item.groupId) ?? item.groupId;
+
       matches.push({
-        id: `${group.id}-m-${idx + 1}`,
+        id: `${item.groupId}-m-${seq}`,
         stage: 'group',
         series: null,
         round: TournamentMatchRound.GROUP,
-        groupId: group.id,
-        matchNumber: matchNumber++,
-        label: `${group.name} · Jogo ${idx + 1}`,
-        sideAEntryIds: [a],
-        sideBEntryIds: [b],
+        groupId: item.groupId,
+        matchNumber: matches.length + 1,
+        courtNumber: idxInTurn + 1,
+        scheduleSlot: slot,
+        label: `${groupName} · Jogo ${seq}`,
+        sideAEntryIds: [item.teams[0]],
+        sideBEntryIds: [item.teams[1]],
         isBye: false,
         sets: [],
         status: TournamentMatchStatus.PENDING,
@@ -500,7 +508,7 @@ export function generateDoublesGroupStage(
         loserNextMatchSlot: null,
       });
     });
-  }
+  });
 
   return { groups, matches, status: TournamentStatus.GROUPS };
 }
@@ -536,8 +544,9 @@ export function generateDoublesKnockout(
   }
 
   const matches: TournamentMatch[] = [];
-  let nextMatchNum =
+  const initialMatchNum =
     groupMatches.reduce((max, m) => Math.max(max, m.matchNumber), 0) + 1;
+  let nextMatchNum = initialMatchNum;
 
   const allocNum = () => nextMatchNum++;
 
@@ -704,7 +713,10 @@ export function generateDoublesKnockout(
     );
   }
 
-  return { matches, status: TournamentStatus.KNOCKOUT };
+  return {
+    matches: orderKnockoutMatches(matches, initialMatchNum),
+    status: TournamentStatus.KNOCKOUT,
+  };
 }
 
 export function generateKingOfBeachGroupStage(
@@ -757,11 +769,18 @@ export function generateKingOfBeachGroupStage(
       entryIds: groupBIds,
       tieBreakOrder: [],
     };
-    const matchesA = buildKob4PlayerMatches(groupA, 1);
-    const matchesB = buildKob4PlayerMatches(groupB, 4);
+    const matchesA = buildKob4PlayerMatches(groupA, 1, 1);
+    const matchesB = buildKob4PlayerMatches(groupB, 1, 2);
+    const matches: TournamentMatch[] = [];
+    for (let r = 0; r < matchesA.length; r += 1) {
+      matchesA[r].matchNumber = matches.length + 1;
+      matches.push(matchesA[r]);
+      matchesB[r].matchNumber = matches.length + 1;
+      matches.push(matchesB[r]);
+    }
     return {
       groups: [groupA, groupB],
-      matches: [...matchesA, ...matchesB],
+      matches,
       status: TournamentStatus.GROUPS,
     };
   }
@@ -785,19 +804,22 @@ export function generateKingOfBeachGroupStage(
       [1, 2, 3, 4],
     ],
     6: [
-      [0, 1, 2, 4],
-      [0, 2, 3, 5],
-      [0, 3, 1, 5],
-      [0, 4, 2, 5],
-      [1, 2, 3, 4],
-      [1, 3, 4, 5],
+      [2, 3, 4, 5],
+      [0, 4, 1, 5],
+      [0, 2, 1, 3],
+      [2, 4, 3, 5],
+      [0, 5, 1, 4],
+      [0, 3, 1, 2],
     ],
-    7: Array.from({ length: 7 }, (_, i) => [
-      i,
-      (i + 1) % 7,
-      (i + 2) % 7,
-      (i + 4) % 7,
-    ]),
+    7: [
+      [0, 1, 2, 3],
+      [0, 4, 5, 6],
+      [1, 2, 3, 4],
+      [0, 6, 1, 5],
+      [2, 4, 3, 5],
+      [0, 2, 1, 6],
+      [3, 6, 4, 5],
+    ],
   };
 
   const pattern = schedules[ids.length];
@@ -808,6 +830,8 @@ export function generateKingOfBeachGroupStage(
     round: TournamentMatchRound.GROUP,
     groupId: 'group-A',
     matchNumber: idx + 1,
+    courtNumber: 1,
+    scheduleSlot: idx + 1,
     label: `Grupo Único · Rodada ${idx + 1}`,
     sideAEntryIds: [ids[a1], ids[a2]],
     sideBEntryIds: [ids[b1], ids[b2]],
@@ -905,6 +929,8 @@ export function propagateKnockoutResult(
     round: m.round,
     groupId: m.groupId,
     matchNumber: m.matchNumber,
+    courtNumber: m.courtNumber ?? null,
+    scheduleSlot: m.scheduleSlot ?? null,
     label: m.label,
     sideAEntryIds: [...m.sideAEntryIds],
     sideBEntryIds: [...m.sideBEntryIds],
@@ -1124,27 +1150,442 @@ function countSetWins(
   return { winsA, winsB };
 }
 
-function buildRoundRobinPairs(ids: readonly string[]): Array<[string, string]> {
+function buildGroupRounds(
+  ids: readonly string[],
+): Array<Array<[string, string]>> {
+  if (ids.length < 2) return [];
   const list = [...ids];
   if (list.length % 2 === 1) {
     list.push('__BYE__');
   }
   const n = list.length;
-  const pairs: Array<[string, string]> = [];
+  const rounds: Array<Array<[string, string]>> = [];
   const rot = list.slice(1);
 
   for (let round = 0; round < n - 1; round += 1) {
     const ring = [list[0], ...rot];
+    const roundPairs: Array<[string, string]> = [];
     for (let i = 0; i < n / 2; i += 1) {
       const a = ring[i];
       const b = ring[n - 1 - i];
       if (a !== '__BYE__' && b !== '__BYE__') {
-        pairs.push([a, b]);
+        roundPairs.push([a, b]);
       }
     }
+    rounds.push(roundPairs);
     rot.unshift(rot.pop()!);
   }
-  return pairs;
+  return rounds;
+}
+
+interface ScheduledGroupPair {
+  groupId: string;
+  groupSize: number;
+  round: number;
+  teams: [string, string];
+  used: boolean;
+}
+
+interface TwoCourtTurnEval {
+  streak3: number;
+  consecTurns: number;
+  maxTurnStreak: number;
+  soloTurns: number;
+  sameGroupTurns: number;
+  totalTurns: number;
+}
+
+function countSetOverlap(
+  a: ReadonlySet<string>,
+  b: ReadonlySet<string>,
+): number {
+  let count = 0;
+  for (const id of a) {
+    if (b.has(id)) count += 1;
+  }
+  return count;
+}
+
+function evaluateTwoCourtTurns(
+  turns: ReadonlyArray<readonly ScheduledGroupPair[]>,
+): TwoCourtTurnEval {
+  let streak3 = 0;
+  let consecTurns = 0;
+  let sameGroupTurns = 0;
+  let soloTurns = 0;
+  let maxTurnStreak = 0;
+  const streak = new Map<string, number>();
+
+  for (let t = 0; t < turns.length; t += 1) {
+    const turn = turns[t];
+    if (turn.length === 1) soloTurns += 1;
+    if (turn.length === 2 && turn[0].groupId === turn[1].groupId) {
+      sameGroupTurns += 1;
+    }
+
+    const cur = new Set<string>();
+    for (const m of turn) {
+      cur.add(m.teams[0]);
+      cur.add(m.teams[1]);
+    }
+
+    const prev = new Set<string>();
+    if (t > 0) {
+      for (const m of turns[t - 1]) {
+        prev.add(m.teams[0]);
+        prev.add(m.teams[1]);
+      }
+    }
+
+    const prev2 = new Set<string>();
+    if (t > 1) {
+      for (const m of turns[t - 2]) {
+        prev2.add(m.teams[0]);
+        prev2.add(m.teams[1]);
+      }
+    }
+
+    for (const id of cur) {
+      if (prev.has(id)) consecTurns += 1;
+      if (prev.has(id) && prev2.has(id)) streak3 += 1;
+      const nextStreak = prev.has(id) ? (streak.get(id) ?? 1) + 1 : 1;
+      streak.set(id, nextStreak);
+      if (nextStreak > maxTurnStreak) maxTurnStreak = nextStreak;
+    }
+    for (const id of streak.keys()) {
+      if (!cur.has(id)) streak.set(id, 0);
+    }
+  }
+
+  return {
+    streak3,
+    consecTurns,
+    maxTurnStreak,
+    soloTurns,
+    sameGroupTurns,
+    totalTurns: turns.length,
+  };
+}
+
+function runGreedyTwoCourts(
+  groups: readonly TournamentGroup[],
+  options: { preferCrossFirst: boolean; sameGroupWeight: number },
+): ScheduledGroupPair[][] {
+  const { preferCrossFirst, sameGroupWeight } = options;
+  const allMatches: ScheduledGroupPair[] = [];
+
+  for (const g of groups) {
+    const rounds = buildGroupRounds(g.entryIds);
+    rounds.forEach((pairs, roundIdx) => {
+      for (const pair of pairs) {
+        allMatches.push({
+          groupId: g.id,
+          groupSize: g.entryIds.length,
+          round: roundIdx,
+          teams: pair,
+          used: false,
+        });
+      }
+    });
+  }
+
+  const groupTotal = new Map<string, number>(
+    groups.map((g) => [g.id, (g.entryIds.length * (g.entryIds.length - 1)) / 2]),
+  );
+  const groupUsed = new Map<string, number>(groups.map((g) => [g.id, 0]));
+  const playCount = new Map<string, number>();
+  const lastTurn = new Map<string, number>();
+  const b2bCount = new Map<string, number>();
+
+  for (const g of groups) {
+    for (const id of g.entryIds) {
+      playCount.set(id, 0);
+      lastTurn.set(id, -999);
+      b2bCount.set(id, 0);
+    }
+  }
+
+  const turns: ScheduledGroupPair[][] = [];
+
+  while (true) {
+    const rem = allMatches.filter((m) => !m.used);
+    if (rem.length === 0) break;
+
+    const turnIdx = turns.length;
+    const prevTeams = new Set<string>();
+    if (turnIdx > 0) {
+      for (const m of turns[turnIdx - 1]) {
+        prevTeams.add(m.teams[0]);
+        prevTeams.add(m.teams[1]);
+      }
+    }
+    const prev2Teams = new Set<string>();
+    if (turnIdx > 1) {
+      for (const m of turns[turnIdx - 2]) {
+        prev2Teams.add(m.teams[0]);
+        prev2Teams.add(m.teams[1]);
+      }
+    }
+
+    const minRoundByGroup = new Map<string, number>();
+    for (const m of rem) {
+      const cur = minRoundByGroup.get(m.groupId);
+      if (cur === undefined || m.round < cur) {
+        minRoundByGroup.set(m.groupId, m.round);
+      }
+    }
+
+    const countMinRoundByGroup = new Map<string, number>();
+    for (const m of rem) {
+      if (m.round === minRoundByGroup.get(m.groupId)) {
+        countMinRoundByGroup.set(
+          m.groupId,
+          (countMinRoundByGroup.get(m.groupId) ?? 0) + 1,
+        );
+      }
+    }
+
+    const active = rem.filter((m) => {
+      const minR = minRoundByGroup.get(m.groupId) ?? 0;
+      return (
+        m.round === minR ||
+        (m.round === minR + 1 && (countMinRoundByGroup.get(m.groupId) ?? 0) < 2)
+      );
+    });
+
+    const pairCandidates: ScheduledGroupPair[][] = [];
+    for (let i = 0; i < active.length; i += 1) {
+      for (let j = i + 1; j < active.length; j += 1) {
+        const m1 = active[i];
+        const m2 = active[j];
+        if (m2.teams.includes(m1.teams[0]) || m2.teams.includes(m1.teams[1])) {
+          continue;
+        }
+        pairCandidates.push([m1, m2]);
+      }
+    }
+    if (pairCandidates.length === 0 && rem.length >= 2) {
+      for (let i = 0; i < rem.length; i += 1) {
+        for (let j = i + 1; j < rem.length; j += 1) {
+          const m1 = rem[i];
+          const m2 = rem[j];
+          if (m2.teams.includes(m1.teams[0]) || m2.teams.includes(m1.teams[1])) {
+            continue;
+          }
+          pairCandidates.push([m1, m2]);
+        }
+      }
+    }
+
+    const candidates: ScheduledGroupPair[][] =
+      pairCandidates.length > 0 ? pairCandidates : rem.map((m) => [m]);
+
+    const groupHasPair = new Map<string, boolean>();
+    for (const g of groups) {
+      const gm = rem.filter((m) => m.groupId === g.id);
+      let has = false;
+      for (let i = 0; i < gm.length && !has; i += 1) {
+        for (let j = i + 1; j < gm.length; j += 1) {
+          if (
+            !gm[j].teams.includes(gm[i].teams[0]) &&
+            !gm[j].teams.includes(gm[i].teams[1])
+          ) {
+            has = true;
+            break;
+          }
+        }
+      }
+      groupHasPair.set(g.id, has);
+    }
+
+    let bestCand = candidates[0];
+    let bestScore = Infinity;
+
+    for (const cand of candidates) {
+      const candTeams = new Set<string>();
+      for (const m of cand) {
+        candTeams.add(m.teams[0]);
+        candTeams.add(m.teams[1]);
+      }
+
+      const ov1 = countSetOverlap(prevTeams, candTeams);
+      let streak3 = 0;
+      let b2bSum = 0;
+      let maxPlayed = 0;
+      let recency = 0;
+
+      for (const id of candTeams) {
+        if (prevTeams.has(id)) {
+          if (prev2Teams.has(id)) streak3 += 1;
+          b2bSum += b2bCount.get(id) ?? 0;
+        }
+        const played = playCount.get(id) ?? 0;
+        if (played > maxPlayed) maxPlayed = played;
+        recency += 1 / (turnIdx - (lastTurn.get(id) ?? -999) + 1);
+      }
+
+      const isSameGroup =
+        cand.length === 2 && cand[0].groupId === cand[1].groupId;
+      const isSameRound = isSameGroup && cand[0].round === cand[1].round;
+
+      const candCountByGroup = new Map<string, number>();
+      for (const m of cand) {
+        candCountByGroup.set(
+          m.groupId,
+          (candCountByGroup.get(m.groupId) ?? 0) + 1,
+        );
+      }
+
+      const remAfterMatches = rem.length - cand.length;
+      const remAfterTurns = Math.ceil(remAfterMatches / 2);
+
+      let forcedRisk = 0;
+      for (const g of groups) {
+        const gTotal = groupTotal.get(g.id) ?? 0;
+        const gUsed = groupUsed.get(g.id) ?? 0;
+        const gRem = gTotal - gUsed - (candCountByGroup.get(g.id) ?? 0);
+        if (gRem <= 0) continue;
+        const gMinTurns =
+          g.entryIds.length === 3 ? gRem : Math.ceil(gRem / 2);
+        const maxNoConflictTurns = candCountByGroup.has(g.id)
+          ? Math.floor(remAfterTurns / 2)
+          : Math.ceil(remAfterTurns / 2);
+        if (gMinTurns > maxNoConflictTurns) {
+          forcedRisk += gMinTurns - maxNoConflictTurns;
+        }
+      }
+
+      let nextDeadEnd = 0;
+      if (remAfterMatches >= 2) {
+        const pool = remAfterMatches <= 20 ? rem : active;
+        let foundDisjoint = false;
+        for (let i = 0; i < pool.length && !foundDisjoint; i += 1) {
+          const a = pool[i];
+          if (cand.includes(a) || a.teams.some((t) => candTeams.has(t))) {
+            continue;
+          }
+          for (let j = i + 1; j < pool.length; j += 1) {
+            const b = pool[j];
+            if (cand.includes(b) || b.teams.some((t) => candTeams.has(t))) {
+              continue;
+            }
+            if (
+              b.teams.includes(a.teams[0]) ||
+              b.teams.includes(a.teams[1])
+            ) {
+              continue;
+            }
+            foundDisjoint = true;
+            break;
+          }
+        }
+        if (!foundDisjoint) nextDeadEnd = 1;
+      } else if (remAfterMatches === 1) {
+        const lastM = rem.find((m) => !cand.includes(m));
+        if (lastM && lastM.teams.some((t) => candTeams.has(t))) {
+          nextDeadEnd = 1;
+        }
+      }
+
+      let splitsPairable = 0;
+      if (cand.length === 2 && !isSameGroup) {
+        if (groupHasPair.get(cand[0].groupId)) splitsPairable += 1;
+        if (groupHasPair.get(cand[1].groupId)) splitsPairable += 1;
+      }
+
+      let progressSum = 0;
+      let maxProgress = 0;
+      let roundGapSum = 0;
+      for (const m of cand) {
+        const p = (groupUsed.get(m.groupId) ?? 0) / (groupTotal.get(m.groupId) ?? 1);
+        progressSum += p;
+        if (p > maxProgress) maxProgress = p;
+        roundGapSum += m.round - (minRoundByGroup.get(m.groupId) ?? 0);
+      }
+      const avgProgress = progressSum / cand.length;
+      const firstTurnBias =
+        turnIdx === 0 && preferCrossFirst ? (isSameGroup ? 2e4 : 0) : 0;
+
+      const score =
+        streak3 * 1e11 +
+        ov1 * 1e9 +
+        forcedRisk * 1e7 +
+        nextDeadEnd * 5e6 +
+        b2bSum * 1e6 +
+        maxProgress * 1e5 +
+        avgProgress * 5e4 +
+        (isSameGroup ? 0 : 1) * sameGroupWeight +
+        firstTurnBias +
+        splitsPairable * (sameGroupWeight / 2) +
+        (isSameGroup && !isSameRound ? 1 : 0) * 1e3 +
+        roundGapSum * 200 +
+        maxPlayed * 10 +
+        recency;
+
+      if (score < bestScore) {
+        bestScore = score;
+        bestCand = cand;
+      }
+    }
+
+    if (
+      bestCand.length === 2 &&
+      bestCand[0].groupId > bestCand[1].groupId
+    ) {
+      bestCand = [bestCand[1], bestCand[0]];
+    }
+
+    for (const m of bestCand) {
+      m.used = true;
+      groupUsed.set(m.groupId, (groupUsed.get(m.groupId) ?? 0) + 1);
+      for (const id of m.teams) {
+        if (prevTeams.has(id)) {
+          b2bCount.set(id, (b2bCount.get(id) ?? 0) + 1);
+        }
+        playCount.set(id, (playCount.get(id) ?? 0) + 1);
+        lastTurn.set(id, turnIdx);
+      }
+    }
+    turns.push(bestCand);
+  }
+
+  return turns;
+}
+
+function scheduleDoublesTwoCourts(
+  groups: readonly TournamentGroup[],
+): ScheduledGroupPair[][] {
+  const configs = [
+    { preferCrossFirst: false, sameGroupWeight: 1e4 },
+    { preferCrossFirst: true, sameGroupWeight: 1e4 },
+    { preferCrossFirst: false, sameGroupWeight: 2e3 },
+  ];
+
+  let bestTurns: ScheduledGroupPair[][] = [];
+  let bestEval: TwoCourtTurnEval | null = null;
+
+  for (const cfg of configs) {
+    const turns = runGreedyTwoCourts(groups, cfg);
+    const ev = evaluateTwoCourtTurns(turns);
+    if (
+      !bestEval ||
+      ev.streak3 < bestEval.streak3 ||
+      (ev.streak3 === bestEval.streak3 &&
+        ev.consecTurns < bestEval.consecTurns) ||
+      (ev.streak3 === bestEval.streak3 &&
+        ev.consecTurns === bestEval.consecTurns &&
+        ev.soloTurns < bestEval.soloTurns) ||
+      (ev.streak3 === bestEval.streak3 &&
+        ev.consecTurns === bestEval.consecTurns &&
+        ev.soloTurns === bestEval.soloTurns &&
+        ev.sameGroupTurns > bestEval.sameGroupTurns)
+    ) {
+      bestTurns = turns;
+      bestEval = ev;
+    }
+  }
+
+  return bestTurns;
 }
 
 interface SeededRef {
@@ -1249,6 +1690,8 @@ function build8Bracket(
       round: TournamentMatchRound.QF,
       groupId: null,
       matchNumber: allocNum(),
+      courtNumber: null,
+      scheduleSlot: null,
       label: `${seriesLabel} · Quartas ${idx + 1}`,
       sideAEntryIds: [a],
       sideBEntryIds: b ? [b] : [],
@@ -1272,6 +1715,8 @@ function build8Bracket(
     round: TournamentMatchRound.SF,
     groupId: null,
     matchNumber: allocNum(),
+    courtNumber: null,
+    scheduleSlot: null,
     label: `${seriesLabel} · Semifinal ${idx + 1}`,
     sideAEntryIds: [],
     sideBEntryIds: [],
@@ -1292,6 +1737,8 @@ function build8Bracket(
     round: TournamentMatchRound.THIRD_PLACE,
     groupId: null,
     matchNumber: allocNum(),
+    courtNumber: null,
+    scheduleSlot: null,
     label: `${seriesLabel} · Disputa de 3º Lugar`,
     sideAEntryIds: [],
     sideBEntryIds: [],
@@ -1312,6 +1759,8 @@ function build8Bracket(
     round: TournamentMatchRound.FINAL,
     groupId: null,
     matchNumber: allocNum(),
+    courtNumber: null,
+    scheduleSlot: null,
     label: `${seriesLabel} · Final`,
     sideAEntryIds: [],
     sideBEntryIds: [],
@@ -1351,6 +1800,8 @@ function buildSmallBracket(
         round: TournamentMatchRound.FINAL,
         groupId: null,
         matchNumber: allocNum(),
+        courtNumber: null,
+        scheduleSlot: null,
         label: `${seriesLabel} · Final`,
         sideAEntryIds: [a],
         sideBEntryIds: b ? [b] : [],
@@ -1382,6 +1833,8 @@ function buildSmallBracket(
       round: TournamentMatchRound.SF,
       groupId: null,
       matchNumber: allocNum(),
+      courtNumber: null,
+      scheduleSlot: null,
       label: `${seriesLabel} · Semifinal ${idx + 1}`,
       sideAEntryIds: [a],
       sideBEntryIds: b ? [b] : [],
@@ -1407,6 +1860,8 @@ function buildSmallBracket(
       round: TournamentMatchRound.THIRD_PLACE,
       groupId: null,
       matchNumber: allocNum(),
+      courtNumber: null,
+      scheduleSlot: null,
       label: `${seriesLabel} · Disputa de 3º Lugar`,
       sideAEntryIds: [],
       sideBEntryIds: [],
@@ -1428,6 +1883,8 @@ function buildSmallBracket(
     round: TournamentMatchRound.FINAL,
     groupId: null,
     matchNumber: allocNum(),
+    courtNumber: null,
+    scheduleSlot: null,
     label: `${seriesLabel} · Final`,
     sideAEntryIds: [],
     sideBEntryIds: [],
@@ -1453,6 +1910,7 @@ function buildSmallBracket(
 function buildKob4PlayerMatches(
   group: TournamentGroup,
   startNumber: number,
+  courtNumber = 1,
 ): TournamentMatch[] {
   const [p0, p1, p2, p3] = group.entryIds;
   const isFinal = group.stage === 'final_group';
@@ -1471,6 +1929,8 @@ function buildKob4PlayerMatches(
       : TournamentMatchRound.GROUP,
     groupId: group.id,
     matchNumber: startNumber + idx,
+    courtNumber,
+    scheduleSlot: idx + 1,
     label: `${group.name} · Rodada ${idx + 1}`,
     sideAEntryIds: [a1, a2],
     sideBEntryIds: [b1, b2],
@@ -1483,4 +1943,159 @@ function buildKob4PlayerMatches(
     loserNextMatchId: null,
     loserNextMatchSlot: null,
   }));
+}
+
+function orderKnockoutMatches(
+  matches: readonly TournamentMatch[],
+  startNumber: number,
+): TournamentMatch[] {
+  const byRound = new Map<TournamentMatchRound, TournamentMatch[]>([
+    [TournamentMatchRound.QF, []],
+    [TournamentMatchRound.SF, []],
+    [TournamentMatchRound.THIRD_PLACE, []],
+    [TournamentMatchRound.FINAL, []],
+  ]);
+
+  for (const m of matches) {
+    byRound.get(m.round)?.push(m);
+  }
+
+  const ordered: TournamentMatch[] = [];
+  let lastRealSeries: TournamentSeries | null = null;
+
+  const interleaveTwoSeries = (
+    firstList: readonly TournamentMatch[],
+    secondList: readonly TournamentMatch[],
+  ) => {
+    const lists = [firstList, secondList].filter((l) => l.length > 0);
+    if (lists.length === 0) return;
+    if (lists.length === 1) {
+      for (const m of lists[0]) {
+        ordered.push(m);
+        if (!m.isBye) lastRealSeries = m.series;
+      }
+      return;
+    }
+
+    const cursors = [0, 0];
+    const flushByes = (i: number) => {
+      while (cursors[i] < lists[i].length && lists[i][cursors[i]].isBye) {
+        ordered.push(lists[i][cursors[i]]);
+        cursors[i] += 1;
+      }
+    };
+    const remReal = (i: number) => {
+      let c = 0;
+      for (let k = cursors[i]; k < lists[i].length; k += 1) {
+        if (!lists[i][k].isBye) c += 1;
+      }
+      return c;
+    };
+
+    flushByes(0);
+    flushByes(1);
+
+    let turn = 0;
+    while (remReal(0) > 0 || remReal(1) > 0) {
+      const r0 = remReal(0);
+      const r1 = remReal(1);
+      let pick: 0 | 1;
+      if (r0 === 0) {
+        pick = 1;
+      } else if (r1 === 0) {
+        pick = 0;
+      } else if (r0 > r1 && lastRealSeries !== lists[0][cursors[0]].series) {
+        pick = 0;
+      } else if (r1 > r0 && lastRealSeries !== lists[1][cursors[1]].series) {
+        pick = 1;
+      } else if (lastRealSeries === lists[0][cursors[0]].series) {
+        pick = 1;
+      } else if (lastRealSeries === lists[1][cursors[1]].series) {
+        pick = 0;
+      } else {
+        pick = turn % 2 === 0 ? 0 : 1;
+      }
+
+      const m = lists[pick][cursors[pick]];
+      cursors[pick] += 1;
+      ordered.push(m);
+      lastRealSeries = m.series;
+      turn += 1;
+      flushByes(pick);
+    }
+
+    flushByes(0);
+    flushByes(1);
+  };
+
+  // 1. QF: Ouro & Prata interleaved
+  const qfs = byRound.get(TournamentMatchRound.QF) ?? [];
+  const ouroQfs = qfs.filter((m) => m.series === TournamentSeries.OURO);
+  const prataQfs = qfs.filter((m) => m.series === TournamentSeries.PRATA);
+  interleaveTwoSeries(ouroQfs, prataQfs);
+
+  // 2. SF: avoid Ouro 3rd place immediately following Ouro SF2 when Prata has 1 real SF and no 3rd place
+  const sfs = byRound.get(TournamentMatchRound.SF) ?? [];
+  const ouroSfs = sfs.filter((m) => m.series === TournamentSeries.OURO);
+  const prataSfs = sfs.filter((m) => m.series === TournamentSeries.PRATA);
+  const thirds = byRound.get(TournamentMatchRound.THIRD_PLACE) ?? [];
+  const ouroHasThird = thirds.some((m) => m.series === TournamentSeries.OURO);
+  const prataHasThird = thirds.some((m) => m.series === TournamentSeries.PRATA);
+  const ouroRealSfs = ouroSfs.filter((m) => !m.isBye).length;
+  const prataRealSfs = prataSfs.filter((m) => !m.isBye).length;
+
+  if (
+    ouroHasThird &&
+    !prataHasThird &&
+    prataRealSfs === 1 &&
+    ouroRealSfs === 2
+  ) {
+    for (const m of ouroSfs) {
+      ordered.push(m);
+      if (!m.isBye) lastRealSeries = m.series;
+    }
+    for (const m of prataSfs) {
+      ordered.push(m);
+      if (!m.isBye) lastRealSeries = m.series;
+    }
+  } else {
+    const first =
+      lastRealSeries === TournamentSeries.OURO && prataRealSfs > 0
+        ? prataSfs
+        : ouroSfs;
+    const second = first === ouroSfs ? prataSfs : ouroSfs;
+    interleaveTwoSeries(first, second);
+  }
+
+  // 3. THIRD_PLACE: start with the series that did not play the last real SF
+  const ouroThird = thirds.find((m) => m.series === TournamentSeries.OURO);
+  const prataThird = thirds.find((m) => m.series === TournamentSeries.PRATA);
+  if (ouroThird && prataThird) {
+    if (lastRealSeries === TournamentSeries.OURO) {
+      ordered.push(prataThird, ouroThird);
+      lastRealSeries = TournamentSeries.OURO;
+    } else {
+      ordered.push(ouroThird, prataThird);
+      lastRealSeries = TournamentSeries.PRATA;
+    }
+  } else if (ouroThird) {
+    ordered.push(ouroThird);
+    lastRealSeries = TournamentSeries.OURO;
+  } else if (prataThird) {
+    ordered.push(prataThird);
+    lastRealSeries = TournamentSeries.PRATA;
+  }
+
+  // 4. FINAL: Prata Final first, Ouro Final last
+  const finals = byRound.get(TournamentMatchRound.FINAL) ?? [];
+  const prataFinal = finals.find((m) => m.series === TournamentSeries.PRATA);
+  const ouroFinal = finals.find((m) => m.series === TournamentSeries.OURO);
+  if (prataFinal) ordered.push(prataFinal);
+  if (ouroFinal) ordered.push(ouroFinal);
+
+  let num = startNumber;
+  for (const m of ordered) {
+    m.matchNumber = m.isBye ? 0 : num++;
+  }
+  return ordered;
 }

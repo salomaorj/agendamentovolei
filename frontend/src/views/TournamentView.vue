@@ -654,6 +654,7 @@ onUnmounted(() => {
         :busy="actionBusy"
         @open-score="handleOpenScore"
         @resolve-tie="handleResolveTie"
+        @draw-groups="confirmDrawGroups"
         @draw-next-phase="confirmDrawNextPhase"
         @reset-phase="confirmResetPhase"
       />
@@ -665,6 +666,7 @@ onUnmounted(() => {
         :is-admin="isAdmin"
         :busy="actionBusy"
         @open-score="handleOpenScore"
+        @draw-next-phase="confirmDrawNextPhase"
         @reset-phase="confirmResetPhase"
       />
     </template>

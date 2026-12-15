@@ -1053,6 +1053,8 @@ export class TournamentsService implements OnApplicationBootstrap {
         round: m.round,
         groupId: m.groupId,
         matchNumber: m.matchNumber,
+        courtNumber: m.courtNumber ?? null,
+        scheduleSlot: m.scheduleSlot ?? null,
         label: m.label,
         sideAEntryIds: m.sideAEntryIds,
         sideBEntryIds: m.sideBEntryIds,

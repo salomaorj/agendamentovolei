@@ -536,6 +536,8 @@ export interface TournamentMatch {
   round: TournamentMatchRound;
   groupId: string | null;
   matchNumber: number;
+  courtNumber?: number | null;
+  scheduleSlot?: number | null;
   label: string;
   sideAEntryIds: string[];
   sideBEntryIds: string[];

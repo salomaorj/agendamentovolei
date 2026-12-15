@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, shallowRef } from 'vue';
 import Button from 'primevue/button';
 import Tag from 'primevue/tag';
 import type {
@@ -18,8 +18,11 @@ const { category, canScore, isAdmin, busy } = defineProps<{
 
 const emit = defineEmits<{
   openScore: [match: TournamentMatch];
+  drawNextPhase: [];
   resetPhase: [];
 }>();
+
+const viewMode = shallowRef<'bracket' | 'order'>('bracket');
 
 const entryMap = computed(() => {
   const map = new Map<string, TournamentEntry>();
@@ -31,6 +34,12 @@ const entryMap = computed(() => {
 
 const knockoutMatches = computed(() =>
   category.matches.filter((m) => m.stage === 'knockout'),
+);
+
+const orderedRealKnockoutMatches = computed(() =>
+  knockoutMatches.value
+    .filter((m) => !m.isBye)
+    .sort((a, b) => a.matchNumber - b.matchNumber),
 );
 
 interface BracketSeriesSection {
@@ -88,20 +97,46 @@ function canEditMatch(match: TournamentMatch): boolean {
 
 <template>
   <div class="bracket-panel">
-    <div v-if="isAdmin && category.canResetPhase" class="surface-card bracket-admin-bar">
+    <div
+      v-if="
+        isAdmin &&
+        (category.status === 'groups' ||
+          (category.status !== 'registration' && category.canResetPhase))
+      "
+      class="surface-card bracket-admin-bar"
+    >
       <span class="bracket-admin-text">
-        Chaveamento gerado a partir da classificação dos grupos.
+        {{
+          category.status === 'groups'
+            ? category.canDrawNextPhase
+              ? 'Tudo pronto para sortear o chaveamento!'
+              : 'Finalize a fase de grupos para sortear o chaveamento.'
+            : 'Chaveamento gerado a partir da classificação dos grupos.'
+        }}
       </span>
-      <Button
-        type="button"
-        label="Voltar para Grupos"
-        icon="pi pi-replay"
-        severity="secondary"
-        outlined
-        size="small"
-        :disabled="busy"
-        @click="emit('resetPhase')"
-      />
+      <div class="bracket-admin-actions">
+        <Button
+          v-if="category.status !== 'groups' && category.canResetPhase"
+          type="button"
+          label="Voltar para Grupos"
+          icon="pi pi-replay"
+          severity="secondary"
+          outlined
+          size="small"
+          :disabled="busy"
+          @click="emit('resetPhase')"
+        />
+        <Button
+          v-if="category.status === 'groups'"
+          type="button"
+          label="Sortear Mata-Mata (Ouro & Prata)"
+          icon="pi pi-sitemap"
+          size="small"
+          :disabled="!category.canDrawNextPhase || busy"
+          :loading="busy"
+          @click="emit('drawNextPhase')"
+        />
+      </div>
     </div>
 
     <div v-if="seriesSections.length === 0" class="surface-card">
@@ -114,277 +149,425 @@ function canEditMatch(match: TournamentMatch): boolean {
       </div>
     </div>
 
-    <section
-      v-for="sec in seriesSections"
-      :key="sec.series"
-      class="surface-card series-card"
-      :class="`is-${sec.series}`"
-    >
-      <div class="series-header">
-        <h3 class="series-title">
-          <i class="pi pi-trophy series-icon" aria-hidden="true" />
-          {{ sec.title }}
-        </h3>
-        <Tag
-          :value="sec.series === 'ouro' ? 'Melhores dos grupos' : 'Repescagem'"
-          :severity="sec.series === 'ouro' ? 'warn' : 'info'"
-        />
-      </div>
-
-      <div class="bracket-columns">
-        <!-- Quartas de Final -->
-        <div v-if="sec.qfs.length > 0" class="bracket-col">
-          <div class="bracket-col-title">Quartas de Final</div>
-          <div class="bracket-col-matches">
-            <article
-              v-for="match in sec.qfs"
-              :key="match.id"
-              class="ko-match-card"
-              :class="{ 'is-completed': match.status === 'completed' }"
-            >
-              <div class="ko-match-top">
-                <span class="ko-match-label">{{ match.label }}</span>
-                <Tag
-                  v-if="match.isBye"
-                  value="BYE"
-                  severity="secondary"
-                />
-              </div>
-
-              <div
-                class="ko-team-row"
-                :class="{ 'is-winner': match.winnerSide === 'A' }"
-              >
-                <span class="ko-team-name">
-                  {{ formatSide(match.sideAEntryIds, match.isBye, false) }}
-                </span>
-                <span class="ko-team-score tabular-nums">
-                  <span v-for="(s, idx) in match.sets" :key="idx" class="set-chip">
-                    {{ s.scoreA }}
-                  </span>
-                </span>
-              </div>
-
-              <div
-                class="ko-team-row"
-                :class="{ 'is-winner': match.winnerSide === 'B' }"
-              >
-                <span class="ko-team-name">
-                  {{ formatSide(match.sideBEntryIds, match.isBye, true) }}
-                </span>
-                <span class="ko-team-score tabular-nums">
-                  <span v-for="(s, idx) in match.sets" :key="idx" class="set-chip">
-                    {{ s.scoreB }}
-                  </span>
-                </span>
-              </div>
-
-              <div v-if="canEditMatch(match)" class="ko-match-footer">
-                <Button
-                  type="button"
-                  :label="match.status === 'completed' ? 'Editar' : 'Placar'"
-                  icon="pi pi-sliders-h"
-                  severity="secondary"
-                  outlined
-                  size="small"
-                  @click="emit('openScore', match)"
-                />
-              </div>
-            </article>
-          </div>
-        </div>
-
-        <!-- Semifinais -->
-        <div v-if="sec.sfs.length > 0" class="bracket-col">
-          <div class="bracket-col-title">Semifinais</div>
-          <div class="bracket-col-matches">
-            <article
-              v-for="match in sec.sfs"
-              :key="match.id"
-              class="ko-match-card"
-              :class="{ 'is-completed': match.status === 'completed' }"
-            >
-              <div class="ko-match-top">
-                <span class="ko-match-label">{{ match.label }}</span>
-                <Tag
-                  v-if="match.isBye"
-                  value="BYE"
-                  severity="secondary"
-                />
-              </div>
-
-              <div
-                class="ko-team-row"
-                :class="{ 'is-winner': match.winnerSide === 'A' }"
-              >
-                <span class="ko-team-name">
-                  {{ formatSide(match.sideAEntryIds, match.isBye, false) }}
-                </span>
-                <span class="ko-team-score tabular-nums">
-                  <span v-for="(s, idx) in match.sets" :key="idx" class="set-chip">
-                    {{ s.scoreA }}
-                  </span>
-                </span>
-              </div>
-
-              <div
-                class="ko-team-row"
-                :class="{ 'is-winner': match.winnerSide === 'B' }"
-              >
-                <span class="ko-team-name">
-                  {{ formatSide(match.sideBEntryIds, match.isBye, true) }}
-                </span>
-                <span class="ko-team-score tabular-nums">
-                  <span v-for="(s, idx) in match.sets" :key="idx" class="set-chip">
-                    {{ s.scoreB }}
-                  </span>
-                </span>
-              </div>
-
-              <div v-if="canEditMatch(match)" class="ko-match-footer">
-                <Button
-                  type="button"
-                  :label="match.status === 'completed' ? 'Editar' : 'Placar'"
-                  icon="pi pi-sliders-h"
-                  severity="secondary"
-                  outlined
-                  size="small"
-                  @click="emit('openScore', match)"
-                />
-              </div>
-            </article>
-          </div>
-        </div>
-
-        <!-- Final & 3º Lugar -->
-        <div class="bracket-col">
-          <div class="bracket-col-title">Finais</div>
-          <div class="bracket-col-matches">
-            <article
-              v-if="sec.finalMatch"
-              class="ko-match-card is-final-match"
-              :class="{ 'is-completed': sec.finalMatch.status === 'completed' }"
-            >
-              <div class="ko-match-top">
-                <span class="ko-match-label">{{ sec.finalMatch.label }}</span>
-                <Tag value="Final" severity="warn" />
-              </div>
-
-              <div
-                class="ko-team-row"
-                :class="{ 'is-winner': sec.finalMatch.winnerSide === 'A' }"
-              >
-                <span class="ko-team-name">
-                  {{ formatSide(sec.finalMatch.sideAEntryIds, false, false) }}
-                </span>
-                <span class="ko-team-score tabular-nums">
-                  <span
-                    v-for="(s, idx) in sec.finalMatch.sets"
-                    :key="idx"
-                    class="set-chip"
-                  >
-                    {{ s.scoreA }}
-                  </span>
-                </span>
-              </div>
-
-              <div
-                class="ko-team-row"
-                :class="{ 'is-winner': sec.finalMatch.winnerSide === 'B' }"
-              >
-                <span class="ko-team-name">
-                  {{ formatSide(sec.finalMatch.sideBEntryIds, false, true) }}
-                </span>
-                <span class="ko-team-score tabular-nums">
-                  <span
-                    v-for="(s, idx) in sec.finalMatch.sets"
-                    :key="idx"
-                    class="set-chip"
-                  >
-                    {{ s.scoreB }}
-                  </span>
-                </span>
-              </div>
-
-              <div v-if="canEditMatch(sec.finalMatch)" class="ko-match-footer">
-                <Button
-                  type="button"
-                  :label="
-                    sec.finalMatch.status === 'completed' ? 'Editar' : 'Placar'
-                  "
-                  icon="pi pi-sliders-h"
-                  severity="secondary"
-                  outlined
-                  size="small"
-                  @click="emit('openScore', sec.finalMatch)"
-                />
-              </div>
-            </article>
-
-            <article
-              v-if="sec.thirdMatch"
-              class="ko-match-card"
-              :class="{ 'is-completed': sec.thirdMatch.status === 'completed' }"
-            >
-              <div class="ko-match-top">
-                <span class="ko-match-label">{{ sec.thirdMatch.label }}</span>
-                <Tag value="3º Lugar" severity="secondary" />
-              </div>
-
-              <div
-                class="ko-team-row"
-                :class="{ 'is-winner': sec.thirdMatch.winnerSide === 'A' }"
-              >
-                <span class="ko-team-name">
-                  {{ formatSide(sec.thirdMatch.sideAEntryIds, false, false) }}
-                </span>
-                <span class="ko-team-score tabular-nums">
-                  <span
-                    v-for="(s, idx) in sec.thirdMatch.sets"
-                    :key="idx"
-                    class="set-chip"
-                  >
-                    {{ s.scoreA }}
-                  </span>
-                </span>
-              </div>
-
-              <div
-                class="ko-team-row"
-                :class="{ 'is-winner': sec.thirdMatch.winnerSide === 'B' }"
-              >
-                <span class="ko-team-name">
-                  {{ formatSide(sec.thirdMatch.sideBEntryIds, false, true) }}
-                </span>
-                <span class="ko-team-score tabular-nums">
-                  <span
-                    v-for="(s, idx) in sec.thirdMatch.sets"
-                    :key="idx"
-                    class="set-chip"
-                  >
-                    {{ s.scoreB }}
-                  </span>
-                </span>
-              </div>
-
-              <div v-if="canEditMatch(sec.thirdMatch)" class="ko-match-footer">
-                <Button
-                  type="button"
-                  :label="
-                    sec.thirdMatch.status === 'completed' ? 'Editar' : 'Placar'
-                  "
-                  icon="pi pi-sliders-h"
-                  severity="secondary"
-                  outlined
-                  size="small"
-                  @click="emit('openScore', sec.thirdMatch)"
-                />
-              </div>
-            </article>
-          </div>
+    <template v-else>
+      <div class="bracket-view-bar">
+        <div
+          class="page-tabs compact-tabs"
+          role="tablist"
+          aria-label="Modo de visualização do mata-mata"
+        >
+          <button
+            type="button"
+            role="tab"
+            class="page-tab"
+            :class="{ active: viewMode === 'bracket' }"
+            :aria-selected="viewMode === 'bracket'"
+            @click="viewMode = 'bracket'"
+          >
+            <i class="pi pi-sitemap" aria-hidden="true" />
+            <span>Chaveamento</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            class="page-tab"
+            :class="{ active: viewMode === 'order' }"
+            :aria-selected="viewMode === 'order'"
+            @click="viewMode = 'order'"
+          >
+            <i class="pi pi-sort-numeric-down" aria-hidden="true" />
+            <span>Ordem dos Jogos</span>
+          </button>
         </div>
       </div>
-    </section>
+
+      <template v-if="viewMode === 'bracket'">
+        <section
+          v-for="sec in seriesSections"
+          :key="sec.series"
+          class="surface-card series-card"
+          :class="`is-${sec.series}`"
+        >
+          <div class="series-header">
+            <h3 class="series-title">
+              <i class="pi pi-trophy series-icon" aria-hidden="true" />
+              {{ sec.title }}
+            </h3>
+            <Tag
+              :value="sec.series === 'ouro' ? 'Melhores dos grupos' : 'Repescagem'"
+              :severity="sec.series === 'ouro' ? 'warn' : 'info'"
+            />
+          </div>
+
+          <div class="bracket-columns">
+            <!-- Quartas de Final -->
+            <div v-if="sec.qfs.length > 0" class="bracket-col">
+              <div class="bracket-col-title">Quartas de Final</div>
+              <div class="bracket-col-matches">
+                <article
+                  v-for="match in sec.qfs"
+                  :key="match.id"
+                  class="ko-match-card"
+                  :class="{ 'is-completed': match.status === 'completed' }"
+                >
+                  <div class="ko-match-top">
+                    <div class="ko-match-label-group">
+                      <span
+                        v-if="!match.isBye && match.matchNumber > 0"
+                        class="match-order-badge tabular-nums"
+                      >
+                        #{{ match.matchNumber }}
+                      </span>
+                      <span class="ko-match-label">{{ match.label }}</span>
+                    </div>
+                    <Tag
+                      v-if="match.isBye"
+                      value="BYE"
+                      severity="secondary"
+                    />
+                  </div>
+
+                  <div
+                    class="ko-team-row"
+                    :class="{ 'is-winner': match.winnerSide === 'A' }"
+                  >
+                    <span class="ko-team-name">
+                      {{ formatSide(match.sideAEntryIds, match.isBye, false) }}
+                    </span>
+                    <span class="ko-team-score tabular-nums">
+                      <span v-for="(s, idx) in match.sets" :key="idx" class="set-chip">
+                        {{ s.scoreA }}
+                      </span>
+                    </span>
+                  </div>
+
+                  <div
+                    class="ko-team-row"
+                    :class="{ 'is-winner': match.winnerSide === 'B' }"
+                  >
+                    <span class="ko-team-name">
+                      {{ formatSide(match.sideBEntryIds, match.isBye, true) }}
+                    </span>
+                    <span class="ko-team-score tabular-nums">
+                      <span v-for="(s, idx) in match.sets" :key="idx" class="set-chip">
+                        {{ s.scoreB }}
+                      </span>
+                    </span>
+                  </div>
+
+                  <div v-if="canEditMatch(match)" class="ko-match-footer">
+                    <Button
+                      type="button"
+                      :label="match.status === 'completed' ? 'Editar' : 'Placar'"
+                      icon="pi pi-sliders-h"
+                      severity="secondary"
+                      outlined
+                      size="small"
+                      @click="emit('openScore', match)"
+                    />
+                  </div>
+                </article>
+              </div>
+            </div>
+
+            <!-- Semifinais -->
+            <div v-if="sec.sfs.length > 0" class="bracket-col">
+              <div class="bracket-col-title">Semifinais</div>
+              <div class="bracket-col-matches">
+                <article
+                  v-for="match in sec.sfs"
+                  :key="match.id"
+                  class="ko-match-card"
+                  :class="{ 'is-completed': match.status === 'completed' }"
+                >
+                  <div class="ko-match-top">
+                    <div class="ko-match-label-group">
+                      <span
+                        v-if="!match.isBye && match.matchNumber > 0"
+                        class="match-order-badge tabular-nums"
+                      >
+                        #{{ match.matchNumber }}
+                      </span>
+                      <span class="ko-match-label">{{ match.label }}</span>
+                    </div>
+                    <Tag
+                      v-if="match.isBye"
+                      value="BYE"
+                      severity="secondary"
+                    />
+                  </div>
+
+                  <div
+                    class="ko-team-row"
+                    :class="{ 'is-winner': match.winnerSide === 'A' }"
+                  >
+                    <span class="ko-team-name">
+                      {{ formatSide(match.sideAEntryIds, match.isBye, false) }}
+                    </span>
+                    <span class="ko-team-score tabular-nums">
+                      <span v-for="(s, idx) in match.sets" :key="idx" class="set-chip">
+                        {{ s.scoreA }}
+                      </span>
+                    </span>
+                  </div>
+
+                  <div
+                    class="ko-team-row"
+                    :class="{ 'is-winner': match.winnerSide === 'B' }"
+                  >
+                    <span class="ko-team-name">
+                      {{ formatSide(match.sideBEntryIds, match.isBye, true) }}
+                    </span>
+                    <span class="ko-team-score tabular-nums">
+                      <span v-for="(s, idx) in match.sets" :key="idx" class="set-chip">
+                        {{ s.scoreB }}
+                      </span>
+                    </span>
+                  </div>
+
+                  <div v-if="canEditMatch(match)" class="ko-match-footer">
+                    <Button
+                      type="button"
+                      :label="match.status === 'completed' ? 'Editar' : 'Placar'"
+                      icon="pi pi-sliders-h"
+                      severity="secondary"
+                      outlined
+                      size="small"
+                      @click="emit('openScore', match)"
+                    />
+                  </div>
+                </article>
+              </div>
+            </div>
+
+            <!-- Final & 3º Lugar -->
+            <div class="bracket-col">
+              <div class="bracket-col-title">Finais</div>
+              <div class="bracket-col-matches">
+                <article
+                  v-if="sec.finalMatch"
+                  class="ko-match-card is-final-match"
+                  :class="{ 'is-completed': sec.finalMatch.status === 'completed' }"
+                >
+                  <div class="ko-match-top">
+                    <div class="ko-match-label-group">
+                      <span
+                        v-if="!sec.finalMatch.isBye && sec.finalMatch.matchNumber > 0"
+                        class="match-order-badge tabular-nums"
+                      >
+                        #{{ sec.finalMatch.matchNumber }}
+                      </span>
+                      <span class="ko-match-label">{{ sec.finalMatch.label }}</span>
+                    </div>
+                    <Tag value="Final" severity="warn" />
+                  </div>
+
+                  <div
+                    class="ko-team-row"
+                    :class="{ 'is-winner': sec.finalMatch.winnerSide === 'A' }"
+                  >
+                    <span class="ko-team-name">
+                      {{ formatSide(sec.finalMatch.sideAEntryIds, false, false) }}
+                    </span>
+                    <span class="ko-team-score tabular-nums">
+                      <span
+                        v-for="(s, idx) in sec.finalMatch.sets"
+                        :key="idx"
+                        class="set-chip"
+                      >
+                        {{ s.scoreA }}
+                      </span>
+                    </span>
+                  </div>
+
+                  <div
+                    class="ko-team-row"
+                    :class="{ 'is-winner': sec.finalMatch.winnerSide === 'B' }"
+                  >
+                    <span class="ko-team-name">
+                      {{ formatSide(sec.finalMatch.sideBEntryIds, false, true) }}
+                    </span>
+                    <span class="ko-team-score tabular-nums">
+                      <span
+                        v-for="(s, idx) in sec.finalMatch.sets"
+                        :key="idx"
+                        class="set-chip"
+                      >
+                        {{ s.scoreB }}
+                      </span>
+                    </span>
+                  </div>
+
+                  <div v-if="canEditMatch(sec.finalMatch)" class="ko-match-footer">
+                    <Button
+                      type="button"
+                      :label="
+                        sec.finalMatch.status === 'completed' ? 'Editar' : 'Placar'
+                      "
+                      icon="pi pi-sliders-h"
+                      severity="secondary"
+                      outlined
+                      size="small"
+                      @click="emit('openScore', sec.finalMatch)"
+                    />
+                  </div>
+                </article>
+
+                <article
+                  v-if="sec.thirdMatch"
+                  class="ko-match-card"
+                  :class="{ 'is-completed': sec.thirdMatch.status === 'completed' }"
+                >
+                  <div class="ko-match-top">
+                    <div class="ko-match-label-group">
+                      <span
+                        v-if="!sec.thirdMatch.isBye && sec.thirdMatch.matchNumber > 0"
+                        class="match-order-badge tabular-nums"
+                      >
+                        #{{ sec.thirdMatch.matchNumber }}
+                      </span>
+                      <span class="ko-match-label">{{ sec.thirdMatch.label }}</span>
+                    </div>
+                    <Tag value="3º Lugar" severity="secondary" />
+                  </div>
+
+                  <div
+                    class="ko-team-row"
+                    :class="{ 'is-winner': sec.thirdMatch.winnerSide === 'A' }"
+                  >
+                    <span class="ko-team-name">
+                      {{ formatSide(sec.thirdMatch.sideAEntryIds, false, false) }}
+                    </span>
+                    <span class="ko-team-score tabular-nums">
+                      <span
+                        v-for="(s, idx) in sec.thirdMatch.sets"
+                        :key="idx"
+                        class="set-chip"
+                      >
+                        {{ s.scoreA }}
+                      </span>
+                    </span>
+                  </div>
+
+                  <div
+                    class="ko-team-row"
+                    :class="{ 'is-winner': sec.thirdMatch.winnerSide === 'B' }"
+                  >
+                    <span class="ko-team-name">
+                      {{ formatSide(sec.thirdMatch.sideBEntryIds, false, true) }}
+                    </span>
+                    <span class="ko-team-score tabular-nums">
+                      <span
+                        v-for="(s, idx) in sec.thirdMatch.sets"
+                        :key="idx"
+                        class="set-chip"
+                      >
+                        {{ s.scoreB }}
+                      </span>
+                    </span>
+                  </div>
+
+                  <div v-if="canEditMatch(sec.thirdMatch)" class="ko-match-footer">
+                    <Button
+                      type="button"
+                      :label="
+                        sec.thirdMatch.status === 'completed' ? 'Editar' : 'Placar'
+                      "
+                      icon="pi pi-sliders-h"
+                      severity="secondary"
+                      outlined
+                      size="small"
+                      @click="emit('openScore', sec.thirdMatch)"
+                    />
+                  </div>
+                </article>
+              </div>
+            </div>
+          </div>
+        </section>
+      </template>
+
+      <section v-else class="surface-card series-card">
+        <div class="series-header">
+          <h3 class="series-title">
+            <i class="pi pi-sort-numeric-down series-icon" aria-hidden="true" />
+            Ordem dos Jogos — Mata-Mata
+          </h3>
+          <span class="ordered-count tabular-nums">
+            {{ orderedRealKnockoutMatches.length }}
+            {{ orderedRealKnockoutMatches.length === 1 ? 'jogo' : 'jogos' }}
+          </span>
+        </div>
+
+        <div class="ko-order-grid">
+          <article
+            v-for="match in orderedRealKnockoutMatches"
+            :key="match.id"
+            class="ko-match-card"
+            :class="{
+              'is-final-match': match.round === 'final',
+              'is-completed': match.status === 'completed',
+            }"
+          >
+            <div class="ko-match-top">
+              <div class="ko-match-label-group">
+                <span
+                  v-if="match.matchNumber > 0"
+                  class="match-order-badge tabular-nums"
+                >
+                  #{{ match.matchNumber }}
+                </span>
+                <span class="ko-match-label">{{ match.label }}</span>
+              </div>
+              <Tag
+                :value="match.series === 'ouro' ? 'Ouro' : 'Prata'"
+                :severity="match.series === 'ouro' ? 'warn' : 'info'"
+              />
+            </div>
+
+            <div
+              class="ko-team-row"
+              :class="{ 'is-winner': match.winnerSide === 'A' }"
+            >
+              <span class="ko-team-name">
+                {{ formatSide(match.sideAEntryIds, false, false) }}
+              </span>
+              <span class="ko-team-score tabular-nums">
+                <span v-for="(s, idx) in match.sets" :key="idx" class="set-chip">
+                  {{ s.scoreA }}
+                </span>
+              </span>
+            </div>
+
+            <div
+              class="ko-team-row"
+              :class="{ 'is-winner': match.winnerSide === 'B' }"
+            >
+              <span class="ko-team-name">
+                {{ formatSide(match.sideBEntryIds, false, true) }}
+              </span>
+              <span class="ko-team-score tabular-nums">
+                <span v-for="(s, idx) in match.sets" :key="idx" class="set-chip">
+                  {{ s.scoreB }}
+                </span>
+              </span>
+            </div>
+
+            <div v-if="canEditMatch(match)" class="ko-match-footer">
+              <Button
+                type="button"
+                :label="match.status === 'completed' ? 'Editar' : 'Placar'"
+                icon="pi pi-sliders-h"
+                severity="secondary"
+                outlined
+                size="small"
+                @click="emit('openScore', match)"
+              />
+            </div>
+          </article>
+        </div>
+      </section>
+    </template>
   </div>
 </template>
 
@@ -408,6 +591,31 @@ function canEditMatch(match: TournamentMatch): boolean {
   font-size: 0.84rem;
   color: var(--ink-700);
   font-weight: 600;
+}
+
+.bracket-admin-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.bracket-view-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.compact-tabs {
+  margin-bottom: 0;
+}
+
+.ordered-count {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--ink-500);
 }
 
 .series-card {
@@ -456,6 +664,12 @@ function canEditMatch(match: TournamentMatch): boolean {
   align-items: start;
 }
 
+.ko-order-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 0.7rem;
+}
+
 .bracket-col {
   display: flex;
   flex-direction: column;
@@ -496,6 +710,25 @@ function canEditMatch(match: TournamentMatch): boolean {
   align-items: center;
   justify-content: space-between;
   gap: 0.4rem;
+}
+
+.ko-match-label-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.match-order-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.08rem 0.4rem;
+  border-radius: 6px;
+  background: rgba(20, 45, 76, 0.08);
+  color: var(--ink-700);
+  font-size: 0.72rem;
+  font-weight: 800;
+  flex-shrink: 0;
 }
 
 .ko-match-label {

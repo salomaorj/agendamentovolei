@@ -467,4 +467,306 @@ describe('tournament-engine', () => {
       }
     });
   });
+
+  describe('ordenação de jogos em 2 quadras evitando confrontos consecutivos', () => {
+    function measureLinearContinuity(matches: readonly TournamentMatch[]) {
+      let consecutiveOverlaps = 0;
+      let maxStreak = 0;
+      const streak = new Map<string, number>();
+
+      for (let i = 0; i < matches.length; i += 1) {
+        const cur = [
+          ...matches[i].sideAEntryIds,
+          ...matches[i].sideBEntryIds,
+        ];
+        const prev =
+          i > 0
+            ? [...matches[i - 1].sideAEntryIds, ...matches[i - 1].sideBEntryIds]
+            : [];
+
+        for (const id of cur) {
+          if (prev.includes(id)) consecutiveOverlaps += 1;
+          const s = prev.includes(id) ? (streak.get(id) ?? 1) + 1 : 1;
+          streak.set(id, s);
+          if (s > maxStreak) maxStreak = s;
+        }
+        for (const id of streak.keys()) {
+          if (!cur.includes(id)) streak.set(id, 0);
+        }
+      }
+
+      return { consecutiveOverlaps, maxStreak };
+    }
+
+    function analyzeTwoCourtSlots(matches: readonly TournamentMatch[]) {
+      const bySlot = new Map<number, TournamentMatch[]>();
+      for (const m of matches) {
+        expect(m.scheduleSlot).toBeTypeOf('number');
+        const slot = m.scheduleSlot!;
+        const list = bySlot.get(slot) ?? [];
+        list.push(m);
+        bySlot.set(slot, list);
+      }
+
+      const slotKeys = [...bySlot.keys()].sort((a, b) => a - b);
+      expect(slotKeys).toEqual(
+        Array.from({ length: slotKeys.length }, (_, i) => i + 1),
+      );
+
+      const turns = slotKeys.map((slot) => {
+        const list = bySlot.get(slot)!;
+        expect(list.length).toBeGreaterThanOrEqual(1);
+        expect(list.length).toBeLessThanOrEqual(2);
+        const courts = list.map((m) => m.courtNumber).sort((a, b) => a! - b!);
+        expect(courts).toEqual(list.length === 2 ? [1, 2] : [1]);
+
+        if (list.length === 2) {
+          const p0 = new Set([
+            ...list[0].sideAEntryIds,
+            ...list[0].sideBEntryIds,
+          ]);
+          const p1 = [...list[1].sideAEntryIds, ...list[1].sideBEntryIds];
+          for (const id of p1) {
+            expect(p0.has(id)).toBe(false);
+          }
+        }
+        return list;
+      });
+
+      let consecTurns = 0;
+      let maxTurnStreak = 0;
+      let sameGroupFullTurns = 0;
+      let fullTurns = 0;
+      const streak = new Map<string, number>();
+
+      for (let t = 0; t < turns.length; t += 1) {
+        const turn = turns[t];
+        if (turn.length === 2) {
+          fullTurns += 1;
+          if (turn[0].groupId && turn[0].groupId === turn[1].groupId) {
+            sameGroupFullTurns += 1;
+          }
+        }
+
+        const cur = new Set<string>();
+        for (const m of turn) {
+          for (const id of m.sideAEntryIds) cur.add(id);
+          for (const id of m.sideBEntryIds) cur.add(id);
+        }
+
+        const prev = new Set<string>();
+        if (t > 0) {
+          for (const m of turns[t - 1]) {
+            for (const id of m.sideAEntryIds) prev.add(id);
+            for (const id of m.sideBEntryIds) prev.add(id);
+          }
+        }
+
+        for (const id of cur) {
+          if (prev.has(id)) consecTurns += 1;
+          const nextS = prev.has(id) ? (streak.get(id) ?? 1) + 1 : 1;
+          streak.set(id, nextS);
+          if (nextS > maxTurnStreak) maxTurnStreak = nextS;
+        }
+        for (const id of streak.keys()) {
+          if (!cur.has(id)) streak.set(id, 0);
+        }
+      }
+
+      return {
+        turns,
+        consecTurns,
+        maxTurnStreak,
+        sameGroupFullTurns,
+        fullTurns,
+      };
+    }
+
+    it('duplas na fase de grupos: preenche 2 quadras sem conflito físico, prioriza mesmo grupo e evita rodadas consecutivas', () => {
+      for (const n of [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 20]) {
+        const entries = makeEntries(n);
+        const { groups, matches } = generateDoublesGroupStage(
+          entries,
+          deterministicRng,
+        );
+
+        const expectedTotal = groups.reduce(
+          (sum, g) => sum + (g.entryIds.length * (g.entryIds.length - 1)) / 2,
+          0,
+        );
+        expect(matches).toHaveLength(expectedTotal);
+        expect(matches.map((m) => m.matchNumber)).toEqual(
+          Array.from({ length: expectedTotal }, (_, i) => i + 1),
+        );
+
+        for (const g of groups) {
+          const gMatches = matches.filter((m) => m.groupId === g.id);
+          const expectedGroupCount =
+            (g.entryIds.length * (g.entryIds.length - 1)) / 2;
+          expect(gMatches).toHaveLength(expectedGroupCount);
+
+          const uniquePairKeys = new Set(
+            gMatches.map((m) =>
+              [m.sideAEntryIds[0], m.sideBEntryIds[0]].sort().join('|'),
+            ),
+          );
+          expect(uniquePairKeys.size).toBe(expectedGroupCount);
+
+          const indices = gMatches.map((m) => Number(m.id.split('-m-')[1]));
+          expect(indices).toEqual(
+            Array.from({ length: expectedGroupCount }, (_, i) => i + 1),
+          );
+        }
+
+        const stats = analyzeTwoCourtSlots(matches);
+
+        if ([8, 10, 12, 13, 14, 15, 16, 20].includes(n)) {
+          expect(stats.consecTurns).toBe(0);
+          expect(stats.maxTurnStreak).toBe(1);
+        } else if (n === 9 || n === 11) {
+          expect(stats.maxTurnStreak).toBeLessThanOrEqual(2);
+        }
+
+        if ([4, 5, 8, 9, 10, 16, 20].includes(n)) {
+          expect(stats.sameGroupFullTurns).toBe(stats.fullTurns);
+        } else if (n === 14) {
+          expect(stats.turns).toHaveLength(9);
+          expect(stats.sameGroupFullTurns).toBe(6);
+        } else if (n === 13) {
+          expect(stats.turns).toHaveLength(8);
+          expect(stats.sameGroupFullTurns).toBe(3);
+        } else if (n === 15) {
+          expect(stats.turns).toHaveLength(11);
+          expect(stats.sameGroupFullTurns).toBeGreaterThanOrEqual(7);
+        }
+      }
+    });
+
+    it('Rei da Praia: coloca Grupo A na Quadra 1 e Grupo B na Quadra 2 simultaneamente para 8 jogadores e mantém Quadra 1 para 4..7', () => {
+      const res8 = generateKingOfBeachGroupStage(
+        makeEntries(8, 'K'),
+        deterministicRng,
+      );
+      expect(res8.matches.map((m) => m.matchNumber)).toEqual([1, 2, 3, 4, 5, 6]);
+      expect(measureLinearContinuity(res8.matches)).toEqual({
+        consecutiveOverlaps: 0,
+        maxStreak: 1,
+      });
+
+      const stats8 = analyzeTwoCourtSlots(res8.matches);
+      expect(stats8.turns).toHaveLength(3);
+      for (const turn of stats8.turns) {
+        expect(turn).toHaveLength(2);
+        expect(turn[0].groupId).toBe('group-A');
+        expect(turn[0].courtNumber).toBe(1);
+        expect(turn[1].groupId).toBe('group-B');
+        expect(turn[1].courtNumber).toBe(2);
+      }
+
+      for (const n of [4, 5, 6, 7]) {
+        const res = generateKingOfBeachGroupStage(
+          makeEntries(n, 'K'),
+          deterministicRng,
+        );
+        expect(res.matches.every((m) => m.courtNumber === 1)).toBe(true);
+        expect(res.matches.map((m) => m.scheduleSlot)).toEqual(
+          Array.from({ length: res.matches.length }, (_, i) => i + 1),
+        );
+        if (n === 6) {
+          const cont6 = measureLinearContinuity(res.matches);
+          expect(cont6.consecutiveOverlaps).toBe(10);
+          expect(cont6.maxStreak).toBeLessThanOrEqual(2);
+        } else if (n === 7) {
+          const cont7 = measureLinearContinuity(res.matches);
+          expect(cont7.consecutiveOverlaps).toBe(6);
+          expect(cont7.maxStreak).toBeLessThanOrEqual(2);
+        }
+      }
+    });
+
+    it('mata-mata: ordena QF -> SF -> 3º Lugar -> Final sem jogos dependentes consecutivos', () => {
+      const roundOrder: Record<TournamentMatchRound, number> = {
+        [TournamentMatchRound.GROUP]: 0,
+        [TournamentMatchRound.QF]: 1,
+        [TournamentMatchRound.SF]: 2,
+        [TournamentMatchRound.THIRD_PLACE]: 3,
+        [TournamentMatchRound.FINAL]: 4,
+        [TournamentMatchRound.KOB_FINAL]: 5,
+      };
+
+      for (const n of [16, 14, 10, 8, 7]) {
+        const entries = makeEntries(n);
+        const { groups, matches: groupMatches } = generateDoublesGroupStage(
+          entries,
+          deterministicRng,
+        );
+        const completedGroups = groupMatches.map((m, idx) => {
+          m.sets = [{ scoreA: 18, scoreB: (idx % 10) + 4 }];
+          m.status = TournamentMatchStatus.COMPLETED;
+          m.winnerSide = 'A';
+          return m;
+        });
+
+        const { matches: koMatches } = generateDoublesKnockout(
+          groups,
+          entries,
+          completedGroups,
+          deterministicRng,
+        );
+
+        const realMatches = koMatches
+          .filter((m) => !m.isBye)
+          .sort((a, b) => a.matchNumber - b.matchNumber);
+
+        // Sequencial a partir de groupMatches.length + 1
+        expect(realMatches.map((m) => m.matchNumber)).toEqual(
+          Array.from(
+            { length: realMatches.length },
+            (_, idx) => groupMatches.length + 1 + idx,
+          ),
+        );
+
+        // BYEs com matchNumber 0
+        for (const bye of koMatches.filter((m) => m.isBye)) {
+          expect(bye.matchNumber).toBe(0);
+        }
+
+        // Ordem de rodadas QF -> SF -> THIRD_PLACE -> FINAL
+        for (let i = 0; i < realMatches.length - 1; i += 1) {
+          expect(roundOrder[realMatches[i].round]).toBeLessThanOrEqual(
+            roundOrder[realMatches[i + 1].round],
+          );
+
+          // Nenhuma transição consecutiva entre um jogo real e seu próximo destino
+          expect(realMatches[i].nextMatchId).not.toBe(realMatches[i + 1].id);
+          expect(realMatches[i].loserNextMatchId).not.toBe(
+            realMatches[i + 1].id,
+          );
+        }
+
+        // Ordem relativa qf-1..4 e sf-1..2 preservada em cada série
+        for (const series of [TournamentSeries.OURO, TournamentSeries.PRATA]) {
+          const qfIndices = koMatches
+            .filter(
+              (m) =>
+                m.series === series && m.round === TournamentMatchRound.QF,
+            )
+            .map((m) => Number(m.id.split('-qf-')[1]));
+          expect(qfIndices).toEqual(
+            [...qfIndices].sort((a, b) => a - b),
+          );
+
+          const sfIndices = koMatches
+            .filter(
+              (m) =>
+                m.series === series && m.round === TournamentMatchRound.SF,
+            )
+            .map((m) => Number(m.id.split('-sf-')[1]));
+          expect(sfIndices).toEqual(
+            [...sfIndices].sort((a, b) => a - b),
+          );
+        }
+      }
+    });
+  });
 });

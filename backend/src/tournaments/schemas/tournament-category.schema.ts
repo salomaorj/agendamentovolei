@@ -165,6 +165,12 @@ export class TournamentMatch {
   @Prop({ type: Number, required: true })
   matchNumber: number;
 
+  @Prop({ type: Number, default: null })
+  courtNumber?: number | null;
+
+  @Prop({ type: Number, default: null })
+  scheduleSlot?: number | null;
+
   @Prop({ required: true })
   label: string;
 
