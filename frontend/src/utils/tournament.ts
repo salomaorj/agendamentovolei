@@ -458,3 +458,47 @@ export function extractCompletedPodiumHighlights(
   return highlights;
 }
 
+export const TOURNAMENT_LIVE_POLL_MS = 3_000;
+export const TOURNAMENT_ACTIVE_POLL_MS = 8_000;
+export const TOURNAMENT_IDLE_POLL_MS = 30_000;
+
+export function getTournamentPollIntervalMs(
+  categories: readonly TournamentCategory[],
+): number {
+  const hasLiveMatch = categories.some((cat) =>
+    cat.matches.some((m) => !m.isBye && m.status === 'in_progress'),
+  );
+  if (hasLiveMatch) return TOURNAMENT_LIVE_POLL_MS;
+
+  const hasActivePhase = categories.some((cat) =>
+    ACTIVE_CATEGORY_STATUSES.has(cat.status),
+  );
+  if (hasActivePhase) return TOURNAMENT_ACTIVE_POLL_MS;
+
+  return TOURNAMENT_IDLE_POLL_MS;
+}
+
+export function extractHomeUpcomingMatchesByCourt(
+  categories: readonly TournamentCategory[],
+): TournamentOverviewMatch[] {
+  const allPending = extractOverviewMatches(
+    categories,
+    Number.MAX_SAFE_INTEGER,
+  ).upcomingMatches;
+  const selected: TournamentOverviewMatch[] = [];
+  const usedCourts = new Set<number>();
+
+  for (const item of allPending) {
+    if (selected.length >= 2) break;
+    const court = item.match.courtNumber;
+    if (court === 1 || court === 2) {
+      if (usedCourts.has(court)) continue;
+      usedCourts.add(court);
+    }
+    selected.push(item);
+  }
+
+  return selected.sort(
+    (a, b) => (a.match.courtNumber ?? 99) - (b.match.courtNumber ?? 99),
+  );
+}
