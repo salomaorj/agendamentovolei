@@ -394,3 +394,67 @@ export function getCategoryStatusMeta(status: TournamentStatus): {
       return { label: 'Encerrado', severity: 'success' };
   }
 }
+
+export type TournamentPodiumSeriesKey = 'king' | 'ouro' | 'prata';
+
+export interface TournamentPodiumHighlight {
+  key: string;
+  tournamentSlug: string;
+  categoryId: string;
+  categorySlug: string;
+  categoryName: string;
+  seriesKey: TournamentPodiumSeriesKey;
+  seriesLabel: string;
+  targetSection: TournamentSectionTab;
+  first: string;
+  second: string;
+  third: string;
+}
+
+const PODIUM_SERIES_META: ReadonlyArray<{
+  key: TournamentPodiumSeriesKey;
+  label: string;
+  targetSection: TournamentSectionTab;
+}> = [
+  { key: 'king', label: 'Rei da Praia', targetSection: 'grupos' },
+  { key: 'ouro', label: 'Série Ouro', targetSection: 'chaves' },
+  { key: 'prata', label: 'Série Prata', targetSection: 'chaves' },
+];
+
+export function extractCompletedPodiumHighlights(
+  categories: readonly TournamentCategory[],
+  tournamentSlug = FIM_DE_ANO_TOURNAMENT_CONFIG.slug,
+): TournamentPodiumHighlight[] {
+  const ordered = [...categories].sort(
+    (a, b) => a.displayOrder - b.displayOrder,
+  );
+  const highlights: TournamentPodiumHighlight[] = [];
+
+  for (const category of ordered) {
+    if (!category.podium) continue;
+    for (const meta of PODIUM_SERIES_META) {
+      const sp = category.podium[meta.key];
+      const first = sp?.first?.displayName?.trim();
+      const second = sp?.second?.displayName?.trim();
+      const third = sp?.third?.displayName?.trim();
+      if (!first || !second || !third) continue;
+
+      highlights.push({
+        key: `${category._id}-${meta.key}`,
+        tournamentSlug,
+        categoryId: category._id,
+        categorySlug: category.slug,
+        categoryName: category.name,
+        seriesKey: meta.key,
+        seriesLabel: meta.label,
+        targetSection: meta.targetSection,
+        first,
+        second,
+        third,
+      });
+    }
+  }
+
+  return highlights;
+}
+

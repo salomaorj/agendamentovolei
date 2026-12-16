@@ -40,6 +40,7 @@ import StudentClassModal from '../components/StudentClassModal.vue';
 import CoachClassModal from '../components/CoachClassModal.vue';
 import ScheduleStudentDayClasses from '../components/schedule/ScheduleStudentDayClasses.vue';
 import ScheduleCourtTimeline from '../components/schedule/ScheduleCourtTimeline.vue';
+import ScheduleTournamentPodiums from '../components/schedule/ScheduleTournamentPodiums.vue';
 
 const SCHEDULE_LEVEL_FILTER_KEY = 'escolinha_bernard_schedule_level_filter';
 const END_HOUR = 22;
@@ -473,6 +474,9 @@ onBeforeUnmount(() => {
         />
       </div>
     </div>
+
+    <!-- Tournament Podium Highlights -->
+    <ScheduleTournamentPodiums />
 
     <!-- Student's Enrolled / Waitlisted Classes of the Selected Day -->
     <ScheduleStudentDayClasses
