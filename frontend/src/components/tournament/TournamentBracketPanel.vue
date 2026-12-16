@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, shallowRef } from 'vue';
+import { computed } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import Button from 'primevue/button';
 import Tag from 'primevue/tag';
 import type {
@@ -22,7 +23,24 @@ const emit = defineEmits<{
   resetPhase: [];
 }>();
 
-const viewMode = shallowRef<'bracket' | 'order'>('bracket');
+const route = useRoute();
+const router = useRouter();
+
+const viewMode = computed<'bracket' | 'order'>(() =>
+  route.query.modo === 'ordem' ? 'order' : 'bracket',
+);
+
+function setViewMode(mode: 'bracket' | 'order') {
+  const desired = mode === 'order' ? 'ordem' : undefined;
+  const current =
+    typeof route.query.modo === 'string' ? route.query.modo : undefined;
+  if (current === desired) return;
+
+  const nextQuery = { ...route.query };
+  if (desired) nextQuery.modo = desired;
+  else delete nextQuery.modo;
+  void router.replace({ query: nextQuery });
+}
 
 const entryMap = computed(() => {
   const map = new Map<string, TournamentEntry>();
@@ -157,23 +175,27 @@ function canEditMatch(match: TournamentMatch): boolean {
           aria-label="Modo de visualização do mata-mata"
         >
           <button
+            id="tab-bracket-tree"
             type="button"
             role="tab"
             class="page-tab"
             :class="{ active: viewMode === 'bracket' }"
             :aria-selected="viewMode === 'bracket'"
-            @click="viewMode = 'bracket'"
+            aria-controls="panel-bracket-view"
+            @click="setViewMode('bracket')"
           >
             <i class="pi pi-sitemap" aria-hidden="true" />
             <span>Chaveamento</span>
           </button>
           <button
+            id="tab-bracket-order"
             type="button"
             role="tab"
             class="page-tab"
             :class="{ active: viewMode === 'order' }"
             :aria-selected="viewMode === 'order'"
-            @click="viewMode = 'order'"
+            aria-controls="panel-bracket-view"
+            @click="setViewMode('order')"
           >
             <i class="pi pi-sort-numeric-down" aria-hidden="true" />
             <span>Ordem dos Jogos</span>
@@ -181,7 +203,15 @@ function canEditMatch(match: TournamentMatch): boolean {
         </div>
       </div>
 
-      <template v-if="viewMode === 'bracket'">
+      <div
+        id="panel-bracket-view"
+        role="tabpanel"
+        :aria-labelledby="
+          viewMode === 'bracket' ? 'tab-bracket-tree' : 'tab-bracket-order'
+        "
+        class="bracket-view-content"
+      >
+        <template v-if="viewMode === 'bracket'">
         <section
           v-for="sec in seriesSections"
           :key="sec.series"
@@ -567,12 +597,14 @@ function canEditMatch(match: TournamentMatch): boolean {
           </article>
         </div>
       </section>
+      </div>
     </template>
   </div>
 </template>
 
 <style scoped>
-.bracket-panel {
+.bracket-panel,
+.bracket-view-content {
   display: flex;
   flex-direction: column;
   gap: 1rem;

@@ -478,13 +478,9 @@ export function getTournamentPollIntervalMs(
   return TOURNAMENT_IDLE_POLL_MS;
 }
 
-export function extractHomeUpcomingMatchesByCourt(
-  categories: readonly TournamentCategory[],
+export function selectUpcomingMatchesByCourt(
+  allPending: readonly TournamentOverviewMatch[],
 ): TournamentOverviewMatch[] {
-  const allPending = extractOverviewMatches(
-    categories,
-    Number.MAX_SAFE_INTEGER,
-  ).upcomingMatches;
   const selected: TournamentOverviewMatch[] = [];
   const usedCourts = new Set<number>();
 
@@ -500,5 +496,13 @@ export function extractHomeUpcomingMatchesByCourt(
 
   return selected.sort(
     (a, b) => (a.match.courtNumber ?? 99) - (b.match.courtNumber ?? 99),
+  );
+}
+
+export function extractHomeUpcomingMatchesByCourt(
+  categories: readonly TournamentCategory[],
+): TournamentOverviewMatch[] {
+  return selectUpcomingMatchesByCourt(
+    extractOverviewMatches(categories, Number.MAX_SAFE_INTEGER).upcomingMatches,
   );
 }

@@ -111,6 +111,14 @@ function formatCategoryDate(date: string): string {
   return formatDateShortPtBR(date);
 }
 
+const categoryCards = computed(() =>
+  categories.value.map((cat) => ({
+    cat,
+    dateLabel: formatCategoryDate(cat.date),
+    statusMeta: getCategoryStatusMeta(cat.status),
+  })),
+);
+
 function handleOpenGuests() {
   if (!isAdmin) return;
   guestsModalLoaded.value = true;
@@ -342,48 +350,56 @@ function confirmResetPhase() {
     </div>
 
     <div
-      v-else-if="categories.length > 0"
+      v-else-if="categoryCards.length > 0"
       class="category-cards-grid"
       role="tablist"
       :aria-label="`Categorias — ${edition.name}`"
     >
       <button
-        v-for="cat in categories"
-        :key="cat._id"
+        v-for="item in categoryCards"
+        :id="`tab-cat-${item.cat.slug}`"
+        :key="item.cat._id"
         type="button"
         role="tab"
         class="category-card"
-        :class="{ active: selectedCategory?._id === cat._id }"
-        :aria-selected="selectedCategory?._id === cat._id"
-        @click="emit('selectCategory', cat.slug)"
+        :class="{ active: selectedCategory?._id === item.cat._id }"
+        :aria-selected="selectedCategory?._id === item.cat._id"
+        aria-controls="panel-selected-category"
+        @click="emit('selectCategory', item.cat.slug)"
       >
         <div class="cat-card-top">
           <span class="cat-date-pill">
             <i class="pi pi-calendar" aria-hidden="true" />
-            {{ formatCategoryDate(cat.date) }}
+            {{ item.dateLabel }}
           </span>
           <Tag
-            :value="getCategoryStatusMeta(cat.status).label"
-            :severity="getCategoryStatusMeta(cat.status).severity"
+            :value="item.statusMeta.label"
+            :severity="item.statusMeta.severity"
           />
         </div>
 
-        <div class="cat-card-name">{{ cat.name }}</div>
+        <div class="cat-card-name">{{ item.cat.name }}</div>
 
         <div class="cat-card-meta tabular-nums">
           <span>
-            {{ cat.entries.length }}/{{ cat.maxEntries }}
-            {{ cat.format === 'king_of_the_beach' ? 'jogadores' : 'duplas' }}
+            {{ item.cat.entries.length }}/{{ item.cat.maxEntries }}
+            {{ item.cat.format === 'king_of_the_beach' ? 'jogadores' : 'duplas' }}
           </span>
           <span>
-            {{ cat.pointsToWin }} pts · {{ cat.setsToWin }}
-            {{ cat.setsToWin === 1 ? 'set' : 'sets' }}
+            {{ item.cat.pointsToWin }} pts · {{ item.cat.setsToWin }}
+            {{ item.cat.setsToWin === 1 ? 'set' : 'sets' }}
           </span>
         </div>
       </button>
     </div>
 
-    <template v-if="selectedCategory">
+    <div
+      v-if="selectedCategory"
+      id="panel-selected-category"
+      role="tabpanel"
+      :aria-labelledby="`tab-cat-${selectedCategory.slug}`"
+      class="selected-category-panel"
+    >
       <!-- Podium Banner -->
       <div v-if="hasAnyPodium" class="surface-card podium-banner">
         <div class="podium-banner-header">
@@ -480,11 +496,13 @@ function confirmResetPhase() {
       <!-- Sub-tabs -->
       <div class="page-tabs" role="tablist" aria-label="Seções da categoria">
         <button
+          id="tab-section-inscricoes"
           type="button"
           role="tab"
           class="page-tab"
           :class="{ active: effectiveSection === 'inscricoes' }"
           :aria-selected="effectiveSection === 'inscricoes'"
+          aria-controls="panel-category-section"
           @click="emit('selectSection', 'inscricoes')"
         >
           <i class="pi pi-users" aria-hidden="true" />
@@ -495,11 +513,13 @@ function confirmResetPhase() {
         </button>
 
         <button
+          id="tab-section-grupos"
           type="button"
           role="tab"
           class="page-tab"
           :class="{ active: effectiveSection === 'grupos' }"
           :aria-selected="effectiveSection === 'grupos'"
+          aria-controls="panel-category-section"
           @click="emit('selectSection', 'grupos')"
         >
           <i class="pi pi-list" aria-hidden="true" />
@@ -516,11 +536,13 @@ function confirmResetPhase() {
 
         <button
           v-if="!isKobSelected"
+          id="tab-section-chaves"
           type="button"
           role="tab"
           class="page-tab"
           :class="{ active: effectiveSection === 'chaves' }"
           :aria-selected="effectiveSection === 'chaves'"
+          aria-controls="panel-category-section"
           @click="emit('selectSection', 'chaves')"
         >
           <i class="pi pi-trophy" aria-hidden="true" />
@@ -529,43 +551,49 @@ function confirmResetPhase() {
       </div>
 
       <!-- Panels -->
-      <TournamentEntriesPanel
-        v-if="effectiveSection === 'inscricoes'"
-        :category="selectedCategory"
-        :is-admin="isAdmin"
-        :is-student="isStudent"
-        :current-student="currentStudent"
-        :guests-refresh-key="guestsRefreshKey"
-        :busy="actionBusy"
-        @updated="emit('categoryUpdated', $event)"
-        @draw-groups="confirmDrawGroups"
-        @open-guests="handleOpenGuests"
-      />
+      <div
+        id="panel-category-section"
+        role="tabpanel"
+        :aria-labelledby="`tab-section-${effectiveSection}`"
+      >
+        <TournamentEntriesPanel
+          v-if="effectiveSection === 'inscricoes'"
+          :category="selectedCategory"
+          :is-admin="isAdmin"
+          :is-student="isStudent"
+          :current-student="currentStudent"
+          :guests-refresh-key="guestsRefreshKey"
+          :busy="actionBusy"
+          @updated="emit('categoryUpdated', $event)"
+          @draw-groups="confirmDrawGroups"
+          @open-guests="handleOpenGuests"
+        />
 
-      <TournamentGroupsPanel
-        v-else-if="effectiveSection === 'grupos'"
-        :category="selectedCategory"
-        :can-score="isStaff"
-        :is-admin="isAdmin"
-        :busy="actionBusy"
-        @open-score="handlePanelOpenScore"
-        @resolve-tie="handleResolveTie"
-        @draw-groups="confirmDrawGroups"
-        @draw-next-phase="confirmDrawNextPhase"
-        @reset-phase="confirmResetPhase"
-      />
+        <TournamentGroupsPanel
+          v-else-if="effectiveSection === 'grupos'"
+          :category="selectedCategory"
+          :can-score="isStaff"
+          :is-admin="isAdmin"
+          :busy="actionBusy"
+          @open-score="handlePanelOpenScore"
+          @resolve-tie="handleResolveTie"
+          @draw-groups="confirmDrawGroups"
+          @draw-next-phase="confirmDrawNextPhase"
+          @reset-phase="confirmResetPhase"
+        />
 
-      <TournamentBracketPanel
-        v-else-if="effectiveSection === 'chaves' && !isKobSelected"
-        :category="selectedCategory"
-        :can-score="isStaff"
-        :is-admin="isAdmin"
-        :busy="actionBusy"
-        @open-score="handlePanelOpenScore"
-        @draw-next-phase="confirmDrawNextPhase"
-        @reset-phase="confirmResetPhase"
-      />
-    </template>
+        <TournamentBracketPanel
+          v-else-if="effectiveSection === 'chaves' && !isKobSelected"
+          :category="selectedCategory"
+          :can-score="isStaff"
+          :is-admin="isAdmin"
+          :busy="actionBusy"
+          @open-score="handlePanelOpenScore"
+          @draw-next-phase="confirmDrawNextPhase"
+          @reset-phase="confirmResetPhase"
+        />
+      </div>
+    </div>
 
     <!-- Modals -->
     <TournamentGuestsModal
@@ -584,7 +612,8 @@ function confirmResetPhase() {
 </template>
 
 <style scoped>
-.edition-section {
+.edition-section,
+.selected-category-panel {
   display: flex;
   flex-direction: column;
   gap: 1.1rem;

@@ -456,6 +456,7 @@ onBeforeUnmount(() => {
 
 <template>
   <section>
+    <h1 class="sr-only">Grade de Horários das Quadras</h1>
     <div v-if="isAdmin" class="page-header admin-header-end">
       <div class="header-actions">
         <Button

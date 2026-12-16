@@ -1,20 +1,10 @@
 <script setup lang="ts">
-import {
-  computed,
-  defineAsyncComponent,
-  onMounted,
-  onUnmounted,
-  shallowRef,
-} from 'vue';
+import { computed, defineAsyncComponent, shallowRef } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import Button from 'primevue/button';
 import Message from 'primevue/message';
-import {
-  extractErrorMessage,
-  isRequestCanceled,
-  tournamentsApi,
-} from '../services/api';
 import { useAuth } from '../composables/useAuth';
+import { useLiveTournamentCategories } from '../composables/useLiveTournamentCategories';
 import type { TournamentCategory, TournamentMatch } from '../types';
 import {
   buildTournamentEdition,
@@ -36,16 +26,16 @@ const route = useRoute();
 const router = useRouter();
 const { state: authState, isAdmin, isStaff, isStudent } = useAuth();
 
-const categories = shallowRef<TournamentCategory[]>([]);
-const loading = shallowRef(true);
-const loadError = shallowRef('');
-
 const scoreModalVisible = shallowRef(false);
 const scoreModalLoaded = shallowRef(false);
 const activeScoreCategoryId = shallowRef<string | null>(null);
 const activeScoreMatchId = shallowRef<string | null>(null);
 
-let fetchAbort: AbortController | null = null;
+const { categories, loading, loadError, refresh, replaceCategory } =
+  useLiveTournamentCategories({
+    paused: scoreModalVisible,
+    silentErrors: false,
+  });
 
 function parseSectionParam(raw: unknown): TournamentSectionTab {
   if (raw === 'grupos' || raw === 'chaves' || raw === 'inscricoes') {
@@ -120,7 +110,8 @@ function openOverview() {
   if (
     route.query.torneio === undefined &&
     route.query.categoria === undefined &&
-    route.query.secao === undefined
+    route.query.secao === undefined &&
+    route.query.modo === undefined
   ) {
     return;
   }
@@ -128,39 +119,27 @@ function openOverview() {
   delete nextQuery.torneio;
   delete nextQuery.categoria;
   delete nextQuery.secao;
+  delete nextQuery.modo;
   void router.push({ query: nextQuery });
 }
 
-function openTournament(
-  slug: string,
-  categorySlug?: string,
-  section?: TournamentSectionTab,
-) {
+function openTournament(slug: string) {
   const curTorneio =
     typeof route.query.torneio === 'string' ? route.query.torneio : '';
-  const curCat =
-    typeof route.query.categoria === 'string' ? route.query.categoria : '';
-  const curSec =
-    typeof route.query.secao === 'string' ? route.query.secao : 'inscricoes';
-
-  const targetCat = categorySlug ?? '';
-  const targetSec = section ?? 'inscricoes';
-
   if (
     curTorneio === slug &&
-    curCat === targetCat &&
-    curSec === targetSec
+    route.query.categoria === undefined &&
+    route.query.secao === undefined &&
+    route.query.modo === undefined
   ) {
     return;
   }
 
   const nextQuery = { ...route.query };
   nextQuery.torneio = slug;
-  if (targetCat) nextQuery.categoria = targetCat;
-  else delete nextQuery.categoria;
-
-  if (targetSec !== 'inscricoes') nextQuery.secao = targetSec;
-  else delete nextQuery.secao;
+  delete nextQuery.categoria;
+  delete nextQuery.secao;
+  delete nextQuery.modo;
 
   if (activeTournamentSlug.value === slug) {
     void router.replace({ query: nextQuery });
@@ -183,7 +162,10 @@ function handleSelectCategory(slug: string) {
   nextQuery.torneio = edition.slug;
   nextQuery.categoria = slug;
   if (nextSection !== 'inscricoes') nextQuery.secao = nextSection;
-  else delete nextQuery.secao;
+  else {
+    delete nextQuery.secao;
+    delete nextQuery.modo;
+  }
 
   void router.replace({ query: nextQuery });
 }
@@ -199,34 +181,14 @@ function handleSelectSection(section: TournamentSectionTab) {
   } else {
     delete nextQuery.categoria;
   }
-  if (section !== 'inscricoes') nextQuery.secao = section;
-  else delete nextQuery.secao;
+  if (section !== 'inscricoes') {
+    nextQuery.secao = section;
+  } else {
+    delete nextQuery.secao;
+    delete nextQuery.modo;
+  }
 
   void router.replace({ query: nextQuery });
-}
-
-async function fetchCategories() {
-  fetchAbort?.abort();
-  fetchAbort = new AbortController();
-  loading.value = true;
-  loadError.value = '';
-  try {
-    categories.value = await tournamentsApi.listCategories(fetchAbort.signal);
-  } catch (err) {
-    if (isRequestCanceled(err)) return;
-    loadError.value = extractErrorMessage(
-      err,
-      'Não foi possível carregar os dados dos torneios.',
-    );
-  } finally {
-    loading.value = false;
-  }
-}
-
-function handleCategoryUpdated(updated: TournamentCategory) {
-  categories.value = categories.value.map((c) =>
-    c._id === updated._id ? updated : c,
-  );
 }
 
 function handleOpenScore(category: TournamentCategory, match: TournamentMatch) {
@@ -236,14 +198,6 @@ function handleOpenScore(category: TournamentCategory, match: TournamentMatch) {
   scoreModalLoaded.value = true;
   scoreModalVisible.value = true;
 }
-
-onMounted(() => {
-  void fetchCategories();
-});
-
-onUnmounted(() => {
-  fetchAbort?.abort();
-});
 </script>
 
 <template>
@@ -265,7 +219,7 @@ onUnmounted(() => {
           size="small"
           aria-label="Atualizar dados dos torneios"
           :loading="loading"
-          @click="fetchCategories"
+          @click="refresh"
         />
       </div>
     </div>
@@ -277,11 +231,13 @@ onUnmounted(() => {
       aria-label="Seções de torneios"
     >
       <button
+        id="tab-hub-overview"
         type="button"
         role="tab"
         class="page-tab"
         :class="{ active: !activeEdition }"
         :aria-selected="!activeEdition"
+        aria-controls="panel-tournament-hub"
         @click="openOverview"
       >
         <i class="pi pi-home" aria-hidden="true" />
@@ -290,12 +246,14 @@ onUnmounted(() => {
 
       <button
         v-for="edition in editions"
+        :id="`tab-hub-${edition.slug}`"
         :key="edition.slug"
         type="button"
         role="tab"
         class="page-tab"
         :class="{ active: activeEdition?.slug === edition.slug }"
         :aria-selected="activeEdition?.slug === edition.slug"
+        aria-controls="panel-tournament-hub"
         @click="openTournament(edition.slug)"
       >
         <i class="pi pi-trophy" aria-hidden="true" />
@@ -314,41 +272,47 @@ onUnmounted(() => {
       {{ loadError }}
     </Message>
 
-    <TournamentOverviewPanel
-      v-if="!activeEdition"
-      :editions="editions"
-      :featured-tournament="featuredTournament"
-      :loading="loading"
-      :can-score="isStaff"
-      @open-tournament="openTournament"
-      @open-category="openTournament"
-      @open-score="handleOpenScore"
-    />
+    <div
+      id="panel-tournament-hub"
+      role="tabpanel"
+      :aria-labelledby="
+        activeEdition ? `tab-hub-${activeEdition.slug}` : 'tab-hub-overview'
+      "
+    >
+      <TournamentOverviewPanel
+        v-if="!activeEdition"
+        :editions="editions"
+        :featured-tournament="featuredTournament"
+        :loading="loading"
+        :can-score="isStaff"
+        @open-score="handleOpenScore"
+      />
 
-    <TournamentEditionSection
-      v-else
-      :edition="activeEdition"
-      :selected-category-slug="selectedCategorySlug"
-      :active-section="activeSection"
-      :loading="loading"
-      :is-admin="isAdmin"
-      :is-staff="isStaff"
-      :is-student="isStudent"
-      :current-student="authState.user?.student ?? null"
-      @select-category="handleSelectCategory"
-      @select-section="handleSelectSection"
-      @open-score="handleOpenScore"
-      @category-updated="handleCategoryUpdated"
-      @refresh-requested="fetchCategories"
-      @back-to-overview="openOverview"
-    />
+      <TournamentEditionSection
+        v-else
+        :edition="activeEdition"
+        :selected-category-slug="selectedCategorySlug"
+        :active-section="activeSection"
+        :loading="loading"
+        :is-admin="isAdmin"
+        :is-staff="isStaff"
+        :is-student="isStudent"
+        :current-student="authState.user?.student ?? null"
+        @select-category="handleSelectCategory"
+        @select-section="handleSelectSection"
+        @open-score="handleOpenScore"
+        @category-updated="replaceCategory"
+        @refresh-requested="refresh"
+        @back-to-overview="openOverview"
+      />
+    </div>
 
     <TournamentScoreModal
       v-if="isStaff && scoreModalLoaded"
       v-model:visible="scoreModalVisible"
       :category="activeScoreCategory"
       :match="activeScoreMatch"
-      @updated="handleCategoryUpdated"
+      @updated="replaceCategory"
     />
   </section>
 </template>

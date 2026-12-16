@@ -1,47 +1,47 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, shallowRef } from 'vue';
+import { computed } from 'vue';
 import { RouterLink } from 'vue-router';
 import Tag from 'primevue/tag';
-import { tournamentsApi } from '../../services/api';
-import type { TournamentCategory, TournamentMatch } from '../../types';
+import { useLiveTournamentCategories } from '../../composables/useLiveTournamentCategories';
+import type { TournamentMatch } from '../../types';
 import {
   extractCompletedPodiumHighlights,
-  extractHomeUpcomingMatchesByCourt,
   extractOverviewMatches,
   FIM_DE_ANO_TOURNAMENT_CONFIG,
-  getTournamentPollIntervalMs,
-  TOURNAMENT_IDLE_POLL_MS,
+  selectUpcomingMatchesByCourt,
   type TournamentSectionTab,
 } from '../../utils/tournament';
 
-const ERROR_RETRY_POLL_MS = 15_000;
+const { categories } = useLiveTournamentCategories({ silentErrors: true });
 
-const categories = shallowRef<TournamentCategory[]>([]);
-let activeController: AbortController | null = null;
-let pollTimer: ReturnType<typeof setTimeout> | null = null;
-let disposed = false;
-
-const liveMatches = computed(
-  () => extractOverviewMatches(categories.value, 0).liveMatches,
+const overviewData = computed(() =>
+  extractOverviewMatches(categories.value, Number.MAX_SAFE_INTEGER),
 );
 
+const liveMatches = computed(() => overviewData.value.liveMatches);
+
 const upcomingByCourt = computed(() =>
-  extractHomeUpcomingMatchesByCourt(categories.value),
+  selectUpcomingMatchesByCourt(overviewData.value.upcomingMatches),
 );
 
 const podiumHighlights = computed(() =>
   extractCompletedPodiumHighlights(categories.value),
 );
 
-const hasLiveOrUpcoming = computed(
-  () => liveMatches.value.length > 0 || upcomingByCourt.value.length > 0,
-);
-
+const hasLive = computed(() => liveMatches.value.length > 0);
+const hasUpcoming = computed(() => upcomingByCourt.value.length > 0);
+const hasPodiums = computed(() => podiumHighlights.value.length > 0);
 const hasAnyContent = computed(
-  () => hasLiveOrUpcoming.value || podiumHighlights.value.length > 0,
+  () => hasLive.value || hasUpcoming.value || hasPodiums.value,
 );
-
 const isSinglePodium = computed(() => podiumHighlights.value.length === 1);
+
+const bannerHeading = computed(() => {
+  const name = FIM_DE_ANO_TOURNAMENT_CONFIG.name;
+  if (hasLive.value) return `${name} · Ao vivo`;
+  if (hasUpcoming.value) return `${name} · Próximos jogos`;
+  return `Vencedores — ${name}`;
+});
 
 const upcomingSectionLabel = computed(() => {
   const list = upcomingByCourt.value;
@@ -60,320 +60,225 @@ const upcomingSectionLabel = computed(() => {
 function getCategoryTargetSection(match: TournamentMatch): TournamentSectionTab {
   return match.stage === 'knockout' ? 'chaves' : 'grupos';
 }
-
-function clearPollTimer() {
-  if (pollTimer !== null) {
-    clearTimeout(pollTimer);
-    pollTimer = null;
-  }
-}
-
-function scheduleNextPoll(delayMs: number) {
-  clearPollTimer();
-  if (disposed || document.visibilityState === 'hidden') return;
-  pollTimer = setTimeout(() => {
-    void pollTournamentData();
-  }, delayMs);
-}
-
-async function pollTournamentData() {
-  if (disposed) return;
-  clearPollTimer();
-  activeController?.abort();
-  const controller = new AbortController();
-  activeController = controller;
-  let nextDelay = TOURNAMENT_IDLE_POLL_MS;
-
-  try {
-    const list = await tournamentsApi.listCategories(controller.signal);
-    if (!controller.signal.aborted && !disposed) {
-      categories.value = list;
-      nextDelay = getTournamentPollIntervalMs(list);
-    }
-  } catch {
-    nextDelay = ERROR_RETRY_POLL_MS;
-  } finally {
-    if (activeController === controller) {
-      activeController = null;
-    }
-    if (!controller.signal.aborted && !disposed) {
-      scheduleNextPoll(nextDelay);
-    }
-  }
-}
-
-function handleVisibilityChange() {
-  if (disposed) return;
-  if (document.visibilityState === 'hidden') {
-    clearPollTimer();
-    activeController?.abort();
-    activeController = null;
-  } else {
-    void pollTournamentData();
-  }
-}
-
-onMounted(() => {
-  disposed = false;
-  document.addEventListener('visibilitychange', handleVisibilityChange);
-  void pollTournamentData();
-});
-
-onBeforeUnmount(() => {
-  disposed = true;
-  clearPollTimer();
-  activeController?.abort();
-  activeController = null;
-  document.removeEventListener('visibilitychange', handleVisibilityChange);
-});
 </script>
 
 <template>
-  <div v-if="hasAnyContent" class="home-tournament-stack">
-    <!-- Live Matches & Next Up per Court -->
-    <section
-      v-if="hasLiveOrUpcoming"
-      class="surface-card home-live-banner"
-      aria-label="Jogos ao vivo e próximos jogos do torneio"
+  <section
+    v-if="hasAnyContent"
+    class="surface-card home-tournament-banner"
+    aria-label="Destaques do torneio"
+  >
+    <div class="home-banner-header">
+      <div class="home-banner-title-wrap">
+        <span v-if="hasLive" class="live-pulse-dot" aria-hidden="true" />
+        <i
+          v-else-if="hasUpcoming"
+          class="pi pi-clock home-upcoming-icon"
+          aria-hidden="true"
+        />
+        <i
+          v-else
+          class="pi pi-trophy home-podium-trophy"
+          aria-hidden="true"
+        />
+        <h2 class="home-banner-heading">{{ bannerHeading }}</h2>
+      </div>
+
+      <RouterLink
+        :to="{
+          name: 'tournament',
+          query: { torneio: FIM_DE_ANO_TOURNAMENT_CONFIG.slug },
+        }"
+        class="home-banner-link"
+      >
+        <span>Ver torneio</span>
+        <i class="pi pi-arrow-right" aria-hidden="true" />
+      </RouterLink>
+    </div>
+
+    <!-- Live Scoreboard -->
+    <div v-if="hasLive" class="home-subblock" aria-live="polite">
+      <div
+        class="home-matches-grid"
+        :class="{ 'is-single': liveMatches.length === 1 }"
+      >
+        <article
+          v-for="item in liveMatches"
+          :key="`live-${item.match.id}`"
+          class="home-match-card is-live"
+        >
+          <div class="home-match-top">
+            <div class="home-match-badges">
+              <Tag value="Ao vivo" severity="warn" />
+              <span
+                v-if="item.match.courtNumber"
+                class="match-court-pill tabular-nums"
+                :class="`is-court-${item.match.courtNumber}`"
+              >
+                Quadra {{ item.match.courtNumber }}
+              </span>
+              <span
+                v-if="item.match.matchNumber > 0"
+                class="match-order-badge tabular-nums"
+              >
+                #{{ item.match.matchNumber }}
+              </span>
+            </div>
+
+            <RouterLink
+              :to="{
+                name: 'tournament',
+                query: {
+                  torneio: FIM_DE_ANO_TOURNAMENT_CONFIG.slug,
+                  categoria: item.category.slug,
+                  secao: getCategoryTargetSection(item.match),
+                },
+              }"
+              class="home-cat-link"
+              :aria-label="`Ver ${item.category.name}`"
+            >
+              <span>Ver</span>
+              <i class="pi pi-chevron-right" aria-hidden="true" />
+            </RouterLink>
+          </div>
+
+          <div class="home-match-meta">
+            <div class="home-match-category">{{ item.category.name }}</div>
+            <div class="home-match-context">{{ item.contextLabel }}</div>
+          </div>
+
+          <div class="home-match-teams tabular-nums">
+            <div class="home-team-row">
+              <span class="home-team-name">{{ item.sideALabel }}</span>
+              <span class="home-team-scores tabular-nums">
+                <span
+                  v-for="(s, idx) in item.match.sets"
+                  :key="`la-${idx}`"
+                  class="set-chip"
+                  :class="{
+                    'is-current-set': idx === item.match.sets.length - 1,
+                  }"
+                >
+                  {{ s.scoreA }}
+                </span>
+                <span
+                  v-if="item.match.sets.length === 0"
+                  class="set-chip is-current-set"
+                >
+                  0
+                </span>
+              </span>
+            </div>
+
+            <div class="home-team-row">
+              <span class="home-team-name">{{ item.sideBLabel }}</span>
+              <span class="home-team-scores tabular-nums">
+                <span
+                  v-for="(s, idx) in item.match.sets"
+                  :key="`lb-${idx}`"
+                  class="set-chip"
+                  :class="{
+                    'is-current-set': idx === item.match.sets.length - 1,
+                  }"
+                >
+                  {{ s.scoreB }}
+                </span>
+                <span
+                  v-if="item.match.sets.length === 0"
+                  class="set-chip is-current-set"
+                >
+                  0
+                </span>
+              </span>
+            </div>
+          </div>
+        </article>
+      </div>
+    </div>
+
+    <!-- Next Two Matches (1 per court) -->
+    <div
+      v-if="hasUpcoming"
+      class="home-subblock"
+      :class="{ 'has-divider': hasLive }"
     >
-      <div class="home-banner-header">
-        <div class="home-banner-title-wrap">
-          <span
-            v-if="liveMatches.length > 0"
-            class="live-pulse-dot"
-            aria-hidden="true"
-          />
-          <i
-            v-else
-            class="pi pi-clock home-upcoming-icon"
-            aria-hidden="true"
-          />
-          <h2 class="home-banner-heading">
-            {{
-              liveMatches.length > 0
-                ? `Jogos ao vivo — ${FIM_DE_ANO_TOURNAMENT_CONFIG.name}`
-                : `Próximos jogos — ${FIM_DE_ANO_TOURNAMENT_CONFIG.name}`
-            }}
-          </h2>
-          <span v-if="liveMatches.length > 0" class="home-live-caption">
-            Placar ponto a ponto
-          </span>
-        </div>
+      <div class="home-subsection-title">{{ upcomingSectionLabel }}</div>
 
-        <RouterLink
-          :to="{
-            name: 'tournament',
-            query: { torneio: FIM_DE_ANO_TOURNAMENT_CONFIG.slug },
-          }"
-          class="home-banner-link"
-        >
-          <span>Ver torneio</span>
-          <i class="pi pi-arrow-right" aria-hidden="true" />
-        </RouterLink>
-      </div>
-
-      <!-- Live Scoreboard -->
       <div
-        v-if="liveMatches.length > 0"
-        class="home-live-subsection"
-        aria-live="polite"
+        class="home-matches-grid"
+        :class="{ 'is-single': upcomingByCourt.length === 1 }"
       >
-        <div
-          class="home-matches-grid"
-          :class="{ 'is-single': liveMatches.length === 1 }"
+        <article
+          v-for="item in upcomingByCourt"
+          :key="`up-${item.match.id}`"
+          class="home-match-card is-upcoming"
         >
-          <article
-            v-for="item in liveMatches"
-            :key="`live-${item.match.id}`"
-            class="home-match-card is-live"
-          >
-            <div class="home-match-top">
-              <div class="home-match-badges">
-                <Tag value="Ao vivo" severity="warn" />
-                <span
-                  v-if="item.match.courtNumber"
-                  class="match-court-pill tabular-nums"
-                  :class="`is-court-${item.match.courtNumber}`"
-                >
-                  Quadra {{ item.match.courtNumber }}
-                </span>
-                <span
-                  v-if="item.match.matchNumber > 0"
-                  class="match-order-badge tabular-nums"
-                >
-                  #{{ item.match.matchNumber }}
-                </span>
-              </div>
-
-              <RouterLink
-                :to="{
-                  name: 'tournament',
-                  query: {
-                    torneio: FIM_DE_ANO_TOURNAMENT_CONFIG.slug,
-                    categoria: item.category.slug,
-                    secao: getCategoryTargetSection(item.match),
-                  },
-                }"
-                class="home-cat-link"
-                :aria-label="`Ver ${item.category.name}`"
+          <div class="home-match-top">
+            <div class="home-match-badges">
+              <span
+                v-if="item.match.courtNumber"
+                class="match-court-pill tabular-nums"
+                :class="`is-court-${item.match.courtNumber}`"
               >
-                <span>Ver</span>
-                <i class="pi pi-chevron-right" aria-hidden="true" />
-              </RouterLink>
-            </div>
-
-            <div class="home-match-meta">
-              <div class="home-match-category">{{ item.category.name }}</div>
-              <div class="home-match-context">{{ item.contextLabel }}</div>
-            </div>
-
-            <div class="home-match-teams tabular-nums">
-              <div class="home-team-row">
-                <span class="home-team-name">{{ item.sideALabel }}</span>
-                <span class="home-team-scores tabular-nums">
-                  <span
-                    v-for="(s, idx) in item.match.sets"
-                    :key="`la-${idx}`"
-                    class="set-chip"
-                    :class="{
-                      'is-current-set': idx === item.match.sets.length - 1,
-                    }"
-                  >
-                    {{ s.scoreA }}
-                  </span>
-                  <span
-                    v-if="item.match.sets.length === 0"
-                    class="set-chip is-current-set"
-                  >
-                    0
-                  </span>
-                </span>
-              </div>
-
-              <div class="home-team-row">
-                <span class="home-team-name">{{ item.sideBLabel }}</span>
-                <span class="home-team-scores tabular-nums">
-                  <span
-                    v-for="(s, idx) in item.match.sets"
-                    :key="`lb-${idx}`"
-                    class="set-chip"
-                    :class="{
-                      'is-current-set': idx === item.match.sets.length - 1,
-                    }"
-                  >
-                    {{ s.scoreB }}
-                  </span>
-                  <span
-                    v-if="item.match.sets.length === 0"
-                    class="set-chip is-current-set"
-                  >
-                    0
-                  </span>
-                </span>
-              </div>
-            </div>
-          </article>
-        </div>
-      </div>
-
-      <!-- Next Two Matches (1 per court) -->
-      <div
-        v-if="upcomingByCourt.length > 0"
-        class="home-upcoming-subsection"
-      >
-        <div class="home-subsection-title">{{ upcomingSectionLabel }}</div>
-
-        <div
-          class="home-matches-grid"
-          :class="{ 'is-single': upcomingByCourt.length === 1 }"
-        >
-          <article
-            v-for="item in upcomingByCourt"
-            :key="`up-${item.match.id}`"
-            class="home-match-card is-upcoming"
-          >
-            <div class="home-match-top">
-              <div class="home-match-badges">
-                <span
-                  v-if="item.match.courtNumber"
-                  class="match-court-pill tabular-nums"
-                  :class="`is-court-${item.match.courtNumber}`"
-                >
-                  Quadra {{ item.match.courtNumber }}
-                </span>
-                <Tag
-                  :value="item.isReady ? 'Próximo' : 'A definir'"
-                  :severity="item.isReady ? 'info' : 'secondary'"
-                />
-                <span
-                  v-if="item.match.matchNumber > 0"
-                  class="match-order-badge tabular-nums"
-                >
-                  #{{ item.match.matchNumber }}
-                </span>
-              </div>
-
-              <RouterLink
-                :to="{
-                  name: 'tournament',
-                  query: {
-                    torneio: FIM_DE_ANO_TOURNAMENT_CONFIG.slug,
-                    categoria: item.category.slug,
-                    secao: getCategoryTargetSection(item.match),
-                  },
-                }"
-                class="home-cat-link"
-                :aria-label="`Ver ${item.category.name}`"
+                Quadra {{ item.match.courtNumber }}
+              </span>
+              <Tag
+                :value="item.isReady ? 'Próximo' : 'A definir'"
+                :severity="item.isReady ? 'info' : 'secondary'"
+              />
+              <span
+                v-if="item.match.matchNumber > 0"
+                class="match-order-badge tabular-nums"
               >
-                <span>Ver</span>
-                <i class="pi pi-chevron-right" aria-hidden="true" />
-              </RouterLink>
+                #{{ item.match.matchNumber }}
+              </span>
             </div>
 
-            <div class="home-match-meta">
-              <div class="home-match-category">{{ item.category.name }}</div>
-              <div class="home-match-context">{{ item.contextLabel }}</div>
-            </div>
+            <RouterLink
+              :to="{
+                name: 'tournament',
+                query: {
+                  torneio: FIM_DE_ANO_TOURNAMENT_CONFIG.slug,
+                  categoria: item.category.slug,
+                  secao: getCategoryTargetSection(item.match),
+                },
+              }"
+              class="home-cat-link"
+              :aria-label="`Ver ${item.category.name}`"
+            >
+              <span>Ver</span>
+              <i class="pi pi-chevron-right" aria-hidden="true" />
+            </RouterLink>
+          </div>
 
-            <div class="home-match-teams">
-              <div class="home-team-row">
-                <span class="home-team-name">{{ item.sideALabel }}</span>
-                <span class="set-empty">—</span>
-              </div>
-              <div class="home-team-row">
-                <span class="home-team-name">{{ item.sideBLabel }}</span>
-                <span class="set-empty">—</span>
-              </div>
+          <div class="home-match-meta">
+            <div class="home-match-category">{{ item.category.name }}</div>
+            <div class="home-match-context">{{ item.contextLabel }}</div>
+          </div>
+
+          <div class="home-match-teams">
+            <div class="home-team-row">
+              <span class="home-team-name">{{ item.sideALabel }}</span>
+              <span class="set-empty">—</span>
             </div>
-          </article>
-        </div>
+            <div class="home-team-row">
+              <span class="home-team-name">{{ item.sideBLabel }}</span>
+              <span class="set-empty">—</span>
+            </div>
+          </div>
+        </article>
       </div>
-    </section>
+    </div>
 
     <!-- Completed Category Podiums -->
-    <section
-      v-if="podiumHighlights.length > 0"
-      class="surface-card home-podium-banner"
-      aria-label="Pódio dos vencedores do torneio"
+    <div
+      v-if="hasPodiums"
+      class="home-subblock"
+      :class="{ 'has-divider': hasLive || hasUpcoming }"
     >
-      <div class="home-banner-header">
-        <div class="home-banner-title-wrap">
-          <i class="pi pi-trophy home-podium-trophy" aria-hidden="true" />
-          <h2 class="home-banner-heading">
-            Vencedores — {{ FIM_DE_ANO_TOURNAMENT_CONFIG.name }}
-          </h2>
-        </div>
-
-        <RouterLink
-          :to="{
-            name: 'tournament',
-            query: { torneio: FIM_DE_ANO_TOURNAMENT_CONFIG.slug },
-          }"
-          class="home-banner-link"
-        >
-          <span>Ver torneio</span>
-          <i class="pi pi-arrow-right" aria-hidden="true" />
-        </RouterLink>
+      <div v-if="hasLive || hasUpcoming" class="home-subsection-title">
+        <i class="pi pi-trophy home-podium-trophy" aria-hidden="true" />
+        <span>Vencedores</span>
       </div>
 
       <div class="home-podium-grid" :class="{ 'is-single': isSinglePodium }">
@@ -428,34 +333,17 @@ onBeforeUnmount(() => {
           </div>
         </article>
       </div>
-    </section>
-  </div>
+    </div>
+  </section>
 </template>
 
 <style scoped>
-.home-tournament-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 0.85rem;
+.home-tournament-banner {
+  padding: 0.9rem 1.1rem;
   margin-bottom: 1.1rem;
-}
-
-.home-live-banner {
-  padding: 0.85rem 1.05rem;
-  border-color: var(--sun-500);
-  background: linear-gradient(135deg, #fffaf6 0%, #ffffff 100%);
   display: flex;
   flex-direction: column;
-  gap: 0.7rem;
-}
-
-.home-podium-banner {
-  padding: 0.85rem 1.05rem;
-  border-color: #e9c46a;
-  background: linear-gradient(135deg, #fffcf2 0%, #ffffff 100%);
-  display: flex;
-  flex-direction: column;
-  gap: 0.7rem;
+  gap: 0.75rem;
 }
 
 .home-banner-header {
@@ -503,7 +391,7 @@ onBeforeUnmount(() => {
 
 .home-podium-trophy {
   color: #d97706;
-  font-size: 1rem;
+  font-size: 0.95rem;
   flex-shrink: 0;
 }
 
@@ -511,15 +399,6 @@ onBeforeUnmount(() => {
   font-size: 0.98rem;
   font-weight: 800;
   color: var(--ink-900);
-}
-
-.home-live-caption {
-  font-size: 0.74rem;
-  font-weight: 700;
-  color: var(--sun-600);
-  background: var(--sun-100);
-  padding: 0.12rem 0.5rem;
-  border-radius: 999px;
 }
 
 .home-banner-link {
@@ -547,14 +426,21 @@ onBeforeUnmount(() => {
   outline-offset: 2px;
 }
 
-.home-live-subsection,
-.home-upcoming-subsection {
+.home-subblock {
   display: flex;
   flex-direction: column;
-  gap: 0.45rem;
+  gap: 0.5rem;
+}
+
+.home-subblock.has-divider {
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border);
 }
 
 .home-subsection-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
   font-size: 0.74rem;
   font-weight: 800;
   text-transform: uppercase;
@@ -590,8 +476,7 @@ onBeforeUnmount(() => {
 }
 
 .home-match-card.is-live {
-  border-color: var(--sun-500);
-  background: #fffdfb;
+  background: #fffaf6;
 }
 
 .home-match-card.is-upcoming {
@@ -694,7 +579,6 @@ onBeforeUnmount(() => {
 .home-match-teams {
   display: flex;
   flex-direction: column;
-  gap: 0.3rem;
 }
 
 .home-team-row {
@@ -702,11 +586,13 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
-  padding: 0.34rem 0.52rem;
-  border-radius: 8px;
-  border: 1px solid var(--border);
-  background: var(--surface);
+  padding: 0.34rem 0.1rem;
+  border-bottom: 1px solid rgba(20, 45, 76, 0.08);
   min-width: 0;
+}
+
+.home-team-row:last-child {
+  border-bottom: none;
 }
 
 .home-team-name {
@@ -760,10 +646,10 @@ onBeforeUnmount(() => {
   padding: 0.75rem 0.9rem;
   border-radius: 12px;
   border: 1px solid var(--border);
-  background: var(--surface);
+  background: var(--sand-50);
   display: flex;
   flex-direction: column;
-  gap: 0.55rem;
+  gap: 0.5rem;
   min-width: 0;
 }
 
@@ -814,7 +700,25 @@ onBeforeUnmount(() => {
 .podium-places-list {
   display: flex;
   flex-direction: column;
-  gap: 0.35rem;
+}
+
+.podium-place-row {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.34rem 0.1rem;
+  border-bottom: 1px solid rgba(20, 45, 76, 0.08);
+  min-width: 0;
+}
+
+.podium-place-row:last-child {
+  border-bottom: none;
+}
+
+.podium-place-row.is-first {
+  background: #fffbeb;
+  border-radius: 8px;
+  padding: 0.36rem 0.5rem;
 }
 
 .podium-places-list.is-horizontal {
@@ -823,26 +727,39 @@ onBeforeUnmount(() => {
   gap: 0.5rem;
 }
 
+.podium-places-list.is-horizontal .podium-place-row {
+  border-bottom: none;
+  border-radius: 8px;
+  padding: 0.38rem 0.55rem;
+  background: var(--surface);
+}
+
+.podium-places-list.is-horizontal .podium-place-row.is-first {
+  background: #fffbeb;
+}
+
 @media (max-width: 720px) {
   .podium-places-list.is-horizontal {
     grid-template-columns: 1fr;
+    gap: 0;
   }
-}
 
-.podium-place-row {
-  display: flex;
-  align-items: center;
-  gap: 0.45rem;
-  padding: 0.34rem 0.55rem;
-  border-radius: 8px;
-  border: 1px solid var(--border);
-  background: var(--sand-50);
-  min-width: 0;
-}
+  .podium-places-list.is-horizontal .podium-place-row {
+    border-radius: 0;
+    padding: 0.34rem 0.1rem;
+    background: transparent;
+    border-bottom: 1px solid rgba(20, 45, 76, 0.08);
+  }
 
-.podium-place-row.is-first {
-  border-color: #f5c68a;
-  background: #fffbeb;
+  .podium-places-list.is-horizontal .podium-place-row:last-child {
+    border-bottom: none;
+  }
+
+  .podium-places-list.is-horizontal .podium-place-row.is-first {
+    background: #fffbeb;
+    border-radius: 8px;
+    padding: 0.36rem 0.5rem;
+  }
 }
 
 .medal-badge {

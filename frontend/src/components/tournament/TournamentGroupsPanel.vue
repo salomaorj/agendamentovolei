@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, shallowRef } from 'vue';
+import { computed } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import Button from 'primevue/button';
 import Message from 'primevue/message';
 import Tag from 'primevue/tag';
@@ -25,7 +26,24 @@ const emit = defineEmits<{
   resetPhase: [];
 }>();
 
-const viewMode = shallowRef<'groups' | 'order'>('groups');
+const route = useRoute();
+const router = useRouter();
+
+const viewMode = computed<'groups' | 'order'>(() =>
+  route.query.modo === 'ordem' ? 'order' : 'groups',
+);
+
+function setViewMode(mode: 'groups' | 'order') {
+  const desired = mode === 'order' ? 'ordem' : undefined;
+  const current =
+    typeof route.query.modo === 'string' ? route.query.modo : undefined;
+  if (current === desired) return;
+
+  const nextQuery = { ...route.query };
+  if (desired) nextQuery.modo = desired;
+  else delete nextQuery.modo;
+  void router.replace({ query: nextQuery });
+}
 
 const isKob = computed(() => category.format === 'king_of_the_beach');
 
@@ -299,23 +317,27 @@ function formatDiff(diff: number): string {
           aria-label="Modo de visualização dos jogos"
         >
           <button
+            id="tab-groups-by-group"
             type="button"
             role="tab"
             class="page-tab"
             :class="{ active: viewMode === 'groups' }"
             :aria-selected="viewMode === 'groups'"
-            @click="viewMode = 'groups'"
+            aria-controls="panel-groups-view"
+            @click="setViewMode('groups')"
           >
             <i class="pi pi-th-large" aria-hidden="true" />
             <span>Por Grupo</span>
           </button>
           <button
+            id="tab-groups-by-order"
             type="button"
             role="tab"
             class="page-tab"
             :class="{ active: viewMode === 'order' }"
             :aria-selected="viewMode === 'order'"
-            @click="viewMode = 'order'"
+            aria-controls="panel-groups-view"
+            @click="setViewMode('order')"
           >
             <i class="pi pi-sort-numeric-down" aria-hidden="true" />
             <span>Ordem dos Jogos</span>
@@ -323,7 +345,15 @@ function formatDiff(diff: number): string {
         </div>
       </div>
 
-      <template v-if="viewMode === 'groups'">
+      <div
+        id="panel-groups-view"
+        role="tabpanel"
+        :aria-labelledby="
+          viewMode === 'groups' ? 'tab-groups-by-group' : 'tab-groups-by-order'
+        "
+        class="groups-view-content"
+      >
+        <template v-if="viewMode === 'groups'">
         <section
           v-for="gs in orderedStandings"
           :key="gs.groupId"
@@ -795,12 +825,14 @@ function formatDiff(diff: number): string {
           </div>
         </section>
       </template>
+      </div>
     </template>
   </div>
 </template>
 
 <style scoped>
-.groups-panel {
+.groups-panel,
+.groups-view-content {
   display: flex;
   flex-direction: column;
   gap: 1rem;
