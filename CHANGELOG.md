@@ -2,6 +2,12 @@
 
 Registro resumido das mudanças recentes no repositório, baseado no histórico real do Git.
 
+## [2026-12-18]
+### Torneios, Cadastros, Documentação e Pacote de Entrega
+- **Módulo de Torneios e Placar Ao Vivo (`d089a3a`, `dd5bf31`, `10b1e25`, `39d197d`, `dff09d7`, `5dcc71d`):** criação completa de `/torneio` e `/api/tournaments/*` (16 endpoints, 4 categorias pré-semeadas no bootstrap, convidados externos em `tournament_guests`, escalonamento em 2 quadras sem jogos consecutivos, sorteio de grupos e desempates, mata-mata Ouro/Prata e Fase Final do Rei da Praia, placar ponto a ponto com regra "vai a 2", destaque ao vivo/próximos jogos por quadra/pódio na página inicial `/` e polling adaptativo compartilhado em `useLiveTournamentCategories.ts`).
+- **Inserção Multi-aluno e Sexo Obrigatório (`32e8e34`, `b6cc9ff`):** inserção sequencial em lote pela equipe com overflow automático para fila de espera (`liveEnrollment.ts`) e obrigatoriedade do campo `gender` (`Masculino` \| `Feminino`) no registro, Google OAuth, cadastro de alunos e edição via `PATCH /api/auth/me/profile`.
+- **Documentação Técnica Completa & Pacote do Cliente:** instalação das skills `c4-architecture-c4-architecture`, `design-doc-mermaid`, `api-doc-generator`, `technical-documentation`, `docx`, `pdf` e `pptx`; criação de `docs/architecture/` (C4 4 níveis), `docs/design/` + `docs/diagrams/*.png`, `docs/openapi.json` (83 rotas), `docs/features.md`, `docs/runbook.md`, `docs/security.md`, ADRs `0005`–`0006` e entregáveis definitivos do cliente em `docs/handover/`.
+
 ## [2026-12-07]
 ### Segurança e Documentação
 - **Hardening OWASP (`b957930`):** validação rigorosa de `JWT_SECRET` (>= 32 chars) e `ADMIN_PASSWORD` (>= 8 chars) em produção, revogação de sessões via `tokenVersion` nos guards, restrição de CORS/Swagger em produção (`ENABLE_SWAGGER`), headers de segurança + CSP + rate-limit `/api/auth/` no Nginx e container backend não-root (`USER node`).

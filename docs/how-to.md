@@ -92,3 +92,45 @@ docker compose -f docker-compose.dev.yml down -v
    ```bash
    docker compose -f docker-compose.yml -f docker-compose.local.yml down -v
    ```
+
+---
+
+## 7. Backup e Restauração do MongoDB
+
+### Backup lógico (`mongodump`)
+```bash
+# Container local (docker-compose.dev.yml)
+docker exec agendamentovolei-mongodb mongodump --db agendamentovolei --archive=/tmp/backup.gz --gzip
+docker cp agendamentovolei-mongodb:/tmp/backup.gz ./backup-agendamentovolei-$(date +%F).gz
+
+# Produção (Coolify — conectando via MONGODB_URI)
+mongodump --uri="$MONGODB_URI" --db=agendamentovolei --archive=./backup-prod-$(date +%F).gz --gzip
+```
+
+### Restauração (`mongorestore`)
+```bash
+mongorestore --uri="$MONGODB_URI" --nsInclude="agendamentovolei.*" --archive=./backup-prod-YYYY-MM-DD.gz --gzip --drop
+```
+
+---
+
+## 8. Operar um Torneio (Pré-evento, Dia do Evento e Reset)
+
+1. **Pré-evento (`admin` em `/torneio`):**
+   - Abra as configurações de cada uma das 4 categorias e defina data (`YYYY-MM-DD` ou *"A definir"*), pontuação por set (`15`, `18` ou `21`), sets para vencer (`1` a `5`) e se as inscrições estão abertas.
+   - Cadastre convidados externos não-alunos na janela de **Convidados** quando necessário e inscreva duplas mistas (`Masculino` + `Feminino`) ou masculinas.
+2. **Abertura dos Jogos (`admin`):**
+   - Ao encerrar inscrições, clique em **Sortear Grupos** (`POST /api/tournaments/categories/:id/draw-groups`). As rodadas já são distribuídas entre `Quadra 1` e `Quadra 2` evitando confrontos seguidos.
+3. **Durante o Evento (`admin`, `coach`, `coordinator`):**
+   - Lance o placar ponto a ponto (`+1`/`-1`) ou placar final fechado pelo modal do confronto. A Home (`/`) e a aba `/torneio` exibem automaticamente placares ao vivo e os próximos jogos por quadra.
+4. **Empates e Mata-mata (`admin`):**
+   - Se um grupo terminar empatado em todos os critérios numéricos, acione **Sortear Desempate** no grupo antes de clicar em **Sortear Próxima Fase** (Ouro/Prata ou Fase Final do Rei da Praia).
+   - Caso precise corrigir inscrições ou refazer um sorteio, utilize **Voltar Fase** (`POST /reset-phase`).
+
+---
+
+## 9. Rotacionar `JWT_SECRET` ou Revogar Sessões em Emergência
+
+- **Revogação global imediata:** gere um novo `JWT_SECRET` (`openssl rand -hex 32`), atualize a variável no painel do Coolify e reinicie o serviço `backend`. Todos os tokens `HS256` em circulação tornam-se inválidos no mesmo instante.
+- **Revogação de uma conta específica:** altere ou redefina a senha da conta em `/alunos` (ou via `PATCH /api/auth/users/:id/password` / `PATCH /api/auth/students/:studentId/password`), o que incrementa `tokenVersion` no MongoDB e invalida o token na requisição seguinte.
+

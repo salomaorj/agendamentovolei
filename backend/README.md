@@ -12,6 +12,7 @@ API REST em **NestJS 12**, **TypeScript** (`NodeNext` ESM) e **Mongoose 9** (Mon
 | `students/` | Cadastro, níveis técnicos e preferências de WhatsApp dos alunos |
 | `bookings/` | Aulas horárias (até 16 alunos), séries recorrentes, check-in agendado, fila de espera FIFO e notificador a cada 60s |
 | `rentals/` | Horários de aluguel de quadra, recorrência, precificação em BRL e reservas de alunos |
+| `tournaments/` | Categorias do Torneio de Fim de Ano, convidados externos, motor puro (`tournament-engine.ts`), sorteios em 2 quadras, Ouro/Prata, Rei da Praia e placar ao vivo |
 | `mail/` | Envio transacional via `nodemailer` (fallback em log se `SMTP_HOST` vazio) |
 | `whatsapp/` | Integração Evolution API com fila serial (400ms), fallback de payload/9º dígito e buffer de 30 envios |
 | `seed/` | `SeedService` idempotente no `OnApplicationBootstrap` (quadras, admin inicial, migrações de campos e 12 alunos iniciais) |
@@ -37,6 +38,8 @@ API REST em **NestJS 12**, **TypeScript** (`NodeNext` ESM) e **Mongoose 9** (Mon
 ## Documentação Relacionada
 
 - Setup local passo a passo: [`../README.md`](../README.md)
-- Contratos de endpoints e schemas: [`../docs/api.md`](../docs/api.md)
+- Arquitetura C4 (4 níveis): [`../docs/architecture/c4-context.md`](../docs/architecture/c4-context.md)
+- Contratos de endpoints e schemas: [`../docs/api.md`](../docs/api.md) · [`../docs/openapi.json`](../docs/openapi.json)
 - Variáveis de ambiente e referência técnica: [`../docs/reference.md`](../docs/reference.md)
+- Runbook operacional e troubleshooting: [`../docs/runbook.md`](../docs/runbook.md)
 - Decisões arquiteturais (ADRs): [`../docs/adr/0002-autenticacao-jwt-revogavel-e-rbac.md`](../docs/adr/0002-autenticacao-jwt-revogavel-e-rbac.md)

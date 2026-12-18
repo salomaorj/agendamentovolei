@@ -1,18 +1,24 @@
 # Escolinha Bernard de Vôlei - Arena Shopping Tijuca — Sistema de Agendamento de Vôlei de Praia
 
-Sistema completo para gestão de alunos, aluguel de quadras e agendamento de aulas de hora em hora (até **16 alunos por aula** + fila de espera automática) em uma arena de vôlei de praia com **2 quadras oficiais**, desenvolvido com **Vue 3.5 + Vite 8 + PrimeVue 5** no frontend, **NestJS 12 + TypeScript** no backend e **MongoDB** (Mongoose 9).
+Sistema completo para gestão de alunos, aluguel de quadras, **torneios com placar ao vivo** e agendamento de aulas de hora em hora (até **16 alunos por aula** + fila de espera automática) em uma arena de vôlei de praia com **2 quadras oficiais**, desenvolvido com **Vue 3.5 + Vite 8 + PrimeVue 5** no frontend, **NestJS 12 + TypeScript** no backend e **MongoDB 7** (Mongoose 9).
 
 ---
 
-## Documentação (Diátaxis)
+## Documentação Completa do Projeto (Diátaxis + C4 + Handover)
 
-| Quadrante | Conteúdo | Documento |
+| Categoria | Conteúdo | Documento |
 | --- | --- | --- |
 | **Tutorial** | Setup local passo a passo no VS Code | Este [`README.md`](./README.md) |
-| **How-to** | Deploy no Coolify, Swagger em produção, Google OAuth, SMTP, WhatsApp e Docker local | [`docs/how-to.md`](./docs/how-to.md) |
-| **Reference** | 66 endpoints REST, fluxos Mermaid e 5 coleções MongoDB | [`docs/api.md`](./docs/api.md) |
-| **Reference** | Variáveis de ambiente, scripts npm, rotas do frontend e hardening Nginx | [`docs/reference.md`](./docs/reference.md) |
-| **Explanation** | Decisões arquiteturais registradas (ADRs) | [`docs/adr/`](./docs/adr/0001-nginx-reverse-proxy-e-seguranca-borda.md) |
+| **Arquitetura (C4)** | Contexto, Containers, Componentes e Mapa de Código (4 níveis) | [`docs/architecture/c4-context.md`](./docs/architecture/c4-context.md) |
+| **Design & Fluxos** | Arquitetura, ER (7 coleções) e fluxos em Mermaid + PNGs em `docs/diagrams/` | [`docs/design/architecture-and-flows.md`](./docs/design/architecture-and-flows.md) |
+| **Funcionalidades** | Regras de negócio, RBAC, aulas, fila, aluguel, torneios e WhatsApp | [`docs/features.md`](./docs/features.md) |
+| **API Reference** | **83 endpoints REST**, erros HTTP, `curl` e 7 coleções MongoDB | [`docs/api.md`](./docs/api.md) · [`docs/openapi.json`](./docs/openapi.json) |
+| **Referência Técnica** | Variáveis de ambiente, scripts npm, 10 rotas SPA, versões e Nginx | [`docs/reference.md`](./docs/reference.md) |
+| **How-to Operacional** | Coolify, Swagger, Google OAuth, SMTP, WhatsApp, backup e torneios | [`docs/how-to.md`](./docs/how-to.md) |
+| **Runbook** | Verificação pós-deploy e troubleshooting (sintoma → causa → solução) | [`docs/runbook.md`](./docs/runbook.md) |
+| **Segurança** | Controles mapeados para OWASP Top 10:2025 e ASVS 5.0 | [`docs/security.md`](./docs/security.md) |
+| **ADRs** | Decisões arquiteturais registradas (`0001` a `0006`) | [`docs/adr/`](./docs/adr/0001-nginx-reverse-proxy-e-seguranca-borda.md) |
+| **Pacote do Cliente** | Manual do Usuário (`.docx`), Entrega Técnica (`.docx`) e Handover (`.pptx`) | [`docs/handover/`](./docs/handover/) |
 | **Histórico** | Evolução recente do projeto | [`CHANGELOG.md`](./CHANGELOG.md) |
 
 ---
@@ -32,14 +38,22 @@ flowchart LR
 
 ```text
 agendamentovolei/
-├── .agents/skills/          # Skills de IA (vue-best-practices, vue-router, web-design, coolify, ponytail, owasp-security, tech-docs)
+├── .agents/skills/          # Skills de IA (Vue, Router, Web Design, Coolify, Ponytail, OWASP, Tech-Docs, C4, Mermaid, API, Docx/PDF/PPTX)
 ├── AGENTS.md                # Instruções e regras obrigatórias para assistentes de IA
 ├── CHANGELOG.md             # Histórico resumido das mudanças recentes
 ├── docs/
-│   ├── api.md               # Referência completa da API REST (66 endpoints), schemas e fluxos
-│   ├── how-to.md            # Guias operacionais (Coolify, integrações, Docker local)
-│   ├── reference.md         # Variáveis de ambiente, scripts npm, rotas SPA e regras do Nginx
-│   └── adr/                 # Architecture Decision Records (0001 a 0004)
+│   ├── architecture/        # Documentação C4 nos 4 níveis (Context, Container, Component, Code)
+│   ├── design/              # Documento de design com diagramas Mermaid consolidados
+│   ├── diagrams/            # Diagramas PNG de alta resolução gerados a partir do Mermaid
+│   ├── handover/            # Pacote definitivo do cliente (.docx Manual, .docx Entrega Técnica, .pptx Handover)
+│   ├── adr/                 # Architecture Decision Records (0001 a 0006)
+│   ├── api.md               # Referência completa da API REST (83 endpoints) e 7 coleções MongoDB
+│   ├── openapi.json         # Especificação OpenAPI 3.0.3 (83 operações)
+│   ├── features.md          # Guia funcional e regras de negócio detalhadas
+│   ├── how-to.md            # Guias operacionais (Coolify, integrações, backup, torneios)
+│   ├── reference.md         # Variáveis de ambiente, scripts, 10 rotas SPA, versões e Nginx
+│   ├── runbook.md           # Runbook de operação e troubleshooting
+│   └── security.md          # Postura de segurança (OWASP Top 10:2025 / ASVS 5.0)
 ├── backend/                 # API NestJS 12 + TypeScript + Mongoose 9 + Vitest + Oxlint + Swagger
 │   └── .env.example         # Variáveis de ambiente locais do backend
 ├── frontend/                # SPA Vue 3.5 + Vite 8 + PrimeVue 5 + Vue Router 5 + Nginx (prod)
@@ -163,18 +177,19 @@ docker compose -f docker-compose.dev.yml up -d
 
 ---
 
-### 5. Seed Inicial e Migrações (`SeedService`)
+### 5. Seed Inicial e Migrações (`SeedService` e `TournamentsService`)
 
 **Não é necessário rodar nenhum comando manual de seed ou migração.**
 
-Ao iniciar o backend (`npm run start:dev`), o serviço `SeedService` (`backend/src/seed/seed.service.ts`) roda automaticamente no hook `OnApplicationBootstrap` de forma **idempotente** (só cria o que ainda não existe):
+Ao iniciar o backend (`npm run start:dev`), os serviços `SeedService` (`backend/src/seed/seed.service.ts`) e `TournamentsService` (`backend/src/tournaments/tournaments.service.ts`) rodam automaticamente no hook `OnApplicationBootstrap` de forma **idempotente** (só criam o que ainda não existe):
 
 1. Garante o cadastro da **Quadra 1** e **Quadra 2** com horários, ordem de exibição (`displayOrder`) e especificações padrão;
 2. Garante a conta inicial de **Administrador**:
    - **E-mail padrão:** `admin@escolinhabernard.com.br` (ou o valor de `ADMIN_EMAIL` no `backend/.env`)
    - **Senha padrão local:** `admin123` (caso `ADMIN_PASSWORD` esteja vazio em desenvolvimento; em produção exige `ADMIN_PASSWORD` com pelo menos 8 caracteres);
 3. Executa migrações automáticas de campos legados nas coleções de alunos e aulas;
-4. Popula **12 alunos iniciais** caso a coleção `students` esteja vazia (sem criar aulas de demonstração).
+4. Popula **12 alunos iniciais** caso a coleção `students` esteja vazia (sem criar aulas de demonstração);
+5. Garante as **4 categorias do Torneio de Fim de Ano** na coleção `tournament_categories`.
 
 ---
 
@@ -216,6 +231,9 @@ npm --prefix backend run lint
 
 # Gerar build de produção do backend
 npm --prefix backend run build
+
+# Rodar testes unitários do frontend (node --test)
+npm --prefix frontend test
 
 # Checar tipos (vue-tsc) e gerar build de produção do frontend
 npm --prefix frontend run build

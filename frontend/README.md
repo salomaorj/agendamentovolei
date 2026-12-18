@@ -6,13 +6,13 @@ Aplicação web **SPA** em **Vue 3.5** (`<script setup lang="ts">`), **Vite 8**,
 
 | Pasta | Conteúdo |
 | --- | --- |
-| `views/` | 9 páginas principais: `ScheduleView`, `RentalsView`, `MyClassesView`, `BookingsView`, `HistoryView`, `StudentsView`, `CourtsView`, `WhatsAppView`, `AuthView` |
-| `components/` | Modais e painéis reutilizáveis (aulas, aluguéis, alunos, professores/coordenadores, perfil, WhatsApp, exportação) |
-| `composables/` | Estado e lógica compartilhada (`useAuth`, `useBookingModal`, `useRentalModal`, `useExportBookingModal`, `useNavigationLoading`) |
+| `views/` | 10 páginas principais: `ScheduleView`, `TournamentView`, `RentalsView`, `MyClassesView`, `BookingsView`, `HistoryView`, `StudentsView`, `CourtsView`, `WhatsAppView`, `AuthView` |
+| `components/` | Modais e painéis reutilizáveis (aulas, aluguéis, torneios, alunos, professores/coordenadores, perfil, WhatsApp, exportação) |
+| `composables/` | Estado e lógica compartilhada (`useAuth`, `useLiveTournamentCategories`, `useBookingModal`, `useRentalModal`, `useExportBookingModal`, `useNavigationLoading`) |
 | `router/` | Rotas e navigation guards por perfil (`index.ts`) |
 | `services/` | Cliente Axios (`api.ts`) configurado com `VITE_API_URL` (padrão `/api`) e interceptor de Bearer token |
 | `types/` | Contratos TypeScript compartilhados com a API |
-| `utils/` | Helpers de datas (`pt-BR`/Brasília), usuário e exportação |
+| `utils/` | Helpers de datas (`pt-BR`/Brasília), `liveEnrollment.ts`, `tournament.ts`, usuário e exportação |
 | `theme/` | Preset visual PrimeVue (`preset.ts`) |
 
 ## Scripts (`package.json`)
@@ -22,6 +22,7 @@ Aplicação web **SPA** em **Vue 3.5** (`<script setup lang="ts">`), **Vite 8**,
 | `npm run dev` | Sobe o servidor Vite em `http://localhost:5173` com proxy `/api` → `http://localhost:3000` |
 | `npm run build` | Executa checagem estrita de tipos (`vue-tsc -b`) e gera build em `dist/` (`vite build`) |
 | `npm run preview` | Pré-visualiza o bundle gerado em `dist/` |
+| `npm test` | Roda testes unitários nativos (`node --test tests/*.test.mjs`) |
 
 ## Proxy e Produção
 
@@ -31,5 +32,7 @@ Aplicação web **SPA** em **Vue 3.5** (`<script setup lang="ts">`), **Vite 8**,
 ## Documentação Relacionada
 
 - Setup local e visão geral: [`../README.md`](../README.md)
+- Arquitetura C4 (4 níveis): [`../docs/architecture/c4-component.md`](../docs/architecture/c4-component.md)
+- Guia funcional e regras de negócio: [`../docs/features.md`](../docs/features.md)
 - Rotas SPA, variáveis `VITE_*` e Nginx: [`../docs/reference.md`](../docs/reference.md)
 - Regras de Vue/Router/UI do projeto: [`../AGENTS.md`](../AGENTS.md)

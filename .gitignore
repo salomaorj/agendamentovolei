@@ -51,3 +51,8 @@ coverage/
 
 # Local project archive
 projeto-local.zip
+
+# Python skill scripts cache
+__pycache__/
+*.py[cod]
+

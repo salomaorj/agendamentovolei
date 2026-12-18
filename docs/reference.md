@@ -70,6 +70,7 @@ Contratos de configuração, scripts, roteamento da SPA e proxy de produção ve
 | `dev` | `vite` | Servidor de desenvolvimento na porta `5173` (proxy `/api` → `http://localhost:3000`) |
 | `build` | `vue-tsc -b && vite build` | Checagem estrita de tipos Vue + build de produção em `dist/` |
 | `preview` | `vite preview` | Serve `dist/` localmente para conferência |
+| `test` | `node --test tests/*.test.mjs` | Executa testes nativos Node das regras de torneio e helpers |
 
 ---
 
@@ -78,7 +79,8 @@ Contratos de configuração, scripts, roteamento da SPA e proxy de produção ve
 | Caminho | Nome | View | Guards (`meta`) | Acesso permitido |
 | --- | --- | --- | --- | --- |
 | `/entrar` | `auth` | `AuthView.vue` | `guestOnly` | Visitantes não autenticados (redireciona para `/` se logado) |
-| `/` | `schedule` | `ScheduleView.vue` | — | Público (grade diária sem PII para visitantes) |
+| `/` | `schedule` | `ScheduleView.vue` | — | Público (grade diária sem PII para visitantes + placar/pódio de torneios) |
+| `/torneio` | `tournament` | `TournamentView.vue` | — | Público (visão geral, inscrições, grupos, chaves Ouro/Prata, Rei da Praia e placar ao vivo) |
 | `/aluguel` | `rentals` | `RentalsView.vue` | — | Público (horários sem dados de terceiros) |
 | `/minhas-aulas` | `my-classes` | `MyClassesView.vue` | `requiresAuth`, `requiresStudent` | Somente `student` |
 | `/agendamentos` | `bookings` | `BookingsView.vue` | `requiresAuth`, `requiresStaff` | `admin`, `coach`, `coordinator` |
@@ -101,3 +103,16 @@ Contratos de configuração, scripts, roteamento da SPA e proxy de produção ve
 - **Cache de estáticos:** `location /assets/` define `expires 1y` e `Cache-Control: public, immutable`.
 - **Headers de segurança (`nginx.conf`):** `server_tokens off`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy: camera=(), microphone=(), geolocation=()` e `Content-Security-Policy` restrita a `'self'` + `https://accounts.google.com/gsi/` + Google Fonts (`frame-ancestors 'none'`, `object-src 'none'`).
 - **Privilégio mínimo:** a imagem final do backend roda com `USER node` e apenas dependências de produção (`npm ci --omit=dev`).
+
+---
+
+## 5. Stack e Versões Verificadas (`package.json` e Dockerfiles)
+
+| Camada | Pacote / Imagem | Versão Declarada |
+| --- | --- | --- |
+| **Runtime & Banco** | Node.js / MongoDB / Nginx | `node:22-alpine` / `mongo:7` / `nginx:1.27-alpine` |
+| **Backend** | `@nestjs/core`, `@nestjs/mongoose`, `mongoose` | `^12.0.1`, `^12.0.2`, `^9.13.1` |
+| **Backend Auth / Mail** | `@nestjs/jwt`, `google-auth-library`, `nodemailer` | `^12.0.5`, `^11.3.4`, `^10.6.3` |
+| **Backend Qualidade** | `typescript`, `vitest`, `oxlint`, `@nestjs/swagger` | `^6.0.2`, `^4.1.2`, `^1.58.0`, `^12.1.3` |
+| **Frontend** | `vue`, `vue-router`, `primevue`, `@primeuix/themes`, `axios` | `^3.5.46`, `^5.6.1`, `^5.0.6`, `^3.1.1`, `^1.21.1` |
+| **Frontend Build** | `vite`, `typescript`, `vue-tsc` | `^8.4.0`, `~6.0.3`, `^3.3.14` |

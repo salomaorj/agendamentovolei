@@ -6,7 +6,7 @@ Este documento orienta assistentes de IA (Antigravity, Cursor, GitHub Copilot, C
 
 ## 1. Visão Geral e Arquitetura
 
-- **Domínio:** Sistema de agendamento de aulas de vôlei de praia, fila de espera e aluguel de quadras da **Escolinha Bernard de Vôlei - Arena Shopping Tijuca**.
+- **Domínio:** Sistema de agendamento de aulas de vôlei de praia, fila de espera, aluguel de quadras e torneios da **Escolinha Bernard de Vôlei - Arena Shopping Tijuca**.
 - **Frontend (`frontend/`):** Vue 3.5 (`<script setup lang="ts">`, Composition API) + Vite 8 + PrimeVue 5 + Vue Router 5 + TypeScript.
 - **Backend (`backend/`):** NestJS 12 + TypeScript (`NodeNext` ESM) + Mongoose 9 (MongoDB) + Vitest + Oxlint + Swagger (`/api/docs`).
 - **Infraestrutura / Deploy:**
@@ -15,7 +15,7 @@ Este documento orienta assistentes de IA (Antigravity, Cursor, GitHub Copilot, C
 
 ---
 
-## 2. Skills Obrigatórias do Projeto (`.agents/skills/`)
+## 2. Skills Obrigatórias e Disponíveis do Projeto (`.agents/skills/`)
 
 As skills abaixo estão versionadas dentro de `.agents/skills/` e **DEVEM ser lidas e aplicadas em conjunto** antes de qualquer alteração relevante:
 
@@ -48,20 +48,29 @@ As skills abaixo estão versionadas dentro de `.agents/skills/` e **DEVEM ser li
 7. **[`tech-docs`](.agents/skills/tech-docs/SKILL.md)**
    - Documentação técnica sincronizada com o código-fonte real, seguindo **Diátaxis** (`README.md`, `docs/how-to.md`, `docs/api.md`, `docs/reference.md`, ADRs em `docs/adr/` e `CHANGELOG.md`) e diagramas **Mermaid**.
 
+8. **Skills Especializadas de Arquitetura, Documentação e Pacote do Cliente:**
+   - **[`c4-architecture-c4-architecture`](.agents/skills/c4-architecture-c4-architecture/SKILL.md)** *(phoroth/AGENTIC)* — Modelagem C4 nos 4 níveis (`docs/architecture/`).
+   - **[`design-doc-mermaid`](.agents/skills/design-doc-mermaid/SKILL.md)** *(spillwavesolutions/design-doc-mermaid)* — Documentos de design e diagramas Mermaid exportáveis para PNG (`docs/design/` e `docs/diagrams/`).
+   - **[`api-doc-generator`](.agents/skills/api-doc-generator/SKILL.md)** *(accolver/skill-maker)* — Geração da referência de API e especificação OpenAPI 3.0 (`docs/api.md` e `docs/openapi.json`).
+   - **[`technical-documentation`](.agents/skills/technical-documentation/SKILL.md)** *(bmcgauley/skills)* — Consolidação de guias técnicos, runbooks e validação documental.
+   - **[`docx`](.agents/skills/docx/SKILL.md)**, **[`pdf`](.agents/skills/pdf/SKILL.md)** e **[`pptx`](.agents/skills/pptx/SKILL.md)** *(anthropics/skills)* — Geração e QA visual de entregáveis Word, PDF e PowerPoint para o cliente (`docs/handover/`).
+
 > **Nota:** Não utilizar padrões ou skills de React (`vercel-react-best-practices`); o frontend deste projeto é 100% **Vue 3**.
 
 ---
 
 ## 3. Regras de Negócio Críticas
 
-- **Capacidade e Fila de Espera:** Cada aula comporta até **16 alunos** (`MAX_STUDENTS_PER_CLASS = 16`). Quando uma vaga abre, o 1º aluno da fila de espera é promovido atomicamente e notificado por e-mail e WhatsApp. Perfis da equipe (`admin`, `coach`, `coordinator`) também podem inserir alunos diretamente na fila de espera quando a aula estiver lotada (`POST /api/bookings/:id/waitlist/students`).
+- **Capacidade e Fila de Espera:** Cada aula comporta até **16 alunos** (`MAX_STUDENTS_PER_CLASS = 16`). Quando uma vaga abre, o 1º aluno da fila de espera elegível (ativo e sem conflito de horário) é promovido atomicamente e notificado por e-mail e WhatsApp. Perfis da equipe (`admin`, `coach`, `coordinator`) também podem inserir alunos individualmente ou em lote com overflow automático para a fila de espera quando a aula atingir 16/16 (`POST /api/bookings/:id/students` + `POST /api/bookings/:id/waitlist/students`).
+- **Cadastro e Sexo Obrigatório (`gender`):** Registro tradicional, conclusão de cadastro Google e cadastro administrativo de alunos exigem o campo `gender` (`Masculino` | `Feminino`) para validação de elegibilidade nas categorias do módulo de Torneios.
+- **Torneios de Vôlei de Praia (`/torneio` e `/api/tournaments/*`):** 4 categorias pré-semeadas no bootstrap (`Duplas Mistas Iniciante/Plus`, `Duplas Mistas Intermediário/Plus`, `Duplas Masculinas Intermediário/Plus` e `Rei da Praia Masculino`). Suporta convidados externos (`tournament_guests`), sorteio de grupos com escalonamento em 2 quadras sem jogos consecutivos, desempate por sorteio quando necessário, mata-mata Séries Ouro/Prata ou Fase Final do Rei da Praia, placar ao vivo ponto a ponto com regra "vai a 2" (`pointsToWin` 15/18/21, `setsToWin` 1–5) e polling adaptativo na SPA.
 - **Perfis de Acesso (`UserRole`):**
-  - `admin`: acesso total (quadras, aulas, aluguéis, alunos, professores, coordenadores, WhatsApp Evolution API).
-  - `coach` e `coordinator`: visualizam grade/aulas/histórico e gerenciam presença e fila de espera dos alunos nas aulas (`coordinator` fica oculto para não-admins).
-  - `student`: faz check-in/check-out nas aulas compatíveis com seu nível, entra/sai da fila de espera, gerencia reservas de quadra e configura suas preferências de notificação por WhatsApp no próprio perfil.
+  - `admin`: acesso total (quadras, aulas, aluguéis, alunos, professores, coordenadores, promoção para admin, torneios e WhatsApp Evolution API).
+  - `coach` e `coordinator`: visualizam grade/aulas/histórico/alunos, gerenciam presença/fila de espera nas aulas e lançam placar nos torneios (`coordinator` também gerencia aluguéis de quadra e fica oculto para não-admins).
+  - `student`: faz check-in/check-out nas aulas compatíveis com seu nível, entra/sai da fila de espera, gerencia reservas de quadra, inscreve-se em torneios e configura sexo e preferências de notificação por WhatsApp no próprio perfil.
 - **Notificações WhatsApp (Evolution API):**
   - Disparadas em promoção da fila de espera, troca de professor, cancelamento de aula, liberação de check-in e inclusão/remoção manual pela equipe (nunca em auto check-in/check-out feito pelo próprio aluno), respeitando sempre as preferências individuais de cada aluno (`whatsappNotifications`).
-- **Privacidade Pública:** A rota pública da grade (`/`) jamais deve expor nomes, e-mails ou telefones dos alunos inscritos para visitantes não autenticados.
+- **Privacidade Pública:** As rotas públicas (`/`, `/aluguel`, `/torneio` e endpoints `OptionalJwtAuthGuard`) jamais devem expor telefones, e-mails ou dados pessoais de alunos inscritos para visitantes não autenticados.
 
 ---
 
@@ -70,11 +79,13 @@ As skills abaixo estão versionadas dentro de `.agents/skills/` e **DEVEM ser li
 Execute sempre os comandos abaixo para garantir zero regressões de tipos, testes ou build:
 
 ```bash
-# Testes unitários e lint do backend
+# Testes unitários, lint e build do backend
 npm --prefix backend test
+npm --prefix backend run lint
 npm --prefix backend run build
 
-# Checagem estrita de tipos (vue-tsc) e build do frontend
+# Testes e checagem estrita de tipos (vue-tsc) + build do frontend
+npm --prefix frontend test
 npm --prefix frontend run build
 ```
 
