@@ -3,7 +3,10 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  UnauthorizedException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { JwtService } from '@nestjs/jwt';
 import { InjectModel } from '@nestjs/mongoose';
 import { isValidObjectId, Model, Types } from 'mongoose';
 import {
@@ -40,15 +43,48 @@ import {
 export type BookingVisibility = 'public' | 'student' | 'coach' | 'admin';
 
 type NotifiableStudent = Pick<Student, 'name' | 'email' | 'phone'> & {
+  _id?: Types.ObjectId | string;
   whatsappNotifications?: Partial<StudentWhatsAppNotificationPreferences> | null;
 };
 
 type CheckinOpenedCandidate = CheckinOpenedClassSummary & {
+  bookingId?: string;
+  maxStudents: number;
+  notifyPreEnrolled?: boolean;
   enrolledStudentIds: Set<string>;
 };
 
+export interface QuickClassActionState {
+  bookingId: string;
+  studentName: string;
+  studentActive: boolean;
+  court: {
+    _id: string;
+    name: string;
+    number: number;
+  };
+  date: string;
+  startTime: string;
+  endTime: string;
+  classLevel: string;
+  classType: string;
+  coachName: string;
+  status: BookingStatus;
+  cancellationReason: string;
+  enrolledCount: number;
+  maxStudents: number;
+  waitlistCount: number;
+  isCheckinOpen: boolean;
+  checkinOpensAt: string | null;
+  isEnrolled: boolean;
+  waitlistPosition: number;
+}
+
 const STUDENT_PUBLIC_FIELDS = '_id name level active';
 const CHECKIN_OPENED_LOOKBACK_MS = 30 * 60 * 1000;
+const QUICK_ACTION_TOKEN_PURPOSE = 'whatsapp-class-action';
+const MIN_QUICK_ACTION_TTL_SECONDS = 24 * 60 * 60;
+const MAX_QUICK_ACTION_TTL_SECONDS = 7 * 24 * 60 * 60;
 
 @Injectable()
 export class BookingsService {
@@ -61,6 +97,8 @@ export class BookingsService {
     private readonly studentModel: Model<StudentDocument>,
     private readonly mailService: MailService,
     private readonly whatsAppService: WhatsAppService,
+    private readonly jwtService: JwtService,
+    private readonly configService: ConfigService,
   ) {}
 
   async create(dto: CreateBookingDto) {
@@ -158,6 +196,7 @@ export class BookingsService {
           .find({ _id: { $in: studentObjectIds } })
           .exec();
         await this.notifyEnrollmentChanged(addedStudents ?? [], 'added', {
+          bookingId: saved._id.toString(),
           courtName: court.name,
           date: saved.date,
           startTime: saved.startTime,
@@ -173,6 +212,9 @@ export class BookingsService {
       ) {
         await this.notifyCheckinOpenedForBookings([
           {
+            bookingId: saved._id.toString(),
+            maxStudents: saved.maxStudents || MAX_STUDENTS_PER_CLASS,
+            notifyPreEnrolled: false,
             courtName: court.name,
             date: saved.date,
             startTime: saved.startTime,
@@ -335,6 +377,7 @@ export class BookingsService {
         .find({ _id: { $in: studentObjectIds } })
         .exec();
       await this.notifyEnrollmentChanged(addedStudents ?? [], 'added', {
+        bookingId: inserted[0]?._id?.toString(),
         courtName: court.name,
         date: datesToCreate[0],
         startTime: dto.startTime,
@@ -1033,6 +1076,7 @@ export class BookingsService {
           .find({ _id: { $in: previousStudentIds } })
           .exec();
         await this.notifyClassCancelled(affectedStudents ?? [], {
+          bookingId: existing._id.toString(),
           courtName: court.name,
           date: existing.date,
           startTime: existing.startTime,
@@ -1086,6 +1130,7 @@ export class BookingsService {
             .exec();
 
           await this.notifyStudentsRemovedByStaff(removedStudents ?? [], {
+            bookingId: existing._id.toString(),
             courtName: court.name,
             date: existing.date,
             startTime: existing.startTime,
@@ -1099,6 +1144,7 @@ export class BookingsService {
             .find({ _id: { $in: addedIds } })
             .exec();
           await this.notifyEnrollmentChanged(addedStudents ?? [], 'added', {
+            bookingId: existing._id.toString(),
             courtName: court.name,
             date: existing.date,
             startTime: existing.startTime,
@@ -1118,6 +1164,7 @@ export class BookingsService {
           .find({ _id: { $in: manuallyPromotedWaitlistIds } })
           .exec();
         await this.notifyPromotedStudents(manuallyPromotedStudents ?? [], {
+          bookingId: existing._id.toString(),
           courtName: court.name,
           date: existing.date,
           startTime: existing.startTime,
@@ -1141,6 +1188,7 @@ export class BookingsService {
             .find({ _id: { $in: coachRecipientIds } })
             .exec();
           await this.notifyCoachChanged(coachRecipients ?? [], {
+            bookingId: existing._id.toString(),
             courtName: court.name,
             date: existing.date,
             startTime: existing.startTime,
@@ -1154,10 +1202,15 @@ export class BookingsService {
 
       if (
         becameCheckinUnlocked &&
-        studentObjectIds.length < (existing.maxStudents || MAX_STUDENTS_PER_CLASS)
+        (studentObjectIds.length <
+          (existing.maxStudents || MAX_STUDENTS_PER_CLASS) ||
+          enrolledIdSet.size > 0)
       ) {
         await this.notifyCheckinOpenedForBookings([
           {
+            bookingId: existing._id.toString(),
+            maxStudents: existing.maxStudents || MAX_STUDENTS_PER_CLASS,
+            notifyPreEnrolled: true,
             courtName: court.name,
             date: existing.date,
             startTime: existing.startTime,
@@ -1305,6 +1358,7 @@ export class BookingsService {
 
     const court = await this.courtModel.findById(booking.court).exec();
     const classInfo = {
+      bookingId: booking._id.toString(),
       courtName: court?.name ?? 'Quadra',
       date: booking.date,
       startTime: booking.startTime,
@@ -1477,6 +1531,7 @@ export class BookingsService {
 
         const court = existing.court as unknown as Court;
         await this.notifyStudentsRemovedByStaff([removedStudent], {
+          bookingId: existing._id.toString(),
           courtName: court?.name ?? 'Quadra',
           date: existing.date,
           startTime: existing.startTime,
@@ -1637,23 +1692,20 @@ export class BookingsService {
     }
 
     const studentObjectId = new Types.ObjectId(studentId);
-    const wasEnrolled = (booking.students ?? []).some(
-      (id) => id.toString() === studentId,
-    );
-
-    await this.bookingModel
-      .updateOne(
-        { _id: booking._id },
+    const removedDoc = await this.bookingModel
+      .findOneAndUpdate(
+        { _id: booking._id, students: studentObjectId },
         {
           $pull: {
             students: studentObjectId,
             externalCheckinStudents: studentObjectId,
           },
         },
+        { returnDocument: 'before' },
       )
       .exec();
 
-    if (wasEnrolled) {
+    if (removedDoc) {
       const promoted =
         booking.status !== BookingStatus.CANCELLED
           ? await this.promoteFromWaitlist(bookingId)
@@ -1749,10 +1801,11 @@ export class BookingsService {
       joinedAt: new Date(),
     };
 
-    await this.bookingModel
+    const waitlistUpdateRes = await this.bookingModel
       .updateOne(
         {
           _id: booking._id,
+          students: { $ne: student._id },
           'waitlist.student': { $ne: student._id },
         },
         {
@@ -1760,6 +1813,12 @@ export class BookingsService {
         },
       )
       .exec();
+
+    if (waitlistUpdateRes?.matchedCount === 0) {
+      throw new ConflictException(
+        'Não foi possível entrar na fila de espera porque seu status na aula foi alterado simultaneamente.',
+      );
+    }
 
     return this.findOne(bookingId, 'student');
   }
@@ -2554,6 +2613,7 @@ export class BookingsService {
 
     const court = booking.court as unknown as Court;
     await this.notifyPromotedStudents(promoted, {
+      bookingId: booking._id.toString(),
       courtName: court?.name ?? 'Quadra',
       date: booking.date,
       startTime: booking.startTime,
@@ -2595,7 +2655,7 @@ export class BookingsService {
       const maxStudents = booking.maxStudents || MAX_STUDENTS_PER_CLASS;
       const enrolledIds = (booking.students ?? []).map((id) => id.toString());
       if (
-        enrolledIds.length >= maxStudents ||
+        (enrolledIds.length >= maxStudents && enrolledIds.length === 0) ||
         !this.isClassNotStartedYet(booking.date, booking.startTime, referenceDate)
       ) {
         continue;
@@ -2617,6 +2677,9 @@ export class BookingsService {
 
       const court = booking.court as unknown as Court;
       claimedCandidates.push({
+        bookingId: booking._id.toString(),
+        maxStudents,
+        notifyPreEnrolled: true,
         courtName: court?.name ?? 'Quadra',
         date: booking.date,
         startTime: booking.startTime,
@@ -2633,6 +2696,183 @@ export class BookingsService {
 
     await this.notifyCheckinOpenedForBookings(claimedCandidates);
     return claimedCandidates.length;
+  }
+
+  async getQuickActionState(token: string): Promise<QuickClassActionState> {
+    const { bookingId, studentId } = await this.verifyQuickActionToken(token);
+    const [booking, student] = await Promise.all([
+      this.bookingModel.findById(bookingId).populate('court').exec(),
+      this.studentModel.findById(studentId).exec(),
+    ]);
+
+    if (!booking) {
+      throw new NotFoundException('Aula não encontrada ou já removida.');
+    }
+    if (!student) {
+      throw new NotFoundException('Cadastro de aluno não encontrado.');
+    }
+
+    const court = booking.court as unknown as Court | null;
+    const studentIdStr = student._id.toString();
+    const rawStudents = booking.students ?? [];
+    const rawWaitlist = [...(booking.waitlist ?? [])].sort(
+      (a, b) =>
+        new Date(a.joinedAt ?? 0).getTime() -
+        new Date(b.joinedAt ?? 0).getTime(),
+    );
+
+    const isEnrolled = rawStudents.some((id) => id.toString() === studentIdStr);
+    const wlIdx = rawWaitlist.findIndex(
+      (entry) => entry.student.toString() === studentIdStr,
+    );
+    const checkinOpensAtDate = booking.checkinOpensAt
+      ? booking.checkinOpensAt instanceof Date
+        ? booking.checkinOpensAt
+        : new Date(booking.checkinOpensAt)
+      : null;
+    const isCheckinOpen =
+      !checkinOpensAtDate ||
+      Number.isNaN(checkinOpensAtDate.getTime()) ||
+      Date.now() >= checkinOpensAtDate.getTime();
+
+    return {
+      bookingId: booking._id.toString(),
+      studentName: student.name,
+      studentActive: Boolean(student.active),
+      court: {
+        _id:
+          (court as unknown as { _id?: Types.ObjectId | string })?._id?.toString() ??
+          '',
+        name: court?.name ?? 'Quadra',
+        number: court?.number ?? 1,
+      },
+      date: booking.date,
+      startTime: booking.startTime,
+      endTime: booking.endTime,
+      classLevel: booking.classLevel || 'Iniciante',
+      classType: booking.classType || 'Aula',
+      coachName: booking.coachName ?? '',
+      status: booking.status,
+      cancellationReason: booking.cancellationReason ?? '',
+      enrolledCount: rawStudents.length,
+      maxStudents: booking.maxStudents || MAX_STUDENTS_PER_CLASS,
+      waitlistCount: rawWaitlist.length,
+      isCheckinOpen,
+      checkinOpensAt:
+        checkinOpensAtDate && !Number.isNaN(checkinOpensAtDate.getTime())
+          ? checkinOpensAtDate.toISOString()
+          : null,
+      isEnrolled,
+      waitlistPosition: wlIdx >= 0 ? wlIdx + 1 : 0,
+    };
+  }
+
+  async quickActionCheckIn(token: string): Promise<QuickClassActionState> {
+    const { bookingId, studentId } = await this.verifyQuickActionToken(token);
+    await this.checkIn(bookingId, studentId);
+    return this.getQuickActionState(token);
+  }
+
+  async quickActionCheckOut(token: string): Promise<QuickClassActionState> {
+    const { bookingId, studentId } = await this.verifyQuickActionToken(token);
+    await this.checkOut(bookingId, studentId);
+    return this.getQuickActionState(token);
+  }
+
+  async quickActionJoinWaitlist(token: string): Promise<QuickClassActionState> {
+    const { bookingId, studentId } = await this.verifyQuickActionToken(token);
+    await this.joinWaitlist(bookingId, studentId);
+    return this.getQuickActionState(token);
+  }
+
+  async quickActionLeaveWaitlist(
+    token: string,
+  ): Promise<QuickClassActionState> {
+    const { bookingId, studentId } = await this.verifyQuickActionToken(token);
+    await this.leaveWaitlist(bookingId, studentId, 'student');
+    return this.getQuickActionState(token);
+  }
+
+  private async buildQuickActionUrl(
+    bookingId: string | undefined,
+    studentId: Types.ObjectId | string | undefined,
+    dateISO?: string,
+    endTime?: string,
+  ): Promise<string | undefined> {
+    const baseAppUrl = (this.configService.get<string>('APP_URL') ?? '')
+      .trim()
+      .replace(/\/+$/, '');
+    if (!baseAppUrl || !bookingId || !studentId) {
+      return undefined;
+    }
+
+    let expiresInSeconds = 48 * 60 * 60;
+    if (dateISO && endTime) {
+      const classEnd = new Date(`${dateISO}T${endTime}:00-03:00`);
+      if (!Number.isNaN(classEnd.getTime())) {
+        const untilClassEndsPlus2h = Math.ceil(
+          (classEnd.getTime() + 2 * 60 * 60 * 1000 - Date.now()) / 1000,
+        );
+        expiresInSeconds = Math.min(
+          MAX_QUICK_ACTION_TTL_SECONDS,
+          Math.max(MIN_QUICK_ACTION_TTL_SECONDS, untilClassEndsPlus2h),
+        );
+      }
+    }
+
+    try {
+      const token = await this.jwtService.signAsync(
+        {
+          purpose: QUICK_ACTION_TOKEN_PURPOSE,
+          sub: studentId.toString(),
+          bookingId,
+        },
+        { expiresIn: expiresInSeconds },
+      );
+      return `${baseAppUrl}/aula-rapida?t=${encodeURIComponent(token)}`;
+    } catch {
+      return undefined;
+    }
+  }
+
+  private async verifyQuickActionToken(
+    token: string,
+  ): Promise<{ bookingId: string; studentId: string }> {
+    if (!token || typeof token !== 'string') {
+      throw new UnauthorizedException(
+        'Link inválido ou expirado. Acesse sua conta no site para gerenciar sua vaga.',
+      );
+    }
+
+    try {
+      const payload = await this.jwtService.verifyAsync<{
+        purpose?: string;
+        sub?: string;
+        bookingId?: string;
+      }>(token, { algorithms: ['HS256'] });
+
+      if (
+        payload?.purpose !== QUICK_ACTION_TOKEN_PURPOSE ||
+        !payload.sub ||
+        !payload.bookingId ||
+        !isValidObjectId(payload.sub) ||
+        !isValidObjectId(payload.bookingId)
+      ) {
+        throw new UnauthorizedException(
+          'Link inválido ou expirado. Acesse sua conta no site para gerenciar sua vaga.',
+        );
+      }
+
+      return {
+        bookingId: payload.bookingId,
+        studentId: payload.sub,
+      };
+    } catch (err) {
+      if (err instanceof UnauthorizedException) throw err;
+      throw new UnauthorizedException(
+        'Link inválido ou expirado. Acesse sua conta no site para gerenciar sua vaga.',
+      );
+    }
   }
 
   private canReceiveWhatsApp(
@@ -2655,6 +2895,7 @@ export class BookingsService {
   private async notifyPromotedStudents(
     students: NotifiableStudent[],
     classInfo: {
+      bookingId?: string;
       courtName: string;
       date: string;
       startTime: string;
@@ -2669,15 +2910,32 @@ export class BookingsService {
         const tasks: Array<Promise<unknown>> = [
           this.mailService.notifyPromotedFromWaitlist({
             student: { name: student.name, email: student.email },
-            ...classInfo,
+            courtName: classInfo.courtName,
+            date: classInfo.date,
+            startTime: classInfo.startTime,
+            endTime: classInfo.endTime,
+            classLevel: classInfo.classLevel,
           }),
         ];
         if (this.canReceiveWhatsApp(student, 'waitlistPromoted')) {
           tasks.push(
-            this.whatsAppService.notifyPromotedFromWaitlist({
-              student: { name: student.name, phone: student.phone },
-              ...classInfo,
-            }),
+            (async () => {
+              const actionUrl = await this.buildQuickActionUrl(
+                classInfo.bookingId,
+                student._id,
+                classInfo.date,
+                classInfo.endTime,
+              );
+              return this.whatsAppService.notifyPromotedFromWaitlist({
+                student: { name: student.name, phone: student.phone },
+                courtName: classInfo.courtName,
+                date: classInfo.date,
+                startTime: classInfo.startTime,
+                endTime: classInfo.endTime,
+                classLevel: classInfo.classLevel,
+                actionUrl,
+              });
+            })(),
           );
         }
         return tasks;
@@ -2688,6 +2946,7 @@ export class BookingsService {
   private async notifyClassCancelled(
     students: NotifiableStudent[],
     classInfo: {
+      bookingId?: string;
       courtName: string;
       date: string;
       startTime: string;
@@ -2701,17 +2960,36 @@ export class BookingsService {
     const tasks: Array<Promise<unknown>> = [
       this.mailService.notifyClassCancelled({
         students: students.map((s) => ({ name: s.name, email: s.email })),
-        ...classInfo,
+        courtName: classInfo.courtName,
+        date: classInfo.date,
+        startTime: classInfo.startTime,
+        endTime: classInfo.endTime,
+        classLevel: classInfo.classLevel,
+        reason: classInfo.reason,
       }),
     ];
 
     for (const student of students) {
       if (this.canReceiveWhatsApp(student, 'classCancelled')) {
         tasks.push(
-          this.whatsAppService.notifyClassCancelled({
-            student: { name: student.name, phone: student.phone },
-            ...classInfo,
-          }),
+          (async () => {
+            const actionUrl = await this.buildQuickActionUrl(
+              classInfo.bookingId,
+              student._id,
+              classInfo.date,
+              classInfo.endTime,
+            );
+            return this.whatsAppService.notifyClassCancelled({
+              student: { name: student.name, phone: student.phone },
+              courtName: classInfo.courtName,
+              date: classInfo.date,
+              startTime: classInfo.startTime,
+              endTime: classInfo.endTime,
+              classLevel: classInfo.classLevel,
+              reason: classInfo.reason,
+              actionUrl,
+            });
+          })(),
         );
       }
     }
@@ -2722,6 +3000,7 @@ export class BookingsService {
   private async notifyStudentsRemovedByStaff(
     students: NotifiableStudent[],
     classInfo: {
+      bookingId?: string;
       courtName: string;
       date: string;
       startTime: string;
@@ -2734,18 +3013,35 @@ export class BookingsService {
     const tasks: Array<Promise<unknown>> = [
       this.mailService.notifyStudentsRemoved({
         students: students.map((s) => ({ name: s.name, email: s.email })),
-        ...classInfo,
+        courtName: classInfo.courtName,
+        date: classInfo.date,
+        startTime: classInfo.startTime,
+        endTime: classInfo.endTime,
+        classLevel: classInfo.classLevel,
       }),
     ];
 
     for (const student of students) {
       if (this.canReceiveWhatsApp(student, 'enrollmentChanged')) {
         tasks.push(
-          this.whatsAppService.notifyEnrollmentChanged({
-            student: { name: student.name, phone: student.phone },
-            action: 'removed',
-            ...classInfo,
-          }),
+          (async () => {
+            const actionUrl = await this.buildQuickActionUrl(
+              classInfo.bookingId,
+              student._id,
+              classInfo.date,
+              classInfo.endTime,
+            );
+            return this.whatsAppService.notifyEnrollmentChanged({
+              student: { name: student.name, phone: student.phone },
+              action: 'removed',
+              courtName: classInfo.courtName,
+              date: classInfo.date,
+              startTime: classInfo.startTime,
+              endTime: classInfo.endTime,
+              classLevel: classInfo.classLevel,
+              actionUrl,
+            });
+          })(),
         );
       }
     }
@@ -2757,6 +3053,7 @@ export class BookingsService {
     students: NotifiableStudent[],
     action: 'added' | 'removed',
     classInfo: {
+      bookingId?: string;
       courtName: string;
       date: string;
       startTime: string;
@@ -2773,19 +3070,32 @@ export class BookingsService {
     if (eligible.length === 0) return;
 
     await Promise.allSettled(
-      eligible.map((student) =>
-        this.whatsAppService.notifyEnrollmentChanged({
+      eligible.map(async (student) => {
+        const actionUrl = await this.buildQuickActionUrl(
+          classInfo.bookingId,
+          student._id,
+          classInfo.date,
+          classInfo.endTime,
+        );
+        return this.whatsAppService.notifyEnrollmentChanged({
           student: { name: student.name, phone: student.phone },
           action,
-          ...classInfo,
-        }),
-      ),
+          courtName: classInfo.courtName,
+          date: classInfo.date,
+          startTime: classInfo.startTime,
+          endTime: classInfo.endTime,
+          classLevel: classInfo.classLevel,
+          coachName: classInfo.coachName,
+          actionUrl,
+        });
+      }),
     );
   }
 
   private async notifyCoachChanged(
     students: NotifiableStudent[],
     classInfo: {
+      bookingId?: string;
       courtName: string;
       date: string;
       startTime: string;
@@ -2803,12 +3113,25 @@ export class BookingsService {
     if (eligible.length === 0) return;
 
     await Promise.allSettled(
-      eligible.map((student) =>
-        this.whatsAppService.notifyCoachChanged({
+      eligible.map(async (student) => {
+        const actionUrl = await this.buildQuickActionUrl(
+          classInfo.bookingId,
+          student._id,
+          classInfo.date,
+          classInfo.endTime,
+        );
+        return this.whatsAppService.notifyCoachChanged({
           student: { name: student.name, phone: student.phone },
-          ...classInfo,
-        }),
-      ),
+          courtName: classInfo.courtName,
+          date: classInfo.date,
+          startTime: classInfo.startTime,
+          endTime: classInfo.endTime,
+          classLevel: classInfo.classLevel,
+          previousCoachName: classInfo.previousCoachName,
+          newCoachName: classInfo.newCoachName,
+          actionUrl,
+        });
+      }),
     );
   }
 
@@ -2845,7 +3168,17 @@ export class BookingsService {
       const openClassesForStudent: CheckinOpenedClassSummary[] = [];
 
       for (const item of matchingLevelClasses) {
-        if (item.enrolledStudentIds.has(studentIdStr)) continue;
+        const isPreEnrolled = item.enrolledStudentIds.has(studentIdStr);
+        if (isPreEnrolled && item.notifyPreEnrolled === false) continue;
+        if (!isPreEnrolled && item.enrolledStudentIds.size >= item.maxStudents) {
+          continue;
+        }
+        const actionUrl = await this.buildQuickActionUrl(
+          item.bookingId,
+          student._id,
+          item.date,
+          item.endTime,
+        );
         openClassesForStudent.push({
           courtName: item.courtName,
           date: item.date,
@@ -2853,6 +3186,8 @@ export class BookingsService {
           endTime: item.endTime,
           classLevel: item.classLevel,
           coachName: item.coachName,
+          ...(isPreEnrolled ? { alreadyEnrolled: true } : {}),
+          ...(actionUrl ? { actionUrl } : {}),
         });
       }
 

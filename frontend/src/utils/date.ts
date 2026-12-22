@@ -208,6 +208,24 @@ export function formatBrasiliaDateTimeShort(
   return brasiliaShortDateTimeFormatter.format(d);
 }
 
+const brasiliaFullDateTimeFormatter = new Intl.DateTimeFormat('pt-BR', {
+  timeZone: 'America/Sao_Paulo',
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+});
+
+export function formatBrasiliaDateTimeFull(
+  timestamp: string | Date | null | undefined,
+): string {
+  if (!timestamp) return '—';
+  const d = timestamp instanceof Date ? timestamp : new Date(timestamp);
+  if (Number.isNaN(d.getTime())) return '—';
+  return brasiliaFullDateTimeFormatter.format(d);
+}
+
 export function isFutureTimestamp(
   timestamp: string | Date | null | undefined,
   nowMs: number = Date.now(),

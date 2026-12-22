@@ -21,6 +21,7 @@ import {
   type CoachAccount,
   type CoordinatorAccount,
   type Student,
+  type StudentRegistrationLogItem,
   type UserRole,
 } from '../types';
 import { getClassLevelStyle } from '../utils/date';
@@ -29,10 +30,17 @@ import StudentModal from '../components/StudentModal.vue';
 import CoachesModal from '../components/CoachesModal.vue';
 import CoordinatorsModal from '../components/CoordinatorsModal.vue';
 import StaffAccountsTab from '../components/students/StaffAccountsTab.vue';
+import StudentRegistrationLogsTab from '../components/students/StudentRegistrationLogsTab.vue';
 import type { AdminProfileTarget } from '../components/students/AdminUserProfileModal.vue';
 
 const AdminUserProfileModal = defineAsyncComponent({
   loader: () => import('../components/students/AdminUserProfileModal.vue'),
+  delay: 200,
+  timeout: 15000,
+});
+
+const StudentParqModal = defineAsyncComponent({
+  loader: () => import('../components/students/StudentParqModal.vue'),
   delay: 200,
   timeout: 15000,
 });
@@ -43,14 +51,20 @@ const toast = useToast();
 const confirm = useConfirm();
 const { state: authState, isAdmin } = useAuth();
 
-const activeTab = shallowRef<'students' | 'coaches'>(
-  route.query.tab === 'coaches' ? 'coaches' : 'students',
-);
+type StudentsPageTab = 'students' | 'coaches' | 'registrations';
+
+function resolveTab(value: unknown): StudentsPageTab {
+  if (value === 'coaches') return 'coaches';
+  if (value === 'registrations' && isAdmin.value) return 'registrations';
+  return 'students';
+}
+
+const activeTab = shallowRef<StudentsPageTab>(resolveTab(route.query.tab));
 
 watch(
   () => route.query.tab,
   (qTab) => {
-    const nextTab = qTab === 'coaches' ? 'coaches' : 'students';
+    const nextTab = resolveTab(qTab);
     if (nextTab !== activeTab.value) {
       activeTab.value = nextTab;
     }
@@ -60,26 +74,31 @@ watch(
 watch(activeTab, (tab) => {
   const currentTab =
     typeof route.query.tab === 'string' ? route.query.tab : undefined;
-  const desiredTab = tab === 'coaches' ? 'coaches' : undefined;
-  if (currentTab === desiredTab) return;
-
-  const nextQuery = { ...route.query };
-  if (desiredTab) {
-    nextQuery.tab = desiredTab;
-  } else {
-    delete nextQuery.tab;
+  const desiredTab = tab === 'students' ? undefined : tab;
+  if (currentTab !== desiredTab) {
+    const nextQuery = { ...route.query };
+    if (desiredTab) {
+      nextQuery.tab = desiredTab;
+    } else {
+      delete nextQuery.tab;
+    }
+    void router.replace({ query: nextQuery });
   }
-  void router.replace({ query: nextQuery });
+  if (tab === 'registrations' && isAdmin.value) {
+    void fetchRegistrationLogs();
+  }
 });
 
 const students = shallowRef<Student[]>([]);
 const coaches = shallowRef<CoachAccount[]>([]);
 const coordinators = shallowRef<CoordinatorAccount[]>([]);
 const admins = shallowRef<CoachAccount[]>([]);
+const registrationLogs = shallowRef<StudentRegistrationLogItem[]>([]);
 const loadingStudents = shallowRef(true);
 const loadingCoaches = shallowRef(true);
 const loadingCoordinators = shallowRef(false);
 const loadingAdmins = shallowRef(false);
+const loadingRegistrationLogs = shallowRef(false);
 
 const searchTerm = shallowRef('');
 const filterLevel = shallowRef<string | null>(null);
@@ -92,6 +111,15 @@ const coordinatorModalVisible = shallowRef(false);
 const profileModalVisible = shallowRef(false);
 const profileModalLoaded = shallowRef(false);
 const profileTarget = shallowRef<AdminProfileTarget | null>(null);
+const parqModalVisible = shallowRef(false);
+const parqModalLoaded = shallowRef(false);
+const parqStudent = shallowRef<Student | null>(null);
+
+function openStudentParq(student: Student) {
+  parqStudent.value = student;
+  parqModalLoaded.value = true;
+  parqModalVisible.value = true;
+}
 
 function openStudentProfile(student: Student) {
   if (!isAdmin.value) return;
@@ -269,6 +297,9 @@ function confirmDeleteStudent(student: Student) {
           life: 3000,
         });
         fetchStudents();
+        if (isAdmin.value) {
+          void fetchRegistrationLogs();
+        }
       } catch (err) {
         toast.add({
           severity: 'error',
@@ -298,12 +329,30 @@ async function fetchAdmins() {
   }
 }
 
+async function fetchRegistrationLogs() {
+  if (!isAdmin.value) return;
+  loadingRegistrationLogs.value = true;
+  try {
+    registrationLogs.value = await studentsApi.listRegistrationLogs();
+  } catch (err) {
+    toast.add({
+      severity: 'error',
+      summary: 'Erro ao carregar log de cadastros',
+      detail: extractErrorMessage(err),
+      life: 4000,
+    });
+  } finally {
+    loadingRegistrationLogs.value = false;
+  }
+}
+
 onMounted(() => {
   fetchStudents();
   fetchCoaches();
   if (isAdmin.value) {
     fetchCoordinators();
     fetchAdmins();
+    fetchRegistrationLogs();
   }
 });
 </script>
@@ -313,7 +362,13 @@ onMounted(() => {
     <div class="page-header">
       <div>
         <h1 class="page-title">
-          {{ activeTab === 'students' ? 'Alunos' : 'Professores' }}
+          {{
+            activeTab === 'students'
+              ? 'Alunos'
+              : activeTab === 'coaches'
+                ? 'Professores'
+                : 'Log de Cadastros'
+          }}
         </h1>
         <p class="page-subtitle">
           <template v-if="activeTab === 'students'">
@@ -324,18 +379,22 @@ onMounted(() => {
             <strong class="tabular-nums">{{ students.length }}</strong>
             cadastrados
           </template>
-          <template v-else>
+          <template v-else-if="activeTab === 'coaches'">
             Lista exclusiva de professores (visível somente para Administradores
             e Professores). ·
             <strong class="tabular-nums">{{ coaches.length }}</strong>
             {{ coaches.length === 1 ? 'professor' : 'professores' }}
+          </template>
+          <template v-else>
+            Histórico completo de cadastros de alunos pelo site, Google e
+            administração (visível apenas para Administradores).
           </template>
         </p>
       </div>
 
       <div v-if="isAdmin" class="header-actions">
         <Button
-          v-if="activeTab === 'students'"
+          v-if="activeTab === 'students' || activeTab === 'registrations'"
           id="btn-new-student"
           label="Cadastrar Aluno"
           icon="pi pi-user-plus"
@@ -370,7 +429,7 @@ onMounted(() => {
         :aria-selected="activeTab === 'students'"
         @click="activeTab = 'students'"
       >
-        <i class="pi pi-users" />
+        <i class="pi pi-users" aria-hidden="true" />
         <span>Alunos</span>
         <span class="page-tab-count tabular-nums">{{ students.length }}</span>
       </button>
@@ -383,9 +442,26 @@ onMounted(() => {
         :aria-selected="activeTab === 'coaches'"
         @click="activeTab = 'coaches'"
       >
-        <i class="pi pi-id-card" />
+        <i class="pi pi-id-card" aria-hidden="true" />
         <span>Professores</span>
         <span class="page-tab-count tabular-nums">{{ coaches.length }}</span>
+      </button>
+
+      <button
+        v-if="isAdmin"
+        id="tab-students-registrations"
+        type="button"
+        role="tab"
+        class="page-tab"
+        :class="{ active: activeTab === 'registrations' }"
+        :aria-selected="activeTab === 'registrations'"
+        @click="activeTab = 'registrations'"
+      >
+        <i class="pi pi-history" aria-hidden="true" />
+        <span>Log de Cadastros</span>
+        <span class="page-tab-count tabular-nums">
+          {{ registrationLogs.length }}
+        </span>
       </button>
     </div>
 
@@ -481,6 +557,22 @@ onMounted(() => {
                 {{ student.level }}
               </span>
               <Tag
+                v-if="student.parq?.hasMedicalRisk"
+                value="PAR-Q: Atenção médica"
+                severity="warn"
+                icon="pi pi-exclamation-triangle"
+              />
+              <Tag
+                v-else-if="student.parq"
+                value="PAR-Q: Preenchido"
+                severity="success"
+              />
+              <Tag
+                v-else
+                value="PAR-Q: Pendente"
+                severity="secondary"
+              />
+              <Tag
                 v-if="!student.active"
                 value="Inativo"
                 severity="danger"
@@ -510,37 +602,49 @@ onMounted(() => {
               }}
             </span>
 
-            <div v-if="isAdmin" class="student-actions">
+            <div class="student-actions">
               <Button
-                icon="pi pi-user"
-                severity="secondary"
+                icon="pi pi-heart"
+                :severity="student.parq?.hasMedicalRisk ? 'warn' : 'secondary'"
                 text
                 rounded
                 size="small"
-                aria-label="Ver perfil do aluno"
-                v-tooltip.top="'Ver perfil do aluno'"
-                @click.stop="openStudentProfile(student)"
+                :aria-label="`Ver questionário PAR-Q de ${student.name}`"
+                v-tooltip.top="'Ver questionário PAR-Q'"
+                @click.stop="openStudentParq(student)"
               />
-              <Button
-                icon="pi pi-pencil"
-                severity="secondary"
-                text
-                rounded
-                size="small"
-                aria-label="Editar aluno, celular, e-mail e senha"
-                v-tooltip.top="'Editar aluno (dados, celular, e-mail e senha)'"
-                @click.stop="openEditStudent(student)"
-              />
-              <Button
-                icon="pi pi-trash"
-                severity="danger"
-                text
-                rounded
-                size="small"
-                aria-label="Excluir aluno"
-                v-tooltip.top="'Excluir aluno'"
-                @click.stop="confirmDeleteStudent(student)"
-              />
+              <template v-if="isAdmin">
+                <Button
+                  icon="pi pi-user"
+                  severity="secondary"
+                  text
+                  rounded
+                  size="small"
+                  aria-label="Ver perfil do aluno"
+                  v-tooltip.top="'Ver perfil do aluno'"
+                  @click.stop="openStudentProfile(student)"
+                />
+                <Button
+                  icon="pi pi-pencil"
+                  severity="secondary"
+                  text
+                  rounded
+                  size="small"
+                  aria-label="Editar aluno, celular, e-mail e senha"
+                  v-tooltip.top="'Editar aluno (dados, celular, e-mail e senha)'"
+                  @click.stop="openEditStudent(student)"
+                />
+                <Button
+                  icon="pi pi-trash"
+                  severity="danger"
+                  text
+                  rounded
+                  size="small"
+                  aria-label="Excluir aluno"
+                  v-tooltip.top="'Excluir aluno'"
+                  @click.stop="confirmDeleteStudent(student)"
+                />
+              </template>
             </div>
           </div>
         </article>
@@ -549,7 +653,7 @@ onMounted(() => {
 
     <!-- TAB 2: COACHES / PROFESSORS & COORDINATORS -->
     <StaffAccountsTab
-      v-else
+      v-else-if="activeTab === 'coaches'"
       :coaches="coaches"
       :coordinators="coordinators"
       :admins="admins"
@@ -567,11 +671,24 @@ onMounted(() => {
       @coordinators-changed="fetchCoordinators"
     />
 
+    <!-- TAB 3: REGISTRATION LOGS (ADMIN ONLY) -->
+    <StudentRegistrationLogsTab
+      v-else-if="activeTab === 'registrations' && isAdmin"
+      :logs="registrationLogs"
+      :loading="loadingRegistrationLogs"
+      @refresh="fetchRegistrationLogs"
+    />
+
     <StudentModal
       v-if="isAdmin"
       v-model:visible="studentModalVisible"
       :student="editingStudent"
-      @saved="fetchStudents"
+      @saved="
+        () => {
+          fetchStudents();
+          fetchRegistrationLogs();
+        }
+      "
       @email-updated="fetchStudents"
       @role-changed="handleUserRoleChanged"
     />
@@ -593,8 +710,15 @@ onMounted(() => {
       v-model:visible="profileModalVisible"
       :target="profileTarget"
       @edit-student="openEditStudent"
+      @view-parq="openStudentParq"
       @email-updated="handleProfileEmailUpdated"
       @role-changed="handleUserRoleChanged"
+    />
+
+    <StudentParqModal
+      v-if="parqModalLoaded"
+      v-model:visible="parqModalVisible"
+      :student="parqStudent"
     />
   </section>
 </template>

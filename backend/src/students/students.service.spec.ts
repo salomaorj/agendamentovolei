@@ -13,6 +13,12 @@ import {
 } from './schemas/student.schema.js';
 import { CreateStudentDto } from './dto/create-student.dto.js';
 import { UpdateStudentDto } from './dto/update-student.dto.js';
+import { SubmitParqDto } from './dto/submit-parq.dto.js';
+import type { StudentParq } from './schemas/student-parq.schema.js';
+import {
+  StudentRegistrationLog,
+  StudentRegistrationSource,
+} from './schemas/student-registration-log.schema.js';
 import { Booking } from '../bookings/schemas/booking.schema.js';
 import { User, UserRole } from '../auth/schemas/user.schema.js';
 import { CourtRental, RentalStatus } from '../rentals/schemas/rental.schema.js';
@@ -28,6 +34,7 @@ describe('StudentsService', () => {
   const savedStudentDocs: Array<Record<string, unknown>> = [];
 
   class MockStudentModel {
+    static find = vi.fn();
     static findOne = vi.fn();
     static findById = vi.fn();
     static deleteOne = vi.fn();
@@ -66,10 +73,15 @@ describe('StudentsService', () => {
     });
   }
 
+  const mockRegistrationLogModel = {
+    create: vi.fn(),
+    find: vi.fn(),
+  };
   const mockBookingModel = {
     updateMany: vi.fn(),
   };
   const mockUserModel = {
+    find: vi.fn(),
     deleteMany: vi.fn(),
     updateMany: vi.fn(),
   };
@@ -84,11 +96,25 @@ describe('StudentsService', () => {
     vi.clearAllMocks();
     savedStudentDocs.length = 0;
 
+    MockStudentModel.find.mockReturnValue({
+      lean: vi.fn().mockReturnValue({ exec: vi.fn().mockResolvedValue([]) }),
+    });
     MockStudentModel.deleteOne.mockReturnValue({
       exec: vi.fn().mockResolvedValue({ deletedCount: 1 }),
     });
+    mockRegistrationLogModel.create.mockResolvedValue({});
+    mockRegistrationLogModel.find.mockReturnValue({
+      sort: vi.fn().mockReturnValue({
+        lean: vi.fn().mockReturnValue({ exec: vi.fn().mockResolvedValue([]) }),
+      }),
+    });
     mockBookingModel.updateMany.mockReturnValue({
       exec: vi.fn().mockResolvedValue({ modifiedCount: 1 }),
+    });
+    mockUserModel.find.mockReturnValue({
+      select: vi.fn().mockReturnValue({
+        lean: vi.fn().mockReturnValue({ exec: vi.fn().mockResolvedValue([]) }),
+      }),
     });
     mockUserModel.deleteMany.mockReturnValue({
       exec: vi.fn().mockResolvedValue({ deletedCount: 1 }),
@@ -107,6 +133,10 @@ describe('StudentsService', () => {
       providers: [
         StudentsService,
         { provide: getModelToken(Student.name), useValue: MockStudentModel },
+        {
+          provide: getModelToken(StudentRegistrationLog.name),
+          useValue: mockRegistrationLogModel,
+        },
         { provide: getModelToken(Booking.name), useValue: mockBookingModel },
         { provide: getModelToken(User.name), useValue: mockUserModel },
         { provide: getModelToken(CourtRental.name), useValue: mockRentalModel },
@@ -317,5 +347,337 @@ describe('StudentsService', () => {
       expect.any(Object),
     );
     expect(MockStudentModel.deleteOne).toHaveBeenCalledWith({ _id: studentId });
+  });
+
+  it('deve gravar log de auditoria com origem admin ao criar aluno', async () => {
+    MockStudentModel.findOne
+      .mockReturnValueOnce({ exec: vi.fn().mockResolvedValue(null) });
+
+    await service.create({
+      name: 'Mariana Souza',
+      phone: '(21) 98888-1234',
+      email: 'Mariana@Volei.com',
+      level: StudentLevel.INICIANTE_PLUS,
+      gender: StudentGender.FEMININO,
+    });
+
+    expect(mockRegistrationLogModel.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        studentId,
+        userId: null,
+        studentName: 'Mariana Souza',
+        email: 'mariana@volei.com',
+        source: StudentRegistrationSource.ADMIN,
+      }),
+    );
+  });
+
+  it('deve mesclar logs de auditoria (inclusive removidos) com legados sem duplicar e filtrar por origem/busca', async () => {
+    const existingLoggedId = new Types.ObjectId();
+    const deletedLoggedId = new Types.ObjectId();
+    const legacyGoogleId = new Types.ObjectId();
+    const legacyEmailId = new Types.ObjectId();
+    const legacyAdminId = new Types.ObjectId();
+
+    mockRegistrationLogModel.find.mockReturnValue({
+      sort: vi.fn().mockReturnValue({
+        lean: vi.fn().mockReturnValue({
+          exec: vi.fn().mockResolvedValue([
+            {
+              _id: new Types.ObjectId(),
+              studentId: deletedLoggedId,
+              studentName: 'Aluno Excluído',
+              email: 'excluido@volei.com',
+              phone: '(21) 91111-1111',
+              level: StudentLevel.INICIANTE,
+              gender: StudentGender.MASCULINO,
+              source: StudentRegistrationSource.SITE_EMAIL,
+              registeredAt: new Date('2026-12-22T15:00:00.000Z'),
+            },
+            {
+              _id: new Types.ObjectId(),
+              studentId: existingLoggedId,
+              studentName: 'Aluno Logado',
+              email: 'logado@volei.com',
+              phone: '(21) 92222-2222',
+              level: StudentLevel.INTERMEDIARIO,
+              gender: StudentGender.FEMININO,
+              source: StudentRegistrationSource.ADMIN,
+              registeredAt: new Date('2026-12-21T15:00:00.000Z'),
+            },
+          ]),
+        }),
+      }),
+    });
+
+    MockStudentModel.find.mockReturnValue({
+      lean: vi.fn().mockReturnValue({
+        exec: vi.fn().mockResolvedValue([
+          {
+            _id: existingLoggedId,
+            name: 'Aluno Logado',
+            email: 'logado@volei.com',
+            phone: '(21) 92222-2222',
+            level: StudentLevel.INTERMEDIARIO,
+            gender: StudentGender.FEMININO,
+            createdAt: new Date('2026-12-21T14:00:00.000Z'),
+          },
+          {
+            _id: legacyGoogleId,
+            name: 'Legado Google',
+            email: 'google@volei.com',
+            phone: '(21) 93333-3333',
+            level: StudentLevel.AVANCADO,
+            gender: StudentGender.MASCULINO,
+            createdAt: new Date('2026-12-20T12:00:00.000Z'),
+          },
+          {
+            _id: legacyEmailId,
+            name: 'Legado Email',
+            email: 'email@volei.com',
+            phone: '(21) 94444-4444',
+            level: StudentLevel.INICIANTE,
+            gender: StudentGender.FEMININO,
+            createdAt: new Date('2026-12-19T12:00:00.000Z'),
+          },
+          {
+            _id: legacyAdminId,
+            name: 'Legado Admin',
+            email: '',
+            phone: '(21) 95555-5555',
+            level: StudentLevel.INICIANTE_PLUS,
+            gender: StudentGender.MASCULINO,
+            createdAt: new Date('2026-12-18T12:00:00.000Z'),
+          },
+        ]),
+      }),
+    });
+
+    mockUserModel.find.mockReturnValue({
+      select: vi.fn().mockReturnValue({
+        lean: vi.fn().mockReturnValue({
+          exec: vi.fn().mockResolvedValue([
+            {
+              student: legacyGoogleId,
+              email: 'google@volei.com',
+              googleId: 'g-123',
+              createdAt: new Date('2026-12-20T13:00:00.000Z'),
+            },
+            {
+              student: legacyEmailId,
+              email: 'email@volei.com',
+              createdAt: new Date('2026-12-19T13:00:00.000Z'),
+            },
+          ]),
+        }),
+      }),
+    });
+
+    const all = await service.findRegistrationLogs();
+    expect(all).toHaveLength(5);
+    expect(all.map((item) => item.studentName)).toEqual([
+      'Aluno Excluído',
+      'Aluno Logado',
+      'Legado Google',
+      'Legado Email',
+      'Legado Admin',
+    ]);
+    expect(all[0].studentExists).toBe(false);
+    expect(all[1].isLegacy).toBe(false);
+    expect(all[2].source).toBe(StudentRegistrationSource.SITE_GOOGLE);
+    expect(all[3].source).toBe(StudentRegistrationSource.SITE_EMAIL);
+    expect(all[4].source).toBe(StudentRegistrationSource.ADMIN);
+
+    const onlyGoogle = await service.findRegistrationLogs({
+      source: StudentRegistrationSource.SITE_GOOGLE,
+    });
+    expect(onlyGoogle).toHaveLength(1);
+    expect(onlyGoogle[0].studentName).toBe('Legado Google');
+
+    const bySearch = await service.findRegistrationLogs({ search: 'excluído' });
+    expect(bySearch).toHaveLength(1);
+    expect(bySearch[0].email).toBe('excluido@volei.com');
+  });
+
+  it('deve salvar PAR-Q formatando CPF e calculando hasMedicalRisk no servidor', async () => {
+    const basePayload = {
+      fullName: '  Ana Clara  ',
+      phone: ' (21) 98888-0000 ',
+      cpf: '12345678901',
+      birthDate: '1998-05-14',
+      isMinor: false,
+      emergencyContactName: '  Carlos Clara ',
+      emergencyContactPhone: ' (21) 97777-0000 ',
+      imageUseAuthorized: true,
+      heartOrBloodPressureIssue: false,
+      chestPainDuringActivity: false,
+      chestPainLastMonth: false,
+      boneOrJointIssue: false,
+      dizzinessOrLossOfConsciousness: false,
+      continuousMedication: false,
+      continuousMedicalTreatment: false,
+      heartOrPressureTreatment: false,
+      surgeryAffectingActivity: false,
+      otherMedicalReason: false,
+      declarationAccepted: true,
+    };
+
+    const studentDoc = {
+      _id: studentId,
+      name: 'Ana Clara',
+      phone: '(21) 98888-0000',
+      parq: null as StudentParq | null,
+      save: vi.fn().mockImplementation(async function (this: unknown) {
+        return this;
+      }),
+    };
+
+    MockStudentModel.findById
+      .mockReturnValueOnce({ exec: vi.fn().mockResolvedValue(studentDoc) })
+      .mockReturnValueOnce({ exec: vi.fn().mockResolvedValue(studentDoc) });
+
+    const safeResult = await service.submitMyParq(
+      studentId.toString(),
+      basePayload,
+    );
+    expect(safeResult.fullName).toBe('Ana Clara');
+    expect(safeResult.phone).toBe('(21) 98888-0000');
+    expect(safeResult.cpf).toBe('123.456.789-01');
+    expect(safeResult.emergencyContactName).toBe('Carlos Clara');
+    expect(safeResult.hasMedicalRisk).toBe(false);
+    expect(safeResult.submittedAt).toBeInstanceOf(Date);
+
+    const riskResult = await service.submitMyParq(studentId.toString(), {
+      ...basePayload,
+      boneOrJointIssue: true,
+    });
+    expect(riskResult.hasMedicalRisk).toBe(true);
+
+    await expect(
+      service.submitMyParq(studentId.toString(), {
+        ...basePayload,
+        birthDate: '2026-02-30',
+      }),
+    ).rejects.toThrow('Data de nascimento inválida.');
+  });
+
+  it('deve ocultar parq.cpf para professor e recepção e exibir apenas para admin', async () => {
+    const parq: StudentParq = {
+      fullName: 'João Silva',
+      phone: '(21) 99999-1111',
+      cpf: '111.222.333-44',
+      birthDate: '1995-03-10',
+      isMinor: false,
+      emergencyContactName: 'Maria Silva',
+      emergencyContactPhone: '(21) 99999-2222',
+      imageUseAuthorized: true,
+      heartOrBloodPressureIssue: false,
+      chestPainDuringActivity: false,
+      chestPainLastMonth: false,
+      boneOrJointIssue: true,
+      dizzinessOrLossOfConsciousness: false,
+      continuousMedication: false,
+      continuousMedicalTreatment: false,
+      heartOrPressureTreatment: false,
+      surgeryAffectingActivity: false,
+      otherMedicalReason: false,
+      declarationAccepted: true,
+      hasMedicalRisk: true,
+      submittedAt: new Date('2026-12-22T12:00:00.000Z'),
+    };
+
+    const studentDoc = {
+      _id: studentId,
+      name: 'João Silva',
+      phone: '(21) 99999-1111',
+      parq,
+      toObject: () => ({
+        _id: studentId,
+        name: 'João Silva',
+        phone: '(21) 99999-1111',
+        parq,
+      }),
+    };
+
+    MockStudentModel.find.mockReturnValue({
+      sort: vi.fn().mockReturnValue({
+        exec: vi.fn().mockResolvedValue([studentDoc]),
+      }),
+    });
+
+    const listCoach = await service.findAll(undefined, UserRole.COACH);
+    expect((listCoach[0].parq as Record<string, unknown>).cpf).toBeUndefined();
+
+    const listCoord = await service.findAll(undefined, UserRole.COORDINATOR);
+    expect((listCoord[0].parq as Record<string, unknown>).cpf).toBeUndefined();
+
+    const listAdmin = await service.findAll(undefined, UserRole.ADMIN);
+    expect((listAdmin[0].parq as Record<string, unknown>).cpf).toBe(
+      '111.222.333-44',
+    );
+
+    MockStudentModel.findById
+      .mockReturnValueOnce({ exec: vi.fn().mockResolvedValue(studentDoc) })
+      .mockReturnValueOnce({ exec: vi.fn().mockResolvedValue(studentDoc) })
+      .mockReturnValueOnce({ exec: vi.fn().mockResolvedValue(studentDoc) });
+
+    const parqCoach = await service.getStudentParq(
+      studentId.toString(),
+      UserRole.COACH,
+    );
+    expect(parqCoach.cpfHidden).toBe(true);
+    expect(parqCoach.parq?.cpf).toBeUndefined();
+
+    const parqCoord = await service.getStudentParq(
+      studentId.toString(),
+      UserRole.COORDINATOR,
+    );
+    expect(parqCoord.cpfHidden).toBe(true);
+    expect(parqCoord.parq?.cpf).toBeUndefined();
+
+    const parqAdmin = await service.getStudentParq(
+      studentId.toString(),
+      UserRole.ADMIN,
+    );
+    expect(parqAdmin.cpfHidden).toBe(false);
+    expect(parqAdmin.parq?.cpf).toBe('111.222.333-44');
+  });
+
+  it('deve validar CPF e campos obrigatórios no SubmitParqDto', async () => {
+    const payload = {
+      fullName: 'Ana Clara',
+      phone: '(21) 98888-0000',
+      cpf: '123.456.789-01',
+      birthDate: '1998-05-14',
+      isMinor: false,
+      emergencyContactName: 'Carlos Clara',
+      emergencyContactPhone: '(21) 97777-0000',
+      imageUseAuthorized: true,
+      heartOrBloodPressureIssue: false,
+      chestPainDuringActivity: false,
+      chestPainLastMonth: false,
+      boneOrJointIssue: false,
+      dizzinessOrLossOfConsciousness: false,
+      continuousMedication: false,
+      continuousMedicalTreatment: false,
+      heartOrPressureTreatment: false,
+      surgeryAffectingActivity: false,
+      otherMedicalReason: false,
+      declarationAccepted: true,
+    };
+    const valid = plainToInstance(SubmitParqDto, payload);
+    expect(await validate(valid)).toHaveLength(0);
+
+    const invalidCpf = plainToInstance(SubmitParqDto, {
+      ...payload,
+      cpf: '12345',
+    });
+    expect((await validate(invalidCpf)).length).toBeGreaterThan(0);
+
+    const missingFields = plainToInstance(SubmitParqDto, {
+      fullName: '',
+      cpf: '123.456.789-01',
+    });
+    expect((await validate(missingFields)).length).toBeGreaterThan(0);
   });
 });

@@ -46,6 +46,12 @@ const router = createRouter({
       meta: { title: 'Torneios' },
     },
     {
+      path: '/aula-rapida',
+      name: 'quick-class-action',
+      component: () => import('../views/QuickClassActionView.vue'),
+      meta: { title: 'Gerenciar Vaga na Aula' },
+    },
+    {
       path: '/minhas-aulas',
       name: 'my-classes',
       component: () => import('../views/MyClassesView.vue'),

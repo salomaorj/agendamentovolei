@@ -20,6 +20,11 @@ import {
   StudentLevel,
 } from '../students/schemas/student.schema.js';
 import {
+  StudentRegistrationLog,
+  StudentRegistrationLogDocument,
+  StudentRegistrationSource,
+} from '../students/schemas/student-registration-log.schema.js';
+import {
   Booking,
   BookingDocument,
 } from '../bookings/schemas/booking.schema.js';
@@ -63,6 +68,8 @@ export class AuthService {
     @InjectModel(User.name) private readonly userModel: Model<UserDocument>,
     @InjectModel(Student.name)
     private readonly studentModel: Model<StudentDocument>,
+    @InjectModel(StudentRegistrationLog.name)
+    private readonly registrationLogModel: Model<StudentRegistrationLogDocument>,
     @InjectModel(Booking.name)
     private readonly bookingModel: Model<BookingDocument>,
     @InjectModel(CourtRental.name)
@@ -242,6 +249,12 @@ export class AuthService {
       active: true,
     }).save();
 
+    await this.recordRegistrationLog(
+      user,
+      student,
+      StudentRegistrationSource.SITE_GOOGLE,
+    );
+
     return this.buildAuthResponse(user, student);
   }
 
@@ -293,7 +306,35 @@ export class AuthService {
       active: true,
     }).save();
 
+    await this.recordRegistrationLog(
+      user,
+      student,
+      StudentRegistrationSource.SITE_EMAIL,
+    );
+
     return this.buildAuthResponse(user, student);
+  }
+
+  private async recordRegistrationLog(
+    user: UserDocument,
+    student: StudentDocument,
+    source: StudentRegistrationSource,
+  ): Promise<void> {
+    try {
+      await this.registrationLogModel.create({
+        studentId: student._id,
+        userId: user._id,
+        studentName: student.name,
+        email: (student.email || user.email).trim().toLowerCase(),
+        phone: student.phone,
+        level: student.level,
+        gender: student.gender ?? null,
+        source,
+        registeredAt: new Date(),
+      });
+    } catch {
+      // Não interrompe o cadastro caso o registro de auditoria falhe
+    }
   }
 
   async login(dto: LoginDto) {

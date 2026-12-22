@@ -4,6 +4,10 @@ import { JwtModule } from '@nestjs/jwt';
 import { MongooseModule } from '@nestjs/mongoose';
 import { User, UserSchema } from './schemas/user.schema.js';
 import { Student, StudentSchema } from '../students/schemas/student.schema.js';
+import {
+  StudentRegistrationLog,
+  StudentRegistrationLogSchema,
+} from '../students/schemas/student-registration-log.schema.js';
 import { Booking, BookingSchema } from '../bookings/schemas/booking.schema.js';
 import {
   CourtRental,
@@ -25,6 +29,10 @@ import { RolesGuard } from './guards/roles.guard.js';
     MongooseModule.forFeature([
       { name: User.name, schema: UserSchema },
       { name: Student.name, schema: StudentSchema },
+      {
+        name: StudentRegistrationLog.name,
+        schema: StudentRegistrationLogSchema,
+      },
       { name: Booking.name, schema: BookingSchema },
       { name: CourtRental.name, schema: CourtRentalSchema },
       { name: TournamentCategory.name, schema: TournamentCategorySchema },

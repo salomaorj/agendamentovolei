@@ -248,6 +248,8 @@ describe('WhatsAppService (Evolution API)', () => {
           endTime: '19:00',
           classLevel: 'Intermediário',
           coachName: 'Prof. Carla',
+          alreadyEnrolled: true,
+          actionUrl: 'https://arena.exemplo.com/aula-rapida?t=tok1',
         },
         {
           courtName: 'Quadra 2',
@@ -255,18 +257,35 @@ describe('WhatsAppService (Evolution API)', () => {
           startTime: '20:00',
           endTime: '21:00',
           classLevel: 'Intermediário',
+          actionUrl: 'https://arena.exemplo.com/aula-rapida?t=tok2',
         },
       ],
     });
 
-    expect([coachSent, cancelSent, addedSent, removedSent, checkinSent]).toEqual([
-      true,
-      true,
-      true,
-      true,
-      true,
-    ]);
-    expect(fetchMock).toHaveBeenCalledTimes(5);
+    const singlePreEnrolledSent = await service.notifyCheckinOpened({
+      student: { name: 'Lucas', phone: '(21) 99999-1000' },
+      classes: [
+        {
+          courtName: 'Quadra 1',
+          date: '2026-12-15',
+          startTime: '08:00',
+          endTime: '09:00',
+          classLevel: 'Iniciante',
+          alreadyEnrolled: true,
+          actionUrl: 'https://arena.exemplo.com/aula-rapida?t=tok3',
+        },
+      ],
+    });
+
+    expect([
+      coachSent,
+      cancelSent,
+      addedSent,
+      removedSent,
+      checkinSent,
+      singlePreEnrolledSent,
+    ]).toEqual([true, true, true, true, true, true]);
+    expect(fetchMock).toHaveBeenCalledTimes(6);
 
     const payloads = fetchMock.mock.calls.map(
       (call) => JSON.parse((call[1] as RequestInit).body as string) as {
@@ -285,5 +304,13 @@ describe('WhatsAppService (Evolution API)', () => {
     expect(payloads[4].text).toContain('2 aulas');
     expect(payloads[4].text).toContain('18:00 às 19:00');
     expect(payloads[4].text).toContain('20:00 às 21:00');
+    expect(payloads[4].text).toContain('Seu nome já está na aula');
+    expect(payloads[4].text).toContain('tok1');
+    expect(payloads[4].text).toContain('tok2');
+    expect(payloads[5].text).toContain('Check-in liberado');
+    expect(payloads[5].text).toContain(
+      'Seu nome já está confirmado nesta aula',
+    );
+    expect(payloads[5].text).toContain('tok3');
   });
 });

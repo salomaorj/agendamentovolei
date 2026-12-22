@@ -21,6 +21,10 @@ import {
   StudentGender,
   StudentLevel,
 } from '../students/schemas/student.schema.js';
+import {
+  StudentRegistrationLog,
+  StudentRegistrationSource,
+} from '../students/schemas/student-registration-log.schema.js';
 import { Booking } from '../bookings/schemas/booking.schema.js';
 import { CourtRental, RentalStatus } from '../rentals/schemas/rental.schema.js';
 import {
@@ -123,6 +127,7 @@ describe('AuthService (Google OAuth)', () => {
     });
   }
 
+  const mockRegistrationLogModel = { create: vi.fn() };
   const mockBookingModel = { updateMany: vi.fn() };
   const mockRentalModel = { updateMany: vi.fn() };
   const mockTournamentCategoryModel = { updateMany: vi.fn() };
@@ -157,6 +162,7 @@ describe('AuthService (Google OAuth)', () => {
     MockStudentModel.deleteMany.mockReturnValue({
       exec: vi.fn().mockResolvedValue({ deletedCount: 1 }),
     });
+    mockRegistrationLogModel.create.mockResolvedValue({});
     mockBookingModel.updateMany.mockReturnValue({
       exec: vi.fn().mockResolvedValue({ modifiedCount: 1 }),
     });
@@ -172,6 +178,10 @@ describe('AuthService (Google OAuth)', () => {
         AuthService,
         { provide: getModelToken(User.name), useValue: MockUserModel },
         { provide: getModelToken(Student.name), useValue: MockStudentModel },
+        {
+          provide: getModelToken(StudentRegistrationLog.name),
+          useValue: mockRegistrationLogModel,
+        },
         { provide: getModelToken(Booking.name), useValue: mockBookingModel },
         { provide: getModelToken(CourtRental.name), useValue: mockRentalModel },
         {
@@ -1119,5 +1129,62 @@ describe('AuthService (Google OAuth)', () => {
     });
     expect(mockBookingModel.updateMany).toHaveBeenCalledTimes(1);
     expect(MockUserModel.deleteOne).toHaveBeenCalledWith({ _id: coachId });
+  });
+
+  it('deve gravar log de auditoria nos cadastros via e-mail e via Google', async () => {
+    MockUserModel.findOne.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue(null),
+    });
+    MockStudentModel.findOne.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue(null),
+    });
+    mockJwtService.signAsync.mockResolvedValueOnce('jwt-email');
+
+    await service.registerStudent({
+      name: 'Lucas Mendes',
+      email: 'lucas@volei.com',
+      password: 'Password123',
+      phone: '(21) 99999-0001',
+      level: StudentLevel.INICIANTE,
+      gender: StudentGender.MASCULINO,
+    });
+
+    expect(mockRegistrationLogModel.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        studentName: 'Lucas Mendes',
+        email: 'lucas@volei.com',
+        source: StudentRegistrationSource.SITE_EMAIL,
+      }),
+    );
+
+    mockJwtService.verifyAsync.mockResolvedValueOnce({
+      purpose: 'google-registration',
+      googleId: 'google-sub-42',
+      email: 'bia@gmail.com',
+      name: 'Bia Rocha',
+    });
+    MockUserModel.findOne.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue(null),
+    });
+    MockStudentModel.findOne.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue(null),
+    });
+    mockJwtService.signAsync.mockResolvedValueOnce('jwt-google');
+
+    await service.completeGoogleRegistration({
+      registrationToken: 'temp-token',
+      name: 'Bia Rocha',
+      phone: '(21) 99999-0002',
+      level: StudentLevel.INTERMEDIARIO,
+      gender: StudentGender.FEMININO,
+    });
+
+    expect(mockRegistrationLogModel.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        studentName: 'Bia Rocha',
+        email: 'bia@gmail.com',
+        source: StudentRegistrationSource.SITE_GOOGLE,
+      }),
+    );
   });
 });

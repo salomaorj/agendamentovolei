@@ -4,6 +4,8 @@ import {
   Controller,
   Delete,
   Get,
+  HttpCode,
+  HttpStatus,
   Param,
   Patch,
   Post,
@@ -35,6 +37,7 @@ import {
 import { CreateBookingDto } from './dto/create-booking.dto.js';
 import { UpdateBookingDto } from './dto/update-booking.dto.js';
 import { QueryBookingDto } from './dto/query-booking.dto.js';
+import { QuickClassActionDto } from './dto/quick-class-action.dto.js';
 import { BookingStatus } from './schemas/booking.schema.js';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import { OptionalJwtAuthGuard } from '../auth/guards/optional-jwt-auth.guard.js';
@@ -172,6 +175,55 @@ export class BookingsController {
     @CurrentUser() user?: AuthJwtPayload,
   ) {
     return this.bookingsService.getStats(date, this.resolveVisibility(user));
+  }
+
+  @Post('quick-action/state')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary:
+      'Retorna o estado da aula e do aluno usando o token temporário enviado no WhatsApp',
+  })
+  getQuickActionState(@Body() dto: QuickClassActionDto) {
+    return this.bookingsService.getQuickActionState(dto.token);
+  }
+
+  @Post('quick-action/checkin')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary:
+      '[Link WhatsApp] Confirma vaga na aula de forma atômica usando o token temporário',
+  })
+  quickActionCheckIn(@Body() dto: QuickClassActionDto) {
+    return this.bookingsService.quickActionCheckIn(dto.token);
+  }
+
+  @Post('quick-action/checkout')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary:
+      '[Link WhatsApp] Retira a vaga do aluno de forma atômica e promove o 1º da fila',
+  })
+  quickActionCheckOut(@Body() dto: QuickClassActionDto) {
+    return this.bookingsService.quickActionCheckOut(dto.token);
+  }
+
+  @Post('quick-action/waitlist/join')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary:
+      '[Link WhatsApp] Insere o aluno na fila de espera de forma atômica',
+  })
+  quickActionJoinWaitlist(@Body() dto: QuickClassActionDto) {
+    return this.bookingsService.quickActionJoinWaitlist(dto.token);
+  }
+
+  @Post('quick-action/waitlist/leave')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: '[Link WhatsApp] Remove o aluno da fila de espera',
+  })
+  quickActionLeaveWaitlist(@Body() dto: QuickClassActionDto) {
+    return this.bookingsService.quickActionLeaveWaitlist(dto.token);
   }
 
   @Get(':id')

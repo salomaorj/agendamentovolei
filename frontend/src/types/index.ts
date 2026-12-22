@@ -177,6 +177,53 @@ export type StudentLevel = ClassLevel;
 
 export type StudentGender = 'Masculino' | 'Feminino';
 
+export interface StudentParqHealthQuestions {
+  heartOrBloodPressureIssue: boolean;
+  chestPainDuringActivity: boolean;
+  chestPainLastMonth: boolean;
+  boneOrJointIssue: boolean;
+  dizzinessOrLossOfConsciousness: boolean;
+  continuousMedication: boolean;
+  continuousMedicalTreatment: boolean;
+  heartOrPressureTreatment: boolean;
+  surgeryAffectingActivity: boolean;
+  otherMedicalReason: boolean;
+}
+
+export interface SubmitParqPayload extends StudentParqHealthQuestions {
+  fullName: string;
+  phone: string;
+  cpf: string;
+  birthDate: string;
+  isMinor: boolean;
+  emergencyContactName: string;
+  emergencyContactPhone: string;
+  imageUseAuthorized: boolean;
+  declarationAccepted: boolean;
+}
+
+export interface StudentParq
+  extends Omit<SubmitParqPayload, 'cpf'> {
+  cpf?: string;
+  hasMedicalRisk: boolean;
+  submittedAt: string;
+}
+
+export interface StudentParqOwnResponse {
+  studentId: string;
+  fullName: string;
+  phone: string;
+  parq: StudentParq | null;
+}
+
+export interface StudentParqViewerResponse {
+  studentId: string;
+  studentName: string;
+  phone: string;
+  parq: StudentParq | null;
+  cpfHidden: boolean;
+}
+
 export interface Student {
   _id: string;
   name: string;
@@ -187,6 +234,7 @@ export interface Student {
   notes?: string;
   active: boolean;
   whatsappNotifications?: StudentWhatsAppNotificationPreferences;
+  parq?: StudentParq | null;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -659,5 +707,47 @@ export interface UpdateMatchScorePayload {
   sets?: TournamentSetScore[];
 }
 
+export type StudentRegistrationSource =
+  | 'site_email'
+  | 'site_google'
+  | 'admin';
 
+export interface StudentRegistrationLogItem {
+  id: string;
+  studentId: string | null;
+  studentName: string;
+  email: string;
+  phone: string;
+  level: StudentLevel;
+  gender: StudentGender | null;
+  source: StudentRegistrationSource;
+  registeredAt: string;
+  studentExists: boolean;
+  isLegacy: boolean;
+}
 
+export interface QuickClassActionState {
+  bookingId: string;
+  studentName: string;
+  studentActive: boolean;
+  court: {
+    _id: string;
+    name: string;
+    number: number;
+  };
+  date: string;
+  startTime: string;
+  endTime: string;
+  classLevel: string;
+  classType: string;
+  coachName: string;
+  status: BookingStatus;
+  cancellationReason: string;
+  enrolledCount: number;
+  maxStudents: number;
+  waitlistCount: number;
+  isCheckinOpen: boolean;
+  checkinOpensAt: string | null;
+  isEnrolled: boolean;
+  waitlistPosition: number;
+}

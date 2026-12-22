@@ -13,6 +13,7 @@ export interface WaitlistPromotionWhatsAppContext {
   startTime: string;
   endTime: string;
   classLevel?: string;
+  actionUrl?: string;
 }
 
 export interface CoachChangedWhatsAppContext {
@@ -24,6 +25,7 @@ export interface CoachChangedWhatsAppContext {
   classLevel?: string;
   previousCoachName?: string;
   newCoachName?: string;
+  actionUrl?: string;
 }
 
 export interface ClassCancelledWhatsAppContext {
@@ -34,6 +36,7 @@ export interface ClassCancelledWhatsAppContext {
   endTime: string;
   classLevel?: string;
   reason?: string;
+  actionUrl?: string;
 }
 
 export interface EnrollmentChangedWhatsAppContext {
@@ -45,6 +48,7 @@ export interface EnrollmentChangedWhatsAppContext {
   endTime: string;
   classLevel?: string;
   coachName?: string;
+  actionUrl?: string;
 }
 
 export interface CheckinOpenedClassSummary {
@@ -54,11 +58,14 @@ export interface CheckinOpenedClassSummary {
   endTime: string;
   classLevel: string;
   coachName?: string;
+  alreadyEnrolled?: boolean;
+  actionUrl?: string;
 }
 
 export interface CheckinOpenedWhatsAppContext {
   student: WhatsAppNotificationStudent;
   classes: CheckinOpenedClassSummary[];
+  actionUrl?: string;
 }
 
 export interface WhatsAppDispatchLogEntry {
@@ -184,6 +191,22 @@ export class WhatsAppService {
     return digits;
   }
 
+  private appendActionLink(
+    lines: string[],
+    actionUrl: string | undefined,
+    label: string,
+    fallbackLabel?: string,
+  ): void {
+    const cleanActionUrl = actionUrl?.trim();
+    if (cleanActionUrl) {
+      lines.push('', `🔗 ${label}: ${cleanActionUrl}`);
+      return;
+    }
+    if (this.appUrl) {
+      lines.push('', `🔗 ${fallbackLabel ?? label}: ${this.appUrl}`);
+    }
+  }
+
   async notifyPromotedFromWaitlist(
     ctx: WaitlistPromotionWhatsAppContext,
   ): Promise<boolean> {
@@ -210,12 +233,15 @@ export class WhatsAppService {
       `⏰ *Horário:* ${ctx.startTime} às ${ctx.endTime}`,
       `⭐ *Nível:* ${levelLabel}`,
       '',
-      'Caso não possa comparecer, lembre-se de cancelar sua vaga no sistema para liberar o lugar para o próximo da fila.',
+      'Caso não possa comparecer, lembre-se de cancelar sua vaga para liberar o lugar para o próximo da fila.',
     ];
 
-    if (this.appUrl) {
-      lines.push('', `🔗 Acesse suas aulas: ${this.appUrl}`);
-    }
+    this.appendActionLink(
+      lines,
+      ctx.actionUrl,
+      'Gerenciar minha vaga (entrar/sair)',
+      'Acesse suas aulas',
+    );
 
     return this.sendTextMessage(normalizedPhone, lines.join('\n'));
   }
@@ -249,9 +275,12 @@ export class WhatsAppService {
       `⭐ *Nível:* ${levelLabel}`,
     ];
 
-    if (this.appUrl) {
-      lines.push('', `🔗 Acesse suas aulas: ${this.appUrl}`);
-    }
+    this.appendActionLink(
+      lines,
+      ctx.actionUrl,
+      'Gerenciar minha vaga (entrar/sair)',
+      'Acesse suas aulas',
+    );
 
     return this.sendTextMessage(normalizedPhone, lines.join('\n'));
   }
@@ -288,9 +317,12 @@ export class WhatsAppService {
       lines.push(`📝 *Motivo:* ${reasonText}`);
     }
 
-    if (this.appUrl) {
-      lines.push('', `🔗 Consulte a grade de horários: ${this.appUrl}`);
-    }
+    this.appendActionLink(
+      lines,
+      ctx.actionUrl,
+      'Ver detalhes da aula',
+      'Consulte a grade de horários',
+    );
 
     return this.sendTextMessage(normalizedPhone, lines.join('\n'));
   }
@@ -325,7 +357,7 @@ export class WhatsAppService {
             `⭐ *Nível:* ${levelLabel}`,
             ...(coachText ? [`👨‍🏫 *Professor:* ${coachText}`] : []),
             '',
-            'Caso não possa comparecer, lembre-se de cancelar sua vaga no sistema para liberar o lugar para outro aluno.',
+            'Caso não possa comparecer, lembre-se de cancelar sua vaga para liberar o lugar para outro aluno.',
           ]
         : [
             '⚠️ *Seu nome foi retirado da aula*',
@@ -342,9 +374,14 @@ export class WhatsAppService {
             'Em caso de dúvida, entre em contato com a coordenação da escolinha.',
           ];
 
-    if (this.appUrl) {
-      lines.push('', `🔗 Acesse suas aulas: ${this.appUrl}`);
-    }
+    this.appendActionLink(
+      lines,
+      ctx.actionUrl,
+      ctx.action === 'added'
+        ? 'Gerenciar minha vaga (sair se não for)'
+        : 'Ver aula (entrar novamente se desejar)',
+      'Acesse suas aulas',
+    );
 
     return this.sendTextMessage(normalizedPhone, lines.join('\n'));
   }
@@ -372,7 +409,9 @@ export class WhatsAppService {
         '🔔 *Check-in liberado para a aula!*',
         '',
         `Olá, *${ctx.student.name}*!`,
-        'O check-in para uma aula do seu nível acabou de abrir. Garanta já a sua vaga:',
+        item.alreadyEnrolled
+          ? 'O check-in para a aula do seu nível acabou de abrir!'
+          : 'O check-in para uma aula do seu nível acabou de abrir. Garanta já a sua vaga:',
         '',
         `📍 *Local:* ${ARENA_NAME}`,
         `🏟️ *Quadra:* ${item.courtName}`,
@@ -381,14 +420,45 @@ export class WhatsAppService {
         `⭐ *Nível:* ${item.classLevel}`,
         ...(coachText ? [`👨‍🏫 *Professor:* ${coachText}`] : []),
       ];
+
+      if (item.alreadyEnrolled) {
+        lines.push(
+          '',
+          '⚠️ *Seu nome já está confirmado nesta aula!* Caso não possa comparecer, retire sua vaga pelo link abaixo para liberar o lugar para outro aluno.',
+        );
+      }
+
+      this.appendActionLink(
+        lines,
+        item.actionUrl ?? ctx.actionUrl,
+        item.alreadyEnrolled
+          ? 'Confirmar ou retirar minha vaga'
+          : 'Entrar ou gerenciar sua vaga',
+        'Faça seu check-in agora',
+      );
     } else {
       const levelLabel = ctx.classes[0].classLevel;
-      const classLines = ctx.classes.map((item) => {
+      const hasAnyDirectLink = ctx.classes.some((item) =>
+        Boolean(item.actionUrl?.trim()),
+      );
+      const classLines = ctx.classes.flatMap((item) => {
         const formattedDate = this.formatDatePtBR(item.date);
         const coachSuffix = item.coachName?.trim()
           ? ` — Prof. ${item.coachName.trim()}`
           : '';
-        return `• *${formattedDate} (${item.startTime} às ${item.endTime})* — ${item.courtName}${coachSuffix}`;
+        const enrolledNote = item.alreadyEnrolled
+          ? ' — _Seu nome já está na aula (caso não vá, retire sua vaga)_'
+          : '';
+        const entries = [
+          `• *${formattedDate} (${item.startTime} às ${item.endTime})* — ${item.courtName}${coachSuffix}${enrolledNote}`,
+        ];
+        const link = item.actionUrl?.trim();
+        if (link) {
+          entries.push(
+            `   🔗 ${item.alreadyEnrolled ? 'Gerenciar/retirar vaga' : 'Entrar/gerenciar vaga'}: ${link}`,
+          );
+        }
+        return entries;
       });
       lines = [
         '🔔 *Check-in liberado para aulas do seu nível!*',
@@ -398,10 +468,15 @@ export class WhatsAppService {
         '',
         ...classLines,
       ];
-    }
 
-    if (this.appUrl) {
-      lines.push('', `🔗 Faça seu check-in agora: ${this.appUrl}`);
+      if (!hasAnyDirectLink) {
+        this.appendActionLink(
+          lines,
+          ctx.actionUrl,
+          'Faça seu check-in agora',
+          'Faça seu check-in agora',
+        );
+      }
     }
 
     return this.sendTextMessage(normalizedPhone, lines.join('\n'));

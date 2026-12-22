@@ -27,6 +27,7 @@ import type {
   GoogleAuthConfig,
   GoogleLoginResponse,
   LoginPayload,
+  QuickClassActionState,
   RecurrenceEndUpdateResponse,
   RegisterPayload,
   SendTestWhatsAppPayload,
@@ -35,7 +36,13 @@ import type {
   StatsResponse,
   Student,
   StudentGender,
+  StudentParq,
+  StudentParqOwnResponse,
+  StudentParqViewerResponse,
+  StudentRegistrationLogItem,
+  StudentRegistrationSource,
   StudentWhatsAppNotificationPreferences,
+  SubmitParqPayload,
   TournamentCategory,
   TournamentGuest,
   UpdateBookingResponse,
@@ -329,6 +336,37 @@ export const studentsApi = {
   async remove(id: string): Promise<void> {
     await api.delete(`/students/${id}`);
   },
+  async listRegistrationLogs(params?: {
+    search?: string;
+    source?: StudentRegistrationSource;
+  }): Promise<StudentRegistrationLogItem[]> {
+    const { data } = await api.get<StudentRegistrationLogItem[]>(
+      '/students/registration-logs',
+      { params },
+    );
+    return data;
+  },
+  async getMyParq(signal?: AbortSignal): Promise<StudentParqOwnResponse> {
+    const { data } = await api.get<StudentParqOwnResponse>(
+      '/students/me/parq',
+      { signal },
+    );
+    return data;
+  },
+  async submitMyParq(payload: SubmitParqPayload): Promise<StudentParq> {
+    const { data } = await api.put<StudentParq>('/students/me/parq', payload);
+    return data;
+  },
+  async getStudentParq(
+    id: string,
+    signal?: AbortSignal,
+  ): Promise<StudentParqViewerResponse> {
+    const { data } = await api.get<StudentParqViewerResponse>(
+      `/students/${id}/parq`,
+      { signal },
+    );
+    return data;
+  },
 };
 
 export const bookingsApi = {
@@ -475,6 +513,41 @@ export const bookingsApi = {
   },
   async joinWaitlist(bookingId: string): Promise<Booking> {
     const { data } = await api.post<Booking>(`/bookings/${bookingId}/waitlist`);
+    return data;
+  },
+  async getQuickActionState(token: string): Promise<QuickClassActionState> {
+    const { data } = await api.post<QuickClassActionState>(
+      '/bookings/quick-action/state',
+      { token },
+    );
+    return data;
+  },
+  async quickActionCheckIn(token: string): Promise<QuickClassActionState> {
+    const { data } = await api.post<QuickClassActionState>(
+      '/bookings/quick-action/checkin',
+      { token },
+    );
+    return data;
+  },
+  async quickActionCheckOut(token: string): Promise<QuickClassActionState> {
+    const { data } = await api.post<QuickClassActionState>(
+      '/bookings/quick-action/checkout',
+      { token },
+    );
+    return data;
+  },
+  async quickActionJoinWaitlist(token: string): Promise<QuickClassActionState> {
+    const { data } = await api.post<QuickClassActionState>(
+      '/bookings/quick-action/waitlist/join',
+      { token },
+    );
+    return data;
+  },
+  async quickActionLeaveWaitlist(token: string): Promise<QuickClassActionState> {
+    const { data } = await api.post<QuickClassActionState>(
+      '/bookings/quick-action/waitlist/leave',
+      { token },
+    );
     return data;
   },
   async leaveWaitlist(bookingId: string): Promise<Booking> {

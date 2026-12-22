@@ -1,4 +1,10 @@
-import { BadRequestException, ConflictException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { JwtService } from '@nestjs/jwt';
 import { getModelToken } from '@nestjs/mongoose';
 import { Test, TestingModule } from '@nestjs/testing';
 import { Types } from 'mongoose';
@@ -94,6 +100,17 @@ describe('BookingsService', () => {
     notifyCheckinOpened: vi.fn().mockResolvedValue(true),
   };
 
+  const mockJwtService = {
+    signAsync: vi.fn().mockResolvedValue('signed-quick-token'),
+    verifyAsync: vi.fn(),
+  };
+
+  const mockConfigService = {
+    get: vi.fn((key: string) =>
+      key === 'APP_URL' ? 'https://escolinhabernard.com.br' : undefined,
+    ),
+  };
+
   function mockFindByIdWith3Populates(resolved: unknown) {
     return {
       populate: vi.fn().mockReturnValue({
@@ -108,6 +125,10 @@ describe('BookingsService', () => {
 
   beforeEach(async () => {
     vi.clearAllMocks();
+    mockJwtService.signAsync.mockResolvedValue('signed-quick-token');
+    mockConfigService.get.mockImplementation((key: string) =>
+      key === 'APP_URL' ? 'https://escolinhabernard.com.br' : undefined,
+    );
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -117,6 +138,8 @@ describe('BookingsService', () => {
         { provide: getModelToken(Student.name), useValue: mockStudentModel },
         { provide: MailService, useValue: mockMailService },
         { provide: WhatsAppService, useValue: mockWhatsAppService },
+        { provide: JwtService, useValue: mockJwtService },
+        { provide: ConfigService, useValue: mockConfigService },
       ],
     }).compile();
 
@@ -427,6 +450,9 @@ describe('BookingsService', () => {
 
     mockBookingModel.findOne.mockReturnValue({
       exec: vi.fn().mockResolvedValue(null),
+    });
+    mockBookingModel.findOneAndUpdate.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue({ _id: bookingId, students: [studentId] }),
     });
     mockBookingModel.updateOne.mockReturnValue({
       exec: vi.fn().mockResolvedValue({ modifiedCount: 1 }),
@@ -1590,8 +1616,10 @@ describe('BookingsService', () => {
     mockStudentModel.findById.mockReturnValueOnce({
       exec: vi.fn().mockResolvedValue(mockStudent),
     });
+    mockBookingModel.findOneAndUpdate.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue({ _id: bookingId, students: [studentId] }),
+    });
     mockBookingModel.updateOne
-      .mockReturnValueOnce({ exec: vi.fn().mockResolvedValue({ modifiedCount: 1 }) })
       .mockReturnValueOnce({ exec: vi.fn().mockResolvedValue({ modifiedCount: 1 }) });
 
     await service.checkOut(bookingId.toString(), studentId.toString());
@@ -1599,12 +1627,12 @@ describe('BookingsService', () => {
     expect(mockWhatsAppService.notifyEnrollmentChanged).not.toHaveBeenCalled();
   });
 
-  it('deve notificar liberação de check-in apenas para alunos ativos do mesmo nível, não inscritos e com preferência ativa', async () => {
+  it('deve notificar liberação de check-in para elegíveis e também para pré-cadastrados com aviso e link direto', async () => {
     const referenceDate = new Date('2030-06-14T11:02:00Z'); // 08:02 Brasília
     const openedBooking = {
       _id: bookingId,
       court: mockCourt,
-      students: [studentId], // Lucas is already enrolled -> must NOT receive check-in opened alert
+      students: [studentId], // Lucas is pre-enrolled -> receives alreadyEnrolled: true notice
       maxStudents: MAX_STUDENTS_PER_CLASS,
       classLevel: ClassLevel.INTERMEDIARIO,
       date: '2030-06-15',
@@ -1659,7 +1687,7 @@ describe('BookingsService', () => {
       await service.processRecentlyOpenedCheckins(referenceDate);
 
     expect(processedCount).toBe(1);
-    expect(mockWhatsAppService.notifyCheckinOpened).toHaveBeenCalledTimes(1);
+    expect(mockWhatsAppService.notifyCheckinOpened).toHaveBeenCalledTimes(2);
     expect(mockWhatsAppService.notifyCheckinOpened).toHaveBeenCalledWith({
       student: { name: eligibleStudent.name, phone: eligibleStudent.phone },
       classes: [
@@ -1670,9 +1698,82 @@ describe('BookingsService', () => {
           endTime: '20:00',
           classLevel: ClassLevel.INTERMEDIARIO,
           coachName: 'Prof. Bernard',
+          actionUrl:
+            'https://escolinhabernard.com.br/aula-rapida?t=signed-quick-token',
         },
       ],
     });
+    expect(mockWhatsAppService.notifyCheckinOpened).toHaveBeenCalledWith({
+      student: {
+        name: alreadyEnrolledStudent.name,
+        phone: alreadyEnrolledStudent.phone,
+      },
+      classes: [
+        {
+          courtName: 'Quadra 1',
+          date: '2030-06-15',
+          startTime: '19:00',
+          endTime: '20:00',
+          classLevel: ClassLevel.INTERMEDIARIO,
+          coachName: 'Prof. Bernard',
+          alreadyEnrolled: true,
+          actionUrl:
+            'https://escolinhabernard.com.br/aula-rapida?t=signed-quick-token',
+        },
+      ],
+    });
+  });
+
+  it('deve rejeitar token inválido ou com purpose incorreto nos endpoints de link rápido do WhatsApp', async () => {
+    mockJwtService.verifyAsync.mockResolvedValueOnce({
+      purpose: 'wrong-purpose',
+      sub: studentId.toString(),
+      bookingId: bookingId.toString(),
+    });
+
+    await expect(service.getQuickActionState('bad-token')).rejects.toThrow(
+      UnauthorizedException,
+    );
+
+    mockJwtService.verifyAsync.mockRejectedValueOnce(new Error('expired'));
+    await expect(service.quickActionCheckIn('expired-token')).rejects.toThrow(
+      UnauthorizedException,
+    );
+  });
+
+  it('não deve duplicar histórico nem promover novamente quando checkOut concorrente já removeu o aluno', async () => {
+    mockBookingModel.findById
+      .mockReturnValueOnce({
+        exec: vi.fn().mockResolvedValue({
+          _id: bookingId,
+          status: BookingStatus.CONFIRMED,
+          students: [studentId],
+        }),
+      })
+      .mockReturnValueOnce(
+        mockFindByIdWith3Populates({
+          _id: bookingId,
+          court: mockCourt,
+          students: [],
+          waitlist: [],
+          status: BookingStatus.CONFIRMED,
+          toObject() {
+            return this;
+          },
+        }),
+      );
+    mockStudentModel.findById.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue(mockStudent),
+    });
+    // Simula que outra requisição paralela já retirou o aluno da lista
+    mockBookingModel.findOneAndUpdate.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue(null),
+    });
+
+    await service.checkOut(bookingId.toString(), studentId.toString());
+
+    expect(mockBookingModel.updateOne).not.toHaveBeenCalled();
+    expect(mockWhatsAppService.notifyPromotedFromWaitlist).not.toHaveBeenCalled();
   });
 
   it('deve permitir admin/professor/coordenador inserir aluno na fila de espera quando a aula estiver lotada (16/16) e bloquear se ainda houver vagas', async () => {

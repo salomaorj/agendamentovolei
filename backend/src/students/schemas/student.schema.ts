@@ -1,5 +1,6 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument } from 'mongoose';
+import { StudentParq, StudentParqSchema } from './student-parq.schema.js';
 
 export type StudentDocument = HydratedDocument<Student>;
 
@@ -103,6 +104,12 @@ export class Student {
     default: () => ({ ...DEFAULT_STUDENT_WHATSAPP_NOTIFICATIONS }),
   })
   whatsappNotifications: StudentWhatsAppNotifications;
+
+  @Prop({
+    type: StudentParqSchema,
+    default: null,
+  })
+  parq: StudentParq | null;
 }
 
 export const StudentSchema = SchemaFactory.createForClass(Student);

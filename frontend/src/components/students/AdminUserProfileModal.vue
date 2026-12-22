@@ -41,6 +41,7 @@ const { target } = defineProps<{
 
 const emit = defineEmits<{
   editStudent: [student: Student];
+  viewParq: [student: Student];
   emailUpdated: [role: UserRole];
   roleChanged: [payload: { previousRole: UserRole; nextRole: UserRole }];
 }>();
@@ -386,6 +387,12 @@ function handleOpenEditStudent() {
   visible.value = false;
   emit('editStudent', target.student);
 }
+
+function handleOpenViewParq() {
+  if (target?.kind !== 'student') return;
+  visible.value = false;
+  emit('viewParq', target.student);
+}
 </script>
 
 <template>
@@ -505,6 +512,36 @@ function handleOpenEditStudent() {
             </span>
             <span class="profile-info-value">
               {{ displayProfile.student.notes }}
+            </span>
+          </div>
+
+          <div v-if="target?.kind === 'student'" class="profile-info-row">
+            <span class="profile-info-label">
+              <i class="pi pi-heart" aria-hidden="true" />
+              PAR-Q
+            </span>
+            <span class="profile-info-value profile-parq-value">
+              <Tag
+                v-if="target.student.parq?.hasMedicalRisk"
+                value="Atenção médica"
+                severity="warn"
+                icon="pi pi-exclamation-triangle"
+              />
+              <Tag
+                v-else-if="target.student.parq"
+                value="Preenchido"
+                severity="success"
+              />
+              <Tag v-else value="Pendente" severity="secondary" />
+              <Button
+                type="button"
+                label="Ver PAR-Q"
+                icon="pi pi-external-link"
+                severity="secondary"
+                text
+                size="small"
+                @click="handleOpenViewParq"
+              />
             </span>
           </div>
         </template>
@@ -806,6 +843,13 @@ function handleOpenEditStudent() {
 
 .password-reset-form {
   gap: 0.75rem;
+}
+
+.profile-parq-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
 }
 
 .modal-footer-bar {
