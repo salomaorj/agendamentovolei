@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, shallowRef, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import DataTable from 'primevue/datatable';
 import Column from 'primevue/column';
 import InputText from 'primevue/inputtext';
@@ -24,6 +25,7 @@ import {
   type Court,
 } from '../types';
 import {
+  addDaysISO,
   formatBrasiliaDateTimeShort,
   formatDateISO,
   formatDateShortPtBR,
@@ -31,6 +33,9 @@ import {
   getClassLevelStyle,
   getClassTypeStyle,
   getStatusMeta,
+  getTodayBrasiliaISO,
+  sortBookingsForPeriod,
+  type BookingPeriodMode,
 } from '../utils/date';
 import { useBookingModal } from '../composables/useBookingModal';
 import { useExportBookingModal } from '../composables/useExportBookingModal';
@@ -38,6 +43,12 @@ import { useAuth } from '../composables/useAuth';
 import CancelClassModal from '../components/CancelClassModal.vue';
 import CoachClassModal from '../components/CoachClassModal.vue';
 
+function parsePeriodQuery(value: unknown): BookingPeriodMode {
+  return value === 'anteriores' ? 'past' : 'upcoming';
+}
+
+const route = useRoute();
+const router = useRouter();
 const toast = useToast();
 const confirm = useConfirm();
 const {
@@ -54,6 +65,11 @@ const bookings = shallowRef<Booking[]>([]);
 const courts = shallowRef<Court[]>([]);
 const loading = shallowRef(true);
 
+const periodMode = shallowRef<BookingPeriodMode>(
+  parsePeriodQuery(route.query.periodo),
+);
+const tableFirst = shallowRef(0);
+
 const searchTerm = shallowRef('');
 const filterCourtId = shallowRef<string | null>(null);
 const filterLevel = shallowRef<ClassLevel | null>(null);
@@ -67,6 +83,24 @@ const inspectModalVisible = shallowRef(false);
 const inspectingBooking = shallowRef<Booking | null>(null);
 
 let activeController: AbortController | null = null;
+
+function setPeriodMode(mode: BookingPeriodMode) {
+  periodMode.value = mode;
+  filterDate.value = null;
+  tableFirst.value = 0;
+
+  const currentQuery = route.query.periodo;
+  const targetQuery = mode === 'past' ? 'anteriores' : undefined;
+  if (currentQuery !== targetQuery) {
+    const nextQuery = { ...route.query };
+    if (targetQuery) {
+      nextQuery.periodo = targetQuery;
+    } else {
+      delete nextQuery.periodo;
+    }
+    router.replace({ query: nextQuery });
+  }
+}
 
 function openInspectModal(booking: Booking) {
   inspectingBooking.value = booking;
@@ -96,25 +130,31 @@ const statusOptions: { label: string; value: BookingStatus }[] = [
 
 const filteredBookings = computed(() => {
   const q = searchTerm.value.trim().toLowerCase();
-  if (!q) return bookings.value;
-  return bookings.value.filter((b) => {
-    const coach = b.coachName?.toLowerCase() ?? '';
-    const notes = b.notes?.toLowerCase() ?? '';
-    const reason = b.cancellationReason?.toLowerCase() ?? '';
-    const level = b.classLevel?.toLowerCase() ?? '';
-    const classType = (b.classType || 'Aula').toLowerCase();
-    const studentMatch = (b.students ?? []).some((s) =>
-      s.name.toLowerCase().includes(q),
-    );
-    return (
-      studentMatch ||
-      coach.includes(q) ||
-      notes.includes(q) ||
-      reason.includes(q) ||
-      level.includes(q) ||
-      classType.includes(q)
-    );
-  });
+  const matched = !q
+    ? bookings.value
+    : bookings.value.filter((b) => {
+        const coach = b.coachName?.toLowerCase() ?? '';
+        const notes = b.notes?.toLowerCase() ?? '';
+        const reason = b.cancellationReason?.toLowerCase() ?? '';
+        const level = b.classLevel?.toLowerCase() ?? '';
+        const classType = (b.classType || 'Aula').toLowerCase();
+        const studentMatch = (b.students ?? []).some((s) =>
+          s.name.toLowerCase().includes(q),
+        );
+        return (
+          studentMatch ||
+          coach.includes(q) ||
+          notes.includes(q) ||
+          reason.includes(q) ||
+          level.includes(q) ||
+          classType.includes(q)
+        );
+      });
+
+  return sortBookingsForPeriod(
+    matched,
+    filterDate.value ? 'upcoming' : periodMode.value,
+  );
 });
 
 async function fetchBookings() {
@@ -126,6 +166,8 @@ async function fetchBookings() {
   try {
     const params: {
       date?: string;
+      startDate?: string;
+      endDate?: string;
       courtId?: string;
       classLevel?: ClassLevel;
       status?: BookingStatus;
@@ -133,7 +175,12 @@ async function fetchBookings() {
 
     if (filterDate.value) {
       params.date = formatDateISO(filterDate.value);
+    } else if (periodMode.value === 'upcoming') {
+      params.startDate = getTodayBrasiliaISO();
+    } else {
+      params.endDate = addDaysISO(getTodayBrasiliaISO(), -1);
     }
+
     if (filterCourtId.value) {
       params.courtId = filterCourtId.value;
     }
@@ -176,6 +223,7 @@ function clearFilters() {
   filterLevel.value = null;
   filterStatus.value = null;
   filterDate.value = null;
+  setPeriodMode('upcoming');
 }
 
 function openCancelModal(booking: Booking) {
@@ -240,7 +288,8 @@ function confirmDelete(booking: Booking) {
 
 function confirmDeleteAll() {
   confirm.require({
-    message: `Deseja apagar PERMANENTEMENTE todas as aulas cadastradas no sistema (${bookings.value.length} aulas)? Esta ação não pode ser desfeita.`,
+    message:
+      'Deseja apagar PERMANENTEMENTE todas as aulas cadastradas no sistema (incluindo aulas passadas e futuras)? Esta ação não pode ser desfeita.',
     header: 'Apagar Todas as Aulas',
     icon: 'pi pi-exclamation-triangle',
     rejectProps: {
@@ -274,8 +323,24 @@ function confirmDeleteAll() {
   });
 }
 
-watch([filterCourtId, filterLevel, filterStatus, filterDate], () => {
+watch(
+  () => route.query.periodo,
+  (val) => {
+    const next = parsePeriodQuery(val);
+    if (next !== periodMode.value) {
+      periodMode.value = next;
+      tableFirst.value = 0;
+    }
+  },
+);
+
+watch([periodMode, filterCourtId, filterLevel, filterStatus, filterDate], () => {
+  tableFirst.value = 0;
   fetchBookings();
+});
+
+watch(searchTerm, () => {
+  tableFirst.value = 0;
 });
 
 watch(
@@ -322,6 +387,34 @@ onBeforeUnmount(() => {
           @click="openCreate()"
         />
       </div>
+    </div>
+
+    <div class="page-tabs" role="tablist" aria-label="Período das aulas">
+      <button
+        id="tab-bookings-upcoming"
+        type="button"
+        role="tab"
+        class="page-tab"
+        :class="{ active: !filterDate && periodMode === 'upcoming' }"
+        :aria-selected="!filterDate && periodMode === 'upcoming'"
+        @click="setPeriodMode('upcoming')"
+      >
+        <i class="pi pi-calendar" aria-hidden="true" />
+        <span>Hoje em diante</span>
+      </button>
+
+      <button
+        id="tab-bookings-past"
+        type="button"
+        role="tab"
+        class="page-tab"
+        :class="{ active: !filterDate && periodMode === 'past' }"
+        :aria-selected="!filterDate && periodMode === 'past'"
+        @click="setPeriodMode('past')"
+      >
+        <i class="pi pi-history" aria-hidden="true" />
+        <span>Aulas anteriores</span>
+      </button>
     </div>
 
     <div class="surface-card">
@@ -386,7 +479,8 @@ onBeforeUnmount(() => {
             filterCourtId ||
             filterLevel ||
             filterStatus ||
-            filterDate
+            filterDate ||
+            periodMode === 'past'
           "
           label="Limpar"
           icon="pi pi-filter-slash"
@@ -397,6 +491,7 @@ onBeforeUnmount(() => {
       </div>
 
       <DataTable
+        v-model:first="tableFirst"
         :value="filteredBookings"
         :loading="loading"
         paginator
@@ -408,14 +503,45 @@ onBeforeUnmount(() => {
         <template #empty>
           <div class="empty-state">
             <i class="pi pi-calendar-times" />
-            <div>Nenhuma aula encontrada para os filtros selecionados.</div>
-            <Button
-              v-if="isAdmin"
-              label="Criar Nova Aula"
-              icon="pi pi-plus"
-              size="small"
-              @click="openCreate()"
-            />
+            <div>
+              <template v-if="filterDate">
+                Nenhuma aula encontrada para a data e os filtros selecionados.
+              </template>
+              <template v-else-if="periodMode === 'upcoming'">
+                Nenhuma aula encontrada a partir de hoje para os filtros
+                selecionados.
+              </template>
+              <template v-else>
+                Nenhuma aula anterior encontrada para os filtros selecionados.
+              </template>
+            </div>
+            <div class="empty-state-actions">
+              <Button
+                v-if="filterDate || periodMode === 'past'"
+                label="Voltar para hoje em diante"
+                icon="pi pi-calendar"
+                severity="secondary"
+                outlined
+                size="small"
+                @click="setPeriodMode('upcoming')"
+              />
+              <Button
+                v-else
+                label="Ver aulas anteriores"
+                icon="pi pi-history"
+                severity="secondary"
+                outlined
+                size="small"
+                @click="setPeriodMode('past')"
+              />
+              <Button
+                v-if="isAdmin"
+                label="Criar Nova Aula"
+                icon="pi pi-plus"
+                size="small"
+                @click="openCreate()"
+              />
+            </div>
           </div>
         </template>
 
@@ -808,5 +934,13 @@ onBeforeUnmount(() => {
   font-size: 0.85rem;
   flex-shrink: 0;
   margin-left: auto;
+}
+
+.empty-state-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
 }
 </style>

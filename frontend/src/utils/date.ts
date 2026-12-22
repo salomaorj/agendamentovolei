@@ -72,6 +72,43 @@ export function addDaysISO(iso: string, days: number): string {
   return formatDateISO(d);
 }
 
+const brasiliaDateIsoFormatter = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'America/Sao_Paulo',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
+export function getTodayBrasiliaISO(referenceDate: Date = new Date()): string {
+  const parts = brasiliaDateIsoFormatter.formatToParts(referenceDate);
+  const get = (type: string) =>
+    parts.find((p) => p.type === type)?.value ?? '00';
+  return `${get('year')}-${get('month')}-${get('day')}`;
+}
+
+export type BookingPeriodMode = 'upcoming' | 'past';
+
+export function sortBookingsForPeriod<
+  T extends {
+    date: string;
+    startTime: string;
+    court?: { displayOrder?: number; number?: number } | null;
+  },
+>(items: readonly T[], mode: BookingPeriodMode): T[] {
+  const dateFactor = mode === 'past' ? -1 : 1;
+  return [...items].sort((a, b) => {
+    const dateDiff = a.date.localeCompare(b.date) * dateFactor;
+    if (dateDiff !== 0) return dateDiff;
+
+    const timeDiff = a.startTime.localeCompare(b.startTime);
+    if (timeDiff !== 0) return timeDiff;
+
+    const courtA = a.court?.displayOrder ?? a.court?.number ?? 0;
+    const courtB = b.court?.displayOrder ?? b.court?.number ?? 0;
+    return courtA - courtB;
+  });
+}
+
 const ptBrLongDateFormatter = new Intl.DateTimeFormat('pt-BR', {
   weekday: 'long',
   day: 'numeric',
