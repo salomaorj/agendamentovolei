@@ -110,6 +110,12 @@ export class Student {
     default: null,
   })
   parq: StudentParq | null;
+
+  @Prop({
+    type: [StudentParqSchema],
+    default: [],
+  })
+  parqHistory: StudentParq[];
 }
 
 export const StudentSchema = SchemaFactory.createForClass(Student);

@@ -198,13 +198,12 @@ export interface SubmitParqPayload extends StudentParqHealthQuestions {
   isMinor: boolean;
   emergencyContactName: string;
   emergencyContactPhone: string;
-  imageUseAuthorized: boolean;
   declarationAccepted: boolean;
 }
 
-export interface StudentParq
-  extends Omit<SubmitParqPayload, 'cpf'> {
+export interface StudentParq extends Omit<SubmitParqPayload, 'cpf'> {
   cpf?: string;
+  referenceYear?: number;
   hasMedicalRisk: boolean;
   submittedAt: string;
 }
@@ -214,6 +213,9 @@ export interface StudentParqOwnResponse {
   fullName: string;
   phone: string;
   parq: StudentParq | null;
+  parqHistory: StudentParq[];
+  currentYear: number;
+  needsAnnualRenewal: boolean;
 }
 
 export interface StudentParqViewerResponse {
@@ -221,6 +223,9 @@ export interface StudentParqViewerResponse {
   studentName: string;
   phone: string;
   parq: StudentParq | null;
+  parqHistory: StudentParq[];
+  currentYear: number;
+  needsAnnualRenewal: boolean;
   cpfHidden: boolean;
 }
 
@@ -235,6 +240,7 @@ export interface Student {
   active: boolean;
   whatsappNotifications?: StudentWhatsAppNotificationPreferences;
   parq?: StudentParq | null;
+  parqHistory?: StudentParq[];
   createdAt?: string;
   updatedAt?: string;
 }

@@ -1,24 +1,39 @@
 <script setup lang="ts">
+import { computed } from 'vue';
 import Message from 'primevue/message';
 import Tag from 'primevue/tag';
 import type { StudentParq } from '../../types';
 import { formatBrasiliaDateTimeFull } from '../../utils/date';
 import {
   formatBirthDateBR,
+  getCurrentBrasiliaYear,
   PARQ_DECLARATION_TEXT,
   PARQ_HEALTH_QUESTIONS,
-  PARQ_IMAGE_AUTHORIZATION_TEXT,
+  resolveParqYear,
 } from '../../utils/parq';
 
 const {
   parq,
   cpfHidden = false,
   studentName = '',
+  currentYear,
+  isArchived = false,
 } = defineProps<{
   parq: StudentParq | null;
   cpfHidden?: boolean;
   studentName?: string;
+  currentYear?: number;
+  isArchived?: boolean;
 }>();
+
+const effectiveYear = computed(() => currentYear ?? getCurrentBrasiliaYear());
+const parqYear = computed(() => (parq ? resolveParqYear(parq) : null));
+const isExpired = computed(
+  () =>
+    !isArchived &&
+    parqYear.value !== null &&
+    parqYear.value < effectiveYear.value,
+);
 </script>
 
 <template>
@@ -40,6 +55,23 @@ const {
     <div class="parq-summary-status">
       <div class="parq-summary-tags">
         <Tag
+          v-if="parqYear !== null"
+          :value="`PAR-Q ${parqYear}`"
+          severity="info"
+        />
+        <Tag
+          v-if="isArchived"
+          value="Histórico arquivado"
+          severity="secondary"
+          icon="pi pi-history"
+        />
+        <Tag
+          v-else-if="isExpired"
+          value="Vencido — renovar"
+          severity="warn"
+          icon="pi pi-refresh"
+        />
+        <Tag
           v-if="parq.hasMedicalRisk"
           value="Atenção médica"
           severity="warn"
@@ -51,17 +83,15 @@ const {
           severity="success"
           icon="pi pi-check-circle"
         />
-        <Tag
-          :value="
-            parq.imageUseAuthorized ? 'Imagem: Autorizada' : 'Imagem: Não autorizada'
-          "
-          :severity="parq.imageUseAuthorized ? 'info' : 'secondary'"
-        />
       </div>
       <span class="parq-submitted-at tabular-nums">
         Preenchido em {{ formatBrasiliaDateTimeFull(parq.submittedAt) }}
       </span>
     </div>
+
+    <Message v-if="isArchived" severity="secondary" :closable="false">
+      Este é um registro histórico arquivado de um preenchimento anterior.
+    </Message>
 
     <Message v-if="parq.hasMedicalRisk" severity="warn" :closable="false">
       Este aluno respondeu "Sim" em uma ou mais perguntas de saúde. Recomenda-se
@@ -135,17 +165,6 @@ const {
           />
         </li>
       </ol>
-    </div>
-
-    <div class="parq-block">
-      <div class="parq-term-head">
-        <h4 class="parq-block-title">Autorização de uso de imagem</h4>
-        <Tag
-          :value="parq.imageUseAuthorized ? 'Autorizo' : 'Não autorizo'"
-          :severity="parq.imageUseAuthorized ? 'success' : 'secondary'"
-        />
-      </div>
-      <p class="parq-term-text">{{ PARQ_IMAGE_AUTHORIZATION_TEXT }}</p>
     </div>
 
     <div class="parq-block">

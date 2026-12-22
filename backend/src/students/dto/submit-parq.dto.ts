@@ -60,10 +60,6 @@ export class SubmitParqDto {
   @MaxLength(40)
   emergencyContactPhone: string;
 
-  @ApiProperty({ description: 'Autorização gratuita de uso de imagem' })
-  @IsBoolean()
-  imageUseAuthorized: boolean;
-
   @ApiProperty()
   @IsBoolean()
   heartOrBloodPressureIssue: boolean;

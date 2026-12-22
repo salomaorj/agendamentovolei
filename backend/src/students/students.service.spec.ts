@@ -499,7 +499,7 @@ describe('StudentsService', () => {
     expect(bySearch[0].email).toBe('excluido@volei.com');
   });
 
-  it('deve salvar PAR-Q formatando CPF e calculando hasMedicalRisk no servidor', async () => {
+  it('deve salvar PAR-Q formatando CPF, calculando hasMedicalRisk/referenceYear e arquivando versões anteriores no histórico', async () => {
     const basePayload = {
       fullName: '  Ana Clara  ',
       phone: ' (21) 98888-0000 ',
@@ -508,7 +508,6 @@ describe('StudentsService', () => {
       isMinor: false,
       emergencyContactName: '  Carlos Clara ',
       emergencyContactPhone: ' (21) 97777-0000 ',
-      imageUseAuthorized: true,
       heartOrBloodPressureIssue: false,
       chestPainDuringActivity: false,
       chestPainLastMonth: false,
@@ -527,6 +526,7 @@ describe('StudentsService', () => {
       name: 'Ana Clara',
       phone: '(21) 98888-0000',
       parq: null as StudentParq | null,
+      parqHistory: [] as StudentParq[],
       save: vi.fn().mockImplementation(async function (this: unknown) {
         return this;
       }),
@@ -546,12 +546,17 @@ describe('StudentsService', () => {
     expect(safeResult.emergencyContactName).toBe('Carlos Clara');
     expect(safeResult.hasMedicalRisk).toBe(false);
     expect(safeResult.submittedAt).toBeInstanceOf(Date);
+    expect(safeResult.referenceYear).toBeGreaterThanOrEqual(2026);
+    expect(studentDoc.parqHistory).toHaveLength(0);
 
     const riskResult = await service.submitMyParq(studentId.toString(), {
       ...basePayload,
       boneOrJointIssue: true,
     });
     expect(riskResult.hasMedicalRisk).toBe(true);
+    expect(studentDoc.parqHistory).toHaveLength(1);
+    expect(studentDoc.parqHistory[0].hasMedicalRisk).toBe(false);
+    expect(studentDoc.parqHistory[0].fullName).toBe('Ana Clara');
 
     await expect(
       service.submitMyParq(studentId.toString(), {
@@ -561,8 +566,9 @@ describe('StudentsService', () => {
     ).rejects.toThrow('Data de nascimento inválida.');
   });
 
-  it('deve ocultar parq.cpf para professor e recepção e exibir apenas para admin', async () => {
-    const parq: StudentParq = {
+  it('deve ocultar parq.cpf e parqHistory[].cpf para professor/recepção, exibir para admin e sinalizar renovação anual', async () => {
+    const currentYearParq: StudentParq = {
+      referenceYear: 2026,
       fullName: 'João Silva',
       phone: '(21) 99999-1111',
       cpf: '111.222.333-44',
@@ -570,7 +576,6 @@ describe('StudentsService', () => {
       isMinor: false,
       emergencyContactName: 'Maria Silva',
       emergencyContactPhone: '(21) 99999-2222',
-      imageUseAuthorized: true,
       heartOrBloodPressureIssue: false,
       chestPainDuringActivity: false,
       chestPainLastMonth: false,
@@ -585,17 +590,25 @@ describe('StudentsService', () => {
       hasMedicalRisk: true,
       submittedAt: new Date('2026-12-22T12:00:00.000Z'),
     };
+    const previousYearParq: StudentParq = Object.assign({}, currentYearParq, {
+      referenceYear: 2025,
+      boneOrJointIssue: false,
+      hasMedicalRisk: false,
+      submittedAt: new Date('2025-06-10T12:00:00.000Z'),
+    });
 
     const studentDoc = {
       _id: studentId,
       name: 'João Silva',
       phone: '(21) 99999-1111',
-      parq,
+      parq: currentYearParq,
+      parqHistory: [previousYearParq],
       toObject: () => ({
         _id: studentId,
         name: 'João Silva',
         phone: '(21) 99999-1111',
-        parq,
+        parq: currentYearParq,
+        parqHistory: [previousYearParq],
       }),
     };
 
@@ -607,19 +620,35 @@ describe('StudentsService', () => {
 
     const listCoach = await service.findAll(undefined, UserRole.COACH);
     expect((listCoach[0].parq as Record<string, unknown>).cpf).toBeUndefined();
+    expect(
+      (listCoach[0].parqHistory as Array<Record<string, unknown>>)[0].cpf,
+    ).toBeUndefined();
 
     const listCoord = await service.findAll(undefined, UserRole.COORDINATOR);
     expect((listCoord[0].parq as Record<string, unknown>).cpf).toBeUndefined();
+    expect(
+      (listCoord[0].parqHistory as Array<Record<string, unknown>>)[0].cpf,
+    ).toBeUndefined();
 
     const listAdmin = await service.findAll(undefined, UserRole.ADMIN);
     expect((listAdmin[0].parq as Record<string, unknown>).cpf).toBe(
       '111.222.333-44',
     );
+    expect(
+      (listAdmin[0].parqHistory as Array<Record<string, unknown>>)[0].cpf,
+    ).toBe('111.222.333-44');
 
     MockStudentModel.findById
       .mockReturnValueOnce({ exec: vi.fn().mockResolvedValue(studentDoc) })
       .mockReturnValueOnce({ exec: vi.fn().mockResolvedValue(studentDoc) })
-      .mockReturnValueOnce({ exec: vi.fn().mockResolvedValue(studentDoc) });
+      .mockReturnValueOnce({ exec: vi.fn().mockResolvedValue(studentDoc) })
+      .mockReturnValueOnce({
+        exec: vi.fn().mockResolvedValue({
+          ...studentDoc,
+          parq: previousYearParq,
+          parqHistory: [],
+        }),
+      });
 
     const parqCoach = await service.getStudentParq(
       studentId.toString(),
@@ -627,6 +656,9 @@ describe('StudentsService', () => {
     );
     expect(parqCoach.cpfHidden).toBe(true);
     expect(parqCoach.parq?.cpf).toBeUndefined();
+    expect(parqCoach.parqHistory).toHaveLength(1);
+    expect(parqCoach.parqHistory[0].cpf).toBeUndefined();
+    expect(parqCoach.needsAnnualRenewal).toBe(false);
 
     const parqCoord = await service.getStudentParq(
       studentId.toString(),
@@ -634,6 +666,7 @@ describe('StudentsService', () => {
     );
     expect(parqCoord.cpfHidden).toBe(true);
     expect(parqCoord.parq?.cpf).toBeUndefined();
+    expect(parqCoord.parqHistory[0].cpf).toBeUndefined();
 
     const parqAdmin = await service.getStudentParq(
       studentId.toString(),
@@ -641,6 +674,10 @@ describe('StudentsService', () => {
     );
     expect(parqAdmin.cpfHidden).toBe(false);
     expect(parqAdmin.parq?.cpf).toBe('111.222.333-44');
+    expect(parqAdmin.parqHistory[0].cpf).toBe('111.222.333-44');
+
+    const ownExpired = await service.getMyParq(studentId.toString());
+    expect(ownExpired.needsAnnualRenewal).toBe(true);
   });
 
   it('deve validar CPF e campos obrigatórios no SubmitParqDto', async () => {
@@ -652,7 +689,6 @@ describe('StudentsService', () => {
       isMinor: false,
       emergencyContactName: 'Carlos Clara',
       emergencyContactPhone: '(21) 97777-0000',
-      imageUseAuthorized: true,
       heartOrBloodPressureIssue: false,
       chestPainDuringActivity: false,
       chestPainLastMonth: false,

@@ -22,6 +22,7 @@ import type {
 } from '../../types';
 import { useAuth } from '../../composables/useAuth';
 import { getClassLevelStyle } from '../../utils/date';
+import { getParqAnnualStatus } from '../../utils/parq';
 import { getInitials } from '../../utils/user';
 import UserRoleSelectorCard from './UserRoleSelectorCard.vue';
 
@@ -522,17 +523,16 @@ function handleOpenViewParq() {
             </span>
             <span class="profile-info-value profile-parq-value">
               <Tag
-                v-if="target.student.parq?.hasMedicalRisk"
-                value="Atenção médica"
-                severity="warn"
-                icon="pi pi-exclamation-triangle"
+                :value="getParqAnnualStatus(target.student.parq).label"
+                :severity="getParqAnnualStatus(target.student.parq).severity"
+                :icon="
+                  getParqAnnualStatus(target.student.parq).state === 'attention'
+                    ? 'pi pi-exclamation-triangle'
+                    : getParqAnnualStatus(target.student.parq).state === 'expired'
+                      ? 'pi pi-refresh'
+                      : undefined
+                "
               />
-              <Tag
-                v-else-if="target.student.parq"
-                value="Preenchido"
-                severity="success"
-              />
-              <Tag v-else value="Pendente" severity="secondary" />
               <Button
                 type="button"
                 label="Ver PAR-Q"

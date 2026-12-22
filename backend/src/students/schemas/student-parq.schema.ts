@@ -30,8 +30,40 @@ export function computeParqHasMedicalRisk(
   );
 }
 
+const brasiliaYearFormatter = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'America/Sao_Paulo',
+  year: 'numeric',
+});
+
+export function getBrasiliaYear(date: Date = new Date()): number {
+  return Number(brasiliaYearFormatter.format(date));
+}
+
+export function resolveParqReferenceYear(
+  parq: Pick<StudentParq, 'referenceYear' | 'submittedAt'>,
+): number {
+  if (
+    typeof parq.referenceYear === 'number' &&
+    Number.isInteger(parq.referenceYear) &&
+    parq.referenceYear >= 2000
+  ) {
+    return parq.referenceYear;
+  }
+  const parsed =
+    parq.submittedAt instanceof Date
+      ? parq.submittedAt
+      : new Date(parq.submittedAt);
+  if (Number.isNaN(parsed.getTime())) {
+    return getBrasiliaYear();
+  }
+  return getBrasiliaYear(parsed);
+}
+
 @Schema({ _id: false })
 export class StudentParq {
+  @Prop({ type: Number })
+  referenceYear?: number;
+
   @Prop({ required: true, trim: true })
   fullName: string;
 
@@ -52,9 +84,6 @@ export class StudentParq {
 
   @Prop({ required: true, trim: true })
   emergencyContactPhone: string;
-
-  @Prop({ required: true, type: Boolean })
-  imageUseAuthorized: boolean;
 
   @Prop({ required: true, type: Boolean })
   heartOrBloodPressureIssue: boolean;

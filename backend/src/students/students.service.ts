@@ -19,6 +19,8 @@ import {
 } from './schemas/student-registration-log.schema.js';
 import {
   computeParqHasMedicalRisk,
+  getBrasiliaYear,
+  resolveParqReferenceYear,
   StudentParq,
 } from './schemas/student-parq.schema.js';
 import { CreateStudentDto } from './dto/create-student.dto.js';
@@ -60,6 +62,9 @@ export interface StudentParqOwnResponse {
   fullName: string;
   phone: string;
   parq: StudentParq | null;
+  parqHistory: StudentParq[];
+  currentYear: number;
+  needsAnnualRenewal: boolean;
 }
 
 export interface StudentParqViewerResponse {
@@ -67,6 +72,9 @@ export interface StudentParqViewerResponse {
   studentName: string;
   phone: string;
   parq: (Omit<StudentParq, 'cpf'> & { cpf?: string }) | null;
+  parqHistory: Array<Omit<StudentParq, 'cpf'> & { cpf?: string }>;
+  currentYear: number;
+  needsAnnualRenewal: boolean;
   cpfHidden: boolean;
 }
 
@@ -187,10 +195,15 @@ export class StudentsService {
         plain.parq as StudentParq | null | undefined,
         viewerRole,
       );
+      const maskedParqHistory = this.maskParqHistoryForRole(
+        plain.parqHistory as StudentParq[] | null | undefined,
+        viewerRole,
+      );
       return {
         ...plain,
         ...(accountEmail ? { email: accountEmail } : {}),
         parq: maskedParq,
+        parqHistory: maskedParqHistory,
       };
     });
   }
@@ -218,6 +231,10 @@ export class StudentsService {
         plain.parq as StudentParq | null | undefined,
         viewerRole,
       ),
+      parqHistory: this.maskParqHistoryForRole(
+        plain.parqHistory as StudentParq[] | null | undefined,
+        viewerRole,
+      ),
     };
   }
 
@@ -226,11 +243,19 @@ export class StudentsService {
       throw new BadRequestException('Perfil de aluno não vinculado à conta.');
     }
     const student = await this.findOne(studentId);
+    const parq = this.normalizeParqEntry(student.parq);
+    const parqHistory = this.normalizeParqHistory(student.parqHistory);
+    const currentYear = getBrasiliaYear();
+    const needsAnnualRenewal =
+      !parq || resolveParqReferenceYear(parq) < currentYear;
     return {
       studentId: student._id.toString(),
       fullName: student.name,
       phone: student.phone ?? '',
-      parq: this.toPlainParq(student.parq),
+      parq,
+      parqHistory,
+      currentYear,
+      needsAnnualRenewal,
     };
   }
 
@@ -244,7 +269,9 @@ export class StudentsService {
     this.assertValidBirthDate(dto.birthDate);
     const student = await this.findOne(studentId);
 
+    const submittedAt = new Date();
     const parqData: StudentParq = {
+      referenceYear: getBrasiliaYear(submittedAt),
       fullName: dto.fullName.trim(),
       phone: dto.phone.trim(),
       cpf: this.formatCpf(dto.cpf),
@@ -252,7 +279,6 @@ export class StudentsService {
       isMinor: dto.isMinor,
       emergencyContactName: dto.emergencyContactName.trim(),
       emergencyContactPhone: dto.emergencyContactPhone.trim(),
-      imageUseAuthorized: dto.imageUseAuthorized,
       heartOrBloodPressureIssue: dto.heartOrBloodPressureIssue,
       chestPainDuringActivity: dto.chestPainDuringActivity,
       chestPainLastMonth: dto.chestPainLastMonth,
@@ -265,9 +291,14 @@ export class StudentsService {
       otherMedicalReason: dto.otherMedicalReason,
       declarationAccepted: dto.declarationAccepted,
       hasMedicalRisk: computeParqHasMedicalRisk(dto),
-      submittedAt: new Date(),
+      submittedAt,
     };
 
+    const previousParq = this.normalizeParqEntry(student.parq);
+    const existingHistory = this.normalizeParqHistory(student.parqHistory);
+    student.parqHistory = previousParq
+      ? [previousParq, ...existingHistory]
+      : existingHistory;
     student.parq = parqData;
     await student.save();
     return parqData;
@@ -278,13 +309,22 @@ export class StudentsService {
     viewerRole: UserRole,
   ): Promise<StudentParqViewerResponse> {
     const student = await this.findOne(id);
-    const rawParq = this.toPlainParq(student.parq);
+    const rawParq = this.normalizeParqEntry(student.parq);
+    const rawHistory = this.normalizeParqHistory(student.parqHistory);
+    const currentYear = getBrasiliaYear();
+    const needsAnnualRenewal =
+      !rawParq || resolveParqReferenceYear(rawParq) < currentYear;
     return {
       studentId: student._id.toString(),
       studentName: student.name,
       phone: student.phone ?? '',
       parq: this.maskParqForRole(rawParq, viewerRole),
-      cpfHidden: Boolean(rawParq && viewerRole !== UserRole.ADMIN),
+      parqHistory: this.maskParqHistoryForRole(rawHistory, viewerRole),
+      currentYear,
+      needsAnnualRenewal,
+      cpfHidden: Boolean(
+        (rawParq || rawHistory.length > 0) && viewerRole !== UserRole.ADMIN,
+      ),
     };
   }
 
@@ -542,27 +582,61 @@ export class StudentsService {
       .sort((a, b) => b.registeredAt.localeCompare(a.registeredAt));
   }
 
-  private toPlainParq(
+  private normalizeParqEntry(
     parq: StudentParq | null | undefined,
   ): StudentParq | null {
     if (!parq) return null;
     const maybeSubdoc = parq as unknown as { toObject?: () => StudentParq };
-    return typeof maybeSubdoc.toObject === 'function'
-      ? maybeSubdoc.toObject()
-      : Object.assign({}, parq);
+    const plain =
+      typeof maybeSubdoc.toObject === 'function'
+        ? maybeSubdoc.toObject()
+        : Object.assign({}, parq);
+    const record = plain as StudentParq & { imageUseAuthorized?: unknown };
+    const { imageUseAuthorized: _legacyImageAuth, ...clean } = record;
+    return {
+      ...clean,
+      referenceYear: resolveParqReferenceYear(clean),
+    };
+  }
+
+  private normalizeParqHistory(
+    history: StudentParq[] | null | undefined,
+  ): StudentParq[] {
+    if (!Array.isArray(history) || history.length === 0) return [];
+    return history
+      .map((entry) => this.normalizeParqEntry(entry))
+      .filter((entry): entry is StudentParq => entry !== null)
+      .sort((a, b) => {
+        const timeA = new Date(a.submittedAt).getTime();
+        const timeB = new Date(b.submittedAt).getTime();
+        return (Number.isNaN(timeB) ? 0 : timeB) - (Number.isNaN(timeA) ? 0 : timeA);
+      });
   }
 
   private maskParqForRole(
     parq: StudentParq | null | undefined,
     viewerRole?: UserRole,
   ): (Omit<StudentParq, 'cpf'> & { cpf?: string }) | null {
-    const plain = this.toPlainParq(parq);
+    const plain = this.normalizeParqEntry(parq);
     if (!plain) return null;
     if (viewerRole === UserRole.ADMIN) {
       return plain;
     }
     const { cpf: _cpf, ...rest } = plain;
     return rest;
+  }
+
+  private maskParqHistoryForRole(
+    history: StudentParq[] | null | undefined,
+    viewerRole?: UserRole,
+  ): Array<Omit<StudentParq, 'cpf'> & { cpf?: string }> {
+    return this.normalizeParqHistory(history).map((entry) => {
+      if (viewerRole === UserRole.ADMIN) {
+        return entry;
+      }
+      const { cpf: _cpf, ...rest } = entry;
+      return rest;
+    });
   }
 
   private formatCpf(raw: string): string {

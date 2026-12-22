@@ -20,11 +20,20 @@ import {
   type StudentParq,
   type StudentWhatsAppNotificationPreferences,
 } from '../types';
-import { getClassLevelStyle } from '../utils/date';
+import {
+  formatBrasiliaDateTimeFull,
+  getClassLevelStyle,
+} from '../utils/date';
+import {
+  getCurrentBrasiliaYear,
+  getParqAnnualStatus,
+  resolveParqYear,
+} from '../utils/parq';
 import { getInitials } from '../utils/user';
 import { useAuth } from '../composables/useAuth';
 import StudentWhatsAppPreferencesPanel from './StudentWhatsAppPreferencesPanel.vue';
 import StudentParqForm from './students/StudentParqForm.vue';
+import StudentParqSummary from './students/StudentParqSummary.vue';
 
 const visible = defineModel<boolean>('visible', { required: true });
 
@@ -44,6 +53,11 @@ const savingGender = shallowRef(false);
 type ProfileTab = 'profile' | 'parq';
 const activeTab = shallowRef<ProfileTab>('profile');
 const myParq = shallowRef<StudentParq | null>(null);
+const myParqHistory = shallowRef<StudentParq[]>([]);
+const parqCurrentYear = shallowRef(getCurrentBrasiliaYear());
+const parqNeedsRenewal = shallowRef(false);
+const editingNewParq = shallowRef(false);
+const selectedParqIndex = shallowRef(0);
 const parqInitialName = shallowRef('');
 const parqInitialPhone = shallowRef('');
 const loadingParq = shallowRef(false);
@@ -62,18 +76,25 @@ const dialogStyle = computed(() => ({
   maxWidth: '94vw',
 }));
 
-const parqTag = computed<{
-  label: string;
-  severity: 'warn' | 'success' | 'secondary';
-}>(() => {
-  if (myParq.value?.hasMedicalRisk) {
-    return { label: 'Atenção médica', severity: 'warn' };
-  }
-  if (myParq.value) {
-    return { label: 'Preenchido', severity: 'success' };
-  }
-  return { label: 'Pendente', severity: 'secondary' };
-});
+const parqTag = computed(() =>
+  getParqAnnualStatus(myParq.value, parqCurrentYear.value),
+);
+
+const allMyParqRecords = computed<StudentParq[]>(() => [
+  ...(myParq.value ? [myParq.value] : []),
+  ...myParqHistory.value,
+]);
+
+const selectedMyParq = computed(
+  () =>
+    allMyParqRecords.value[selectedParqIndex.value] ??
+    allMyParqRecords.value[0] ??
+    null,
+);
+
+const showParqForm = computed(
+  () => !myParq.value || parqNeedsRenewal.value || editingNewParq.value,
+);
 
 watch(
   () => [visible.value, isStudentProfile.value] as const,
@@ -81,6 +102,8 @@ watch(
     if (!isOpen) {
       activeTab.value = 'profile';
       parqErrorMessage.value = '';
+      editingNewParq.value = false;
+      selectedParqIndex.value = 0;
       return;
     }
     if (!isStudent) return;
@@ -94,10 +117,17 @@ watch(
 
     loadingParq.value = true;
     parqErrorMessage.value = '';
+    editingNewParq.value = false;
+    selectedParqIndex.value = 0;
     try {
       const res = await studentsApi.getMyParq(controller.signal);
       if (!active) return;
       myParq.value = res.parq;
+      myParqHistory.value = res.parqHistory ?? [];
+      parqCurrentYear.value = res.currentYear ?? getCurrentBrasiliaYear();
+      parqNeedsRenewal.value =
+        res.needsAnnualRenewal ??
+        (!res.parq || resolveParqYear(res.parq) < parqCurrentYear.value);
       parqInitialName.value = res.fullName;
       parqInitialPhone.value = res.phone;
     } catch (err) {
@@ -190,7 +220,13 @@ function handleWhatsAppPreferencesUpdated(
 }
 
 function handleParqSaved(saved: StudentParq) {
+  if (myParq.value) {
+    myParqHistory.value = [myParq.value, ...myParqHistory.value];
+  }
   myParq.value = saved;
+  parqNeedsRenewal.value = false;
+  editingNewParq.value = false;
+  selectedParqIndex.value = 0;
 }
 
 function handleOpenChangePassword() {
@@ -371,13 +407,74 @@ function handleLogout() {
           {{ parqErrorMessage }}
         </Message>
 
-        <StudentParqForm
-          v-else
-          :initial-full-name="parqInitialName || user.name"
-          :initial-phone="parqInitialPhone || user.student?.phone || ''"
-          :parq="myParq"
-          @saved="handleParqSaved"
-        />
+        <div v-else-if="showParqForm" class="parq-tab-content">
+          <StudentParqForm
+            :initial-full-name="parqInitialName || user.name"
+            :initial-phone="parqInitialPhone || user.student?.phone || ''"
+            :parq="myParq"
+            :current-year="parqCurrentYear"
+            :is-renewal="Boolean(myParq)"
+            :show-cancel="Boolean(myParq && !parqNeedsRenewal)"
+            @saved="handleParqSaved"
+            @cancel="editingNewParq = false"
+          />
+        </div>
+
+        <div v-else class="parq-tab-content">
+          <Message severity="success" :closable="false">
+            <div class="parq-valid-banner">
+              <span>
+                Seu PAR-Q de <strong>{{ parqCurrentYear }}</strong> já está
+                preenchido e válido durante todo o ano.
+              </span>
+              <Button
+                type="button"
+                label="Preencher nova versão"
+                icon="pi pi-plus"
+                severity="secondary"
+                outlined
+                size="small"
+                @click="editingNewParq = true"
+              />
+            </div>
+          </Message>
+
+          <div v-if="allMyParqRecords.length > 1" class="parq-my-history">
+            <span class="parq-my-history-label">
+              <i class="pi pi-history" aria-hidden="true" />
+              Histórico ({{ allMyParqRecords.length }}):
+            </span>
+            <div
+              class="parq-my-history-pills"
+              role="tablist"
+              aria-label="Meus formulários PAR-Q anteriores"
+            >
+              <button
+                v-for="(entry, idx) in allMyParqRecords"
+                :key="`${entry.submittedAt}-${idx}`"
+                type="button"
+                role="tab"
+                class="parq-my-history-pill"
+                :class="{ active: selectedParqIndex === idx }"
+                :aria-selected="selectedParqIndex === idx"
+                @click="selectedParqIndex = idx"
+              >
+                <span class="tabular-nums">
+                  {{ resolveParqYear(entry) }}
+                  · {{ formatBrasiliaDateTimeFull(entry.submittedAt) }}
+                </span>
+                <Tag v-if="idx === 0" value="Atual" severity="info" />
+              </button>
+            </div>
+          </div>
+
+          <StudentParqSummary
+            :parq="selectedMyParq"
+            :student-name="user.name"
+            :current-year="parqCurrentYear"
+            :is-archived="selectedParqIndex > 0"
+          />
+        </div>
       </template>
     </div>
 
@@ -482,6 +579,75 @@ function handleLogout() {
   gap: 0.75rem;
 }
 
+.parq-tab-content {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.parq-valid-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.parq-my-history {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.parq-my-history-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--ink-700);
+}
+
+.parq-my-history-pills {
+  display: flex;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.parq-my-history-pill {
+  appearance: none;
+  border: 1px solid var(--border);
+  background: #ffffff;
+  color: var(--ink-700);
+  font-size: 0.76rem;
+  font-weight: 600;
+  padding: 0.35rem 0.65rem;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  cursor: pointer;
+  transition:
+    background-color 0.14s ease,
+    border-color 0.14s ease,
+    color 0.14s ease;
+}
+
+.parq-my-history-pill:hover {
+  border-color: var(--ocean-500, #197b7d);
+}
+
+.parq-my-history-pill:focus-visible {
+  outline: 2px solid var(--ocean-500, #197b7d);
+  outline-offset: 2px;
+}
+
+.parq-my-history-pill.active {
+  background: var(--ocean-50, #edf7f7);
+  border-color: var(--ocean-500, #197b7d);
+  color: var(--ocean-900, #0d3e40);
+}
+
 .profile-gender-select {
   min-width: 9.5rem;
 }
@@ -503,7 +669,8 @@ function handleLogout() {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .profile-tab-btn {
+  .profile-tab-btn,
+  .parq-my-history-pill {
     transition: none;
   }
 }

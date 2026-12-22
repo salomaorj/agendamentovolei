@@ -11,28 +11,46 @@ import { formatBrasiliaDateTimeFull } from '../../utils/date';
 import {
   computeParqHasMedicalRisk,
   formatCpfInput,
+  getCurrentBrasiliaYear,
   isValidCpfFormat,
   PARQ_DECLARATION_TEXT,
   PARQ_FORM_TITLE,
   PARQ_HEALTH_QUESTIONS,
-  PARQ_IMAGE_AUTHORIZATION_TEXT,
   PARQ_SECTION_INTRO,
+  resolveParqYear,
   type ParqHealthQuestionKey,
 } from '../../utils/parq';
 
-const { initialFullName, initialPhone, parq } = defineProps<{
+const {
+  initialFullName,
+  initialPhone,
+  parq,
+  currentYear,
+  isRenewal = false,
+  showCancel = false,
+} = defineProps<{
   initialFullName: string;
   initialPhone: string;
   parq: StudentParq | null;
+  currentYear?: number;
+  isRenewal?: boolean;
+  showCancel?: boolean;
 }>();
 
 const emit = defineEmits<{
   saved: [parq: StudentParq];
+  cancel: [];
 }>();
 
 const toast = useToast();
 const saving = shallowRef(false);
 const errorMessage = shallowRef('');
+
+const effectiveYear = computed(() => currentYear ?? getCurrentBrasiliaYear());
+
+const shouldResetAnswers = computed(
+  () => isRenewal || (parq !== null && resolveParqYear(parq) < effectiveYear.value),
+);
 
 const form = reactive({
   fullName: '',
@@ -42,7 +60,6 @@ const form = reactive({
   isMinor: null as boolean | null,
   emergencyContactName: '',
   emergencyContactPhone: '',
-  imageUseAuthorized: null as boolean | null,
   declarationAccepted: null as boolean | null,
 });
 
@@ -67,18 +84,21 @@ function hydrateForm() {
   form.isMinor = parq ? parq.isMinor : null;
   form.emergencyContactName = parq?.emergencyContactName ?? '';
   form.emergencyContactPhone = parq?.emergencyContactPhone ?? '';
-  form.imageUseAuthorized = parq ? parq.imageUseAuthorized : null;
-  form.declarationAccepted = parq ? parq.declarationAccepted : null;
+  form.declarationAccepted =
+    parq && !shouldResetAnswers.value ? parq.declarationAccepted : null;
 
   for (const question of PARQ_HEALTH_QUESTIONS) {
-    healthAnswers[question.key] = parq ? parq[question.key] : null;
+    healthAnswers[question.key] =
+      parq && !shouldResetAnswers.value ? parq[question.key] : null;
   }
   errorMessage.value = '';
 }
 
-watch(() => [parq, initialFullName, initialPhone] as const, hydrateForm, {
-  immediate: true,
-});
+watch(
+  () => [parq, initialFullName, initialPhone, isRenewal, currentYear] as const,
+  hydrateForm,
+  { immediate: true },
+);
 
 const hasMedicalRisk = computed(() => computeParqHasMedicalRisk(healthAnswers));
 
@@ -127,10 +147,6 @@ async function handleSubmit() {
       'Informe o nome e o telefone do responsável ou contato de emergência.';
     return;
   }
-  if (form.imageUseAuthorized === null) {
-    errorMessage.value = 'Selecione uma opção para a autorização de imagem.';
-    return;
-  }
   if (answeredCount.value < PARQ_HEALTH_QUESTIONS.length) {
     errorMessage.value =
       'Responda todas as 10 perguntas de saúde do questionário PAR-Q.';
@@ -149,7 +165,6 @@ async function handleSubmit() {
     isMinor: form.isMinor,
     emergencyContactName: trimmedEmergencyName,
     emergencyContactPhone: trimmedEmergencyPhone,
-    imageUseAuthorized: form.imageUseAuthorized,
     heartOrBloodPressureIssue: Boolean(healthAnswers.heartOrBloodPressureIssue),
     chestPainDuringActivity: Boolean(healthAnswers.chestPainDuringActivity),
     chestPainLastMonth: Boolean(healthAnswers.chestPainLastMonth),
@@ -172,7 +187,7 @@ async function handleSubmit() {
     const saved = await studentsApi.submitMyParq(payload);
     toast.add({
       severity: saved.hasMedicalRisk ? 'warn' : 'success',
-      summary: 'PAR-Q salvo',
+      summary: `PAR-Q ${effectiveYear.value} salvo`,
       detail: saved.hasMedicalRisk
         ? 'Formulário salvo. Como houve resposta "Sim", recomendamos avaliação médica antes de iniciar ou intensificar atividades.'
         : 'Questionário PAR-Q salvo com sucesso no seu perfil.',
@@ -191,31 +206,38 @@ async function handleSubmit() {
   <form class="parq-form" novalidate @submit.prevent="handleSubmit">
     <div class="parq-header">
       <div>
-        <h3 class="parq-title">{{ PARQ_FORM_TITLE }}</h3>
+        <h3 class="parq-title">{{ PARQ_FORM_TITLE }} ({{ effectiveYear }})</h3>
         <p class="parq-subtitle">
-          Preenchimento opcional — fica salvo no seu perfil para consulta da
-          equipe.
+          O preenchimento do PAR-Q é anual. Formulários anteriores ficam
+          preservados no seu histórico para consulta da equipe.
         </p>
       </div>
       <div class="parq-status-wrap">
         <Tag
-          v-if="parq?.hasMedicalRisk"
-          value="Atenção médica"
+          v-if="parq && resolveParqYear(parq) < effectiveYear"
+          :value="`Renovação ${effectiveYear}`"
           severity="warn"
-          icon="pi pi-exclamation-triangle"
+          icon="pi pi-refresh"
         />
         <Tag
-          v-else-if="parq"
-          value="Preenchido"
-          severity="success"
-          icon="pi pi-check-circle"
+          v-else-if="isRenewal && parq"
+          value="Nova versão"
+          severity="info"
+          icon="pi pi-history"
         />
         <Tag v-else value="Pendente" severity="secondary" />
         <span v-if="parq?.submittedAt" class="parq-updated-at tabular-nums">
-          Atualizado em {{ formatBrasiliaDateTimeFull(parq.submittedAt) }}
+          Último envio: {{ formatBrasiliaDateTimeFull(parq.submittedAt) }}
         </span>
       </div>
     </div>
+
+    <Message v-if="shouldResetAnswers && parq" severity="info" :closable="false">
+      Seus dados pessoais foram pré-preenchidos com base no último PAR-Q
+      ({{ resolveParqYear(parq) }}). Responda novamente as 10 perguntas de saúde
+      e a declaração para {{ effectiveYear }}. O envio anterior será mantido no
+      histórico.
+    </Message>
 
     <div class="parq-section">
       <h4 class="parq-section-title">Dados pessoais e emergência</h4>
@@ -327,39 +349,6 @@ async function handleSubmit() {
           />
         </div>
       </div>
-
-      <fieldset class="parq-fieldset">
-        <legend class="parq-legend">Autorização de uso de imagem *</legend>
-        <p class="parq-legal-text">{{ PARQ_IMAGE_AUTHORIZATION_TEXT }}</p>
-        <div
-          class="parq-choice-row"
-          role="radiogroup"
-          aria-label="Autorização de uso de imagem"
-        >
-          <button
-            type="button"
-            role="radio"
-            class="parq-choice-btn"
-            :class="{ 'is-selected': form.imageUseAuthorized === true }"
-            :aria-checked="form.imageUseAuthorized === true"
-            @click="form.imageUseAuthorized = true"
-          >
-            Autorizo
-          </button>
-          <button
-            type="button"
-            role="radio"
-            class="parq-choice-btn"
-            :class="{
-              'is-selected is-negative': form.imageUseAuthorized === false,
-            }"
-            :aria-checked="form.imageUseAuthorized === false"
-            @click="form.imageUseAuthorized = false"
-          >
-            Não autorizo
-          </button>
-        </div>
-      </fieldset>
     </div>
 
     <div class="parq-section">
@@ -459,9 +448,18 @@ async function handleSubmit() {
 
     <div class="parq-submit-bar">
       <Button
+        v-if="showCancel"
+        type="button"
+        label="Cancelar"
+        severity="secondary"
+        outlined
+        :disabled="saving"
+        @click="emit('cancel')"
+      />
+      <Button
         id="btn-save-parq"
         type="submit"
-        :label="parq ? 'Atualizar PAR-Q' : 'Salvar PAR-Q'"
+        :label="parq ? `Salvar PAR-Q ${effectiveYear}` : 'Salvar PAR-Q'"
         icon="pi pi-check"
         :loading="saving"
         :disabled="saving"
@@ -672,6 +670,8 @@ async function handleSubmit() {
 .parq-submit-bar {
   display: flex;
   justify-content: flex-end;
+  gap: 0.5rem;
+  flex-wrap: wrap;
 }
 
 @media (prefers-reduced-motion: reduce) {

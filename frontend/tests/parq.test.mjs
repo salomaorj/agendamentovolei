@@ -33,7 +33,9 @@ const {
   computeParqHasMedicalRisk,
   formatBirthDateBR,
   formatCpfInput,
+  getParqAnnualStatus,
   isValidCpfFormat,
+  resolveParqYear,
 } = loadTs('src/utils/parq.ts');
 
 describe('PAR-Q helpers', () => {
@@ -71,5 +73,51 @@ describe('PAR-Q helpers', () => {
 
   it('formatBirthDateBR formata YYYY-MM-DD sem deslocamento de fuso', () => {
     assert.equal(formatBirthDateBR('1998-05-14'), '14/05/1998');
+  });
+
+  it('resolveParqYear usa referenceYear ou infere o ano em America/Sao_Paulo', () => {
+    assert.equal(
+      resolveParqYear({
+        referenceYear: 2025,
+        submittedAt: '2026-01-01T01:00:00.000Z',
+      }),
+      2025,
+    );
+    assert.equal(
+      resolveParqYear({
+        submittedAt: '2026-01-01T01:30:00.000Z', // 2025-12-31 22:30 BRT
+      }),
+      2025,
+    );
+    assert.equal(
+      resolveParqYear({
+        submittedAt: '2026-01-01T04:00:00.000Z', // 2026-01-01 01:00 BRT
+      }),
+      2026,
+    );
+  });
+
+  it('getParqAnnualStatus classifica pending, valid, attention e expired', () => {
+    assert.equal(getParqAnnualStatus(null, 2026).state, 'pending');
+    assert.equal(
+      getParqAnnualStatus(
+        { referenceYear: 2026, hasMedicalRisk: false },
+        2026,
+      ).state,
+      'valid',
+    );
+    assert.equal(
+      getParqAnnualStatus(
+        { referenceYear: 2026, hasMedicalRisk: true },
+        2026,
+      ).state,
+      'attention',
+    );
+    const expired = getParqAnnualStatus(
+      { referenceYear: 2025, hasMedicalRisk: false },
+      2026,
+    );
+    assert.equal(expired.state, 'expired');
+    assert.equal(expired.label, 'Vencido (2025)');
   });
 });

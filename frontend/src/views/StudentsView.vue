@@ -25,6 +25,7 @@ import {
   type UserRole,
 } from '../types';
 import { getClassLevelStyle } from '../utils/date';
+import { getParqAnnualStatus } from '../utils/parq';
 import { getInitials } from '../utils/user';
 import StudentModal from '../components/StudentModal.vue';
 import CoachesModal from '../components/CoachesModal.vue';
@@ -557,20 +558,15 @@ onMounted(() => {
                 {{ student.level }}
               </span>
               <Tag
-                v-if="student.parq?.hasMedicalRisk"
-                value="PAR-Q: Atenção médica"
-                severity="warn"
-                icon="pi pi-exclamation-triangle"
-              />
-              <Tag
-                v-else-if="student.parq"
-                value="PAR-Q: Preenchido"
-                severity="success"
-              />
-              <Tag
-                v-else
-                value="PAR-Q: Pendente"
-                severity="secondary"
+                :value="getParqAnnualStatus(student.parq).shortLabel"
+                :severity="getParqAnnualStatus(student.parq).severity"
+                :icon="
+                  getParqAnnualStatus(student.parq).state === 'attention'
+                    ? 'pi pi-exclamation-triangle'
+                    : getParqAnnualStatus(student.parq).state === 'expired'
+                      ? 'pi pi-refresh'
+                      : undefined
+                "
               />
               <Tag
                 v-if="!student.active"
@@ -605,12 +601,21 @@ onMounted(() => {
             <div class="student-actions">
               <Button
                 icon="pi pi-heart"
-                :severity="student.parq?.hasMedicalRisk ? 'warn' : 'secondary'"
+                :severity="
+                  getParqAnnualStatus(student.parq).state === 'attention' ||
+                  getParqAnnualStatus(student.parq).state === 'expired'
+                    ? 'warn'
+                    : 'secondary'
+                "
                 text
                 rounded
                 size="small"
                 :aria-label="`Ver questionário PAR-Q de ${student.name}`"
-                v-tooltip.top="'Ver questionário PAR-Q'"
+                v-tooltip.top="
+                  (student.parqHistory?.length ?? 0) > 0
+                    ? 'Ver PAR-Q e histórico'
+                    : 'Ver questionário PAR-Q'
+                "
                 @click.stop="openStudentParq(student)"
               />
               <template v-if="isAdmin">

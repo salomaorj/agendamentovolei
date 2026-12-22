@@ -17,9 +17,6 @@ export interface ParqHealthQuestion {
 
 export const PARQ_FORM_TITLE = 'Cadastro de aluno + PAR-Q';
 
-export const PARQ_IMAGE_AUTHORIZATION_TEXT =
-  'Eu AUTORIZO o uso de minha imagem (ou do menor sob minha responsabilidade) em fotos ou vídeos, sem finalidade comercial, para serem utilizados apenas em reproduções da Escolinha Bernard em registros de atividades, aulas ou campeonatos. A presente autorização é concedida a título gratuito, abrangendo o uso da imagem acima mencionada em todo território nacional nas Redes Sociais e material de divulgação em geral. Por esta ser a expressão da minha vontade declaro que autorizo o uso acima descrito sem que nada haja a ser reclamado a título de direitos conexos à minha imagem ou a qualquer outro.';
-
 export const PARQ_SECTION_INTRO =
   'Esse questionário tem por objetivo identificar a necessidade de avaliação por um médico antes do início ou do aumento no nível de atividade física.';
 
@@ -111,4 +108,97 @@ export function formatBirthDateBR(isoDate: string): string {
   const date = new Date(Date.UTC(Number(y), Number(m) - 1, Number(d)));
   if (Number.isNaN(date.getTime())) return isoDate;
   return birthDateFormatter.format(date);
+}
+
+const brasiliaYearFormatter = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'America/Sao_Paulo',
+  year: 'numeric',
+});
+
+export function getCurrentBrasiliaYear(now: Date = new Date()): number {
+  return Number(brasiliaYearFormatter.format(now));
+}
+
+export function resolveParqYear(parq: {
+  referenceYear?: number;
+  submittedAt?: string;
+}): number {
+  if (
+    typeof parq.referenceYear === 'number' &&
+    Number.isInteger(parq.referenceYear) &&
+    parq.referenceYear >= 2000
+  ) {
+    return parq.referenceYear;
+  }
+  if (parq.submittedAt) {
+    const parsed = new Date(parq.submittedAt);
+    if (!Number.isNaN(parsed.getTime())) {
+      return getCurrentBrasiliaYear(parsed);
+    }
+  }
+  return getCurrentBrasiliaYear();
+}
+
+export interface ParqAnnualStatus {
+  state: 'valid' | 'attention' | 'expired' | 'pending';
+  label: string;
+  shortLabel: string;
+  severity: 'success' | 'warn' | 'secondary';
+  year: number | null;
+  currentYear: number;
+}
+
+export function getParqAnnualStatus(
+  parq:
+    | {
+        hasMedicalRisk?: boolean;
+        referenceYear?: number;
+        submittedAt?: string;
+      }
+    | null
+    | undefined,
+  currentYear: number = getCurrentBrasiliaYear(),
+): ParqAnnualStatus {
+  if (!parq) {
+    return {
+      state: 'pending',
+      label: 'Pendente',
+      shortLabel: 'PAR-Q: Pendente',
+      severity: 'secondary',
+      year: null,
+      currentYear,
+    };
+  }
+
+  const year = resolveParqYear(parq);
+  if (year < currentYear) {
+    return {
+      state: 'expired',
+      label: `Vencido (${year})`,
+      shortLabel: `PAR-Q: Vencido (${year})`,
+      severity: 'warn',
+      year,
+      currentYear,
+    };
+  }
+
+  if (parq.hasMedicalRisk) {
+    return {
+      state: 'attention',
+      label: `Atenção médica (${year})`,
+      shortLabel: `PAR-Q ${year}: Atenção médica`,
+      severity: 'warn',
+      year,
+      currentYear,
+    };
+  }
+
+  return {
+    state: 'valid',
+    label: `Válido (${year})`,
+    shortLabel: `PAR-Q ${year}: Preenchido`,
+    severity: 'success',
+    year,
+    currentYear,
+  };
 }
