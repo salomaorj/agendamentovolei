@@ -10,7 +10,7 @@ import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { JwtService } from '@nestjs/jwt';
 import { OAuth2Client } from 'google-auth-library';
-import { isValidObjectId, Model } from 'mongoose';
+import { isValidObjectId, Model, Types } from 'mongoose';
 import { User, UserDocument, UserRole } from './schemas/user.schema.js';
 import {
   resolveWhatsAppNotifications,
@@ -19,12 +19,27 @@ import {
   StudentGender,
   StudentLevel,
 } from '../students/schemas/student.schema.js';
+import {
+  Booking,
+  BookingDocument,
+} from '../bookings/schemas/booking.schema.js';
+import {
+  CourtRental,
+  CourtRentalDocument,
+  RentalStatus,
+} from '../rentals/schemas/rental.schema.js';
+import {
+  TournamentCategory,
+  TournamentCategoryDocument,
+  TournamentPlayerSource,
+} from '../tournaments/schemas/tournament-category.schema.js';
 import { LoginDto } from './dto/login.dto.js';
 import { RegisterDto } from './dto/register.dto.js';
 import { ChangePasswordDto } from './dto/change-password.dto.js';
 import { AdminResetPasswordDto } from './dto/admin-reset-password.dto.js';
 import { AdminUpdateEmailDto } from './dto/admin-update-email.dto.js';
 import { AdminUpdateRoleDto } from './dto/admin-update-role.dto.js';
+import { AdminPurgeUserDto } from './dto/admin-purge-user.dto.js';
 import { CreateCoachDto } from './dto/create-coach.dto.js';
 import { CreateCoordinatorDto } from './dto/create-coordinator.dto.js';
 import { GoogleRegisterDto } from './dto/google-register.dto.js';
@@ -48,6 +63,12 @@ export class AuthService {
     @InjectModel(User.name) private readonly userModel: Model<UserDocument>,
     @InjectModel(Student.name)
     private readonly studentModel: Model<StudentDocument>,
+    @InjectModel(Booking.name)
+    private readonly bookingModel: Model<BookingDocument>,
+    @InjectModel(CourtRental.name)
+    private readonly rentalModel: Model<CourtRentalDocument>,
+    @InjectModel(TournamentCategory.name)
+    private readonly tournamentCategoryModel: Model<TournamentCategoryDocument>,
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
   ) {}
@@ -946,6 +967,8 @@ export class AuthService {
     if (!coach) {
       throw new NotFoundException('Conta de professor não encontrada.');
     }
+    const studentIds = await this.findRelatedStudentIds([coach], coach.email);
+    await this.purgeReferencesAndStudents(studentIds, [coach._id]);
     await this.userModel.deleteOne({ _id: coach._id }).exec();
     return { deleted: true, id };
   }
@@ -1003,8 +1026,250 @@ export class AuthService {
     if (!coordinator) {
       throw new NotFoundException('Conta de recepção não encontrada.');
     }
+    const studentIds = await this.findRelatedStudentIds(
+      [coordinator],
+      coordinator.email,
+    );
+    await this.purgeReferencesAndStudents(studentIds, [coordinator._id]);
     await this.userModel.deleteOne({ _id: coordinator._id }).exec();
     return { deleted: true, id };
+  }
+
+  async adminPurgeUserByEmail(dto: AdminPurgeUserDto, actingAdminId: string) {
+    const email = dto.email.trim().toLowerCase();
+    const users = await this.userModel.find({ email }).exec();
+    const matchedUserIds = users.map((u) => u._id);
+
+    if (users.some((u) => u._id.toString() === actingAdminId)) {
+      throw new BadRequestException(
+        'Você não pode excluir sua própria conta de administrador.',
+      );
+    }
+
+    if (users.some((u) => u.role === UserRole.ADMIN && u.active)) {
+      const otherActiveAdmins = await this.userModel
+        .countDocuments({
+          role: UserRole.ADMIN,
+          active: true,
+          _id: { $nin: matchedUserIds },
+        })
+        .exec();
+
+      if (otherActiveAdmins === 0) {
+        throw new BadRequestException(
+          'Não é possível remover o único administrador ativo do sistema.',
+        );
+      }
+    }
+
+    const studentIds = await this.findRelatedStudentIds(users, email);
+    const cleanup = await this.purgeReferencesAndStudents(
+      studentIds,
+      matchedUserIds,
+    );
+
+    let deletedUsers = 0;
+    if (matchedUserIds.length > 0) {
+      const deleteUsersRes = await this.userModel
+        .deleteMany({ _id: { $in: matchedUserIds } })
+        .exec();
+      deletedUsers += deleteUsersRes.deletedCount ?? 0;
+    }
+
+    if (studentIds.length > 0) {
+      const deleteOrphanStudentUsersRes = await this.userModel
+        .deleteMany({
+          role: UserRole.STUDENT,
+          student: { $in: studentIds },
+        })
+        .exec();
+      deletedUsers += deleteOrphanStudentUsersRes.deletedCount ?? 0;
+
+      await this.userModel
+        .updateMany(
+          { student: { $in: studentIds }, role: { $ne: UserRole.STUDENT } },
+          { $set: { student: null } },
+        )
+        .exec();
+    }
+
+    return {
+      deleted: deletedUsers > 0 || cleanup.deletedStudents > 0,
+      email,
+      deletedUsers,
+      ...cleanup,
+    };
+  }
+
+  private async findRelatedStudentIds(
+    users: Array<{ student?: Types.ObjectId | null }>,
+    email?: string,
+  ): Promise<Types.ObjectId[]> {
+    const orFilters: Record<string, unknown>[] = [];
+    const linkedIds = users
+      .map((u) => u.student)
+      .filter((id): id is Types.ObjectId => Boolean(id));
+
+    if (linkedIds.length > 0) {
+      orFilters.push({ _id: { $in: linkedIds } });
+    }
+
+    const normalizedEmail = email?.trim().toLowerCase() ?? '';
+    if (normalizedEmail) {
+      orFilters.push({
+        email: new RegExp(`^${this.escapeRegex(normalizedEmail)}$`, 'i'),
+      });
+    }
+
+    if (orFilters.length === 0) return [];
+
+    const students = await this.studentModel
+      .find({ $or: orFilters })
+      .select('_id')
+      .exec();
+
+    const uniqueMap = new Map<string, Types.ObjectId>();
+    for (const id of linkedIds) {
+      uniqueMap.set(id.toString(), id);
+    }
+    for (const student of students) {
+      uniqueMap.set(student._id.toString(), student._id);
+    }
+    return Array.from(uniqueMap.values());
+  }
+
+  private async purgeReferencesAndStudents(
+    studentIds: Types.ObjectId[],
+    userIds: Types.ObjectId[],
+  ): Promise<{
+    deletedStudents: number;
+    cleanedBookings: number;
+    cleanedRentals: number;
+    cleanedTournamentCategories: number;
+  }> {
+    let deletedStudents = 0;
+    let cleanedBookings = 0;
+    let cleanedRentals = 0;
+    let cleanedTournamentCategories = 0;
+
+    if (studentIds.length > 0) {
+      const studentIdStrings = studentIds.map((id) => id.toString());
+
+      const [
+        bookingsRes,
+        reservedRentalsRes,
+        otherRentalsRes,
+        tournamentStudentsRes,
+        deleteStudentsRes,
+      ] = await Promise.all([
+        this.bookingModel
+          .updateMany(
+            {
+              $or: [
+                { students: { $in: studentIds } },
+                { externalCheckinStudents: { $in: studentIds } },
+                { preEnrolledStudents: { $in: studentIds } },
+                { 'waitlist.student': { $in: studentIds } },
+                { 'withdrawalHistory.student': { $in: studentIds } },
+              ],
+            },
+            {
+              $pull: {
+                students: { $in: studentIds },
+                externalCheckinStudents: { $in: studentIds },
+                preEnrolledStudents: { $in: studentIds },
+                waitlist: { student: { $in: studentIds } },
+                withdrawalHistory: { student: { $in: studentIds } },
+              },
+            },
+          )
+          .exec(),
+        this.rentalModel
+          .updateMany(
+            {
+              reservedByStudent: { $in: studentIds },
+              status: RentalStatus.RESERVED,
+            },
+            {
+              $set: {
+                status: RentalStatus.AVAILABLE,
+                reservedByStudent: null,
+                reservedAt: null,
+              },
+            },
+          )
+          .exec(),
+        this.rentalModel
+          .updateMany(
+            {
+              reservedByStudent: { $in: studentIds },
+              status: { $ne: RentalStatus.RESERVED },
+            },
+            {
+              $set: {
+                reservedByStudent: null,
+                reservedAt: null,
+              },
+            },
+          )
+          .exec(),
+        this.tournamentCategoryModel
+          .updateMany(
+            {
+              'entries.players': {
+                $elemMatch: {
+                  source: TournamentPlayerSource.STUDENT,
+                  refId: { $in: studentIdStrings },
+                },
+              },
+            },
+            {
+              $pull: {
+                entries: {
+                  players: {
+                    $elemMatch: {
+                      source: TournamentPlayerSource.STUDENT,
+                      refId: { $in: studentIdStrings },
+                    },
+                  },
+                },
+              },
+            },
+          )
+          .exec(),
+        this.studentModel.deleteMany({ _id: { $in: studentIds } }).exec(),
+      ]);
+
+      cleanedBookings += bookingsRes.modifiedCount ?? 0;
+      cleanedRentals +=
+        (reservedRentalsRes.modifiedCount ?? 0) +
+        (otherRentalsRes.modifiedCount ?? 0);
+      cleanedTournamentCategories += tournamentStudentsRes.modifiedCount ?? 0;
+      deletedStudents += deleteStudentsRes.deletedCount ?? 0;
+    }
+
+    if (userIds.length > 0) {
+      const userIdStrings = userIds.map((id) => id.toString());
+      const tournamentUsersRes = await this.tournamentCategoryModel
+        .updateMany(
+          { 'entries.registeredByUserId': { $in: userIdStrings } },
+          { $set: { 'entries.$[entry].registeredByUserId': null } },
+          {
+            arrayFilters: [
+              { 'entry.registeredByUserId': { $in: userIdStrings } },
+            ],
+          },
+        )
+        .exec();
+      cleanedTournamentCategories += tournamentUsersRes.modifiedCount ?? 0;
+    }
+
+    return {
+      deletedStudents,
+      cleanedBookings,
+      cleanedRentals,
+      cleanedTournamentCategories,
+    };
   }
 
   private async buildAuthResponse(

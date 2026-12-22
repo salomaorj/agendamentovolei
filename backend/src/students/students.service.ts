@@ -14,6 +14,16 @@ import {
   Booking,
   BookingDocument,
 } from '../bookings/schemas/booking.schema.js';
+import {
+  CourtRental,
+  CourtRentalDocument,
+  RentalStatus,
+} from '../rentals/schemas/rental.schema.js';
+import {
+  TournamentCategory,
+  TournamentCategoryDocument,
+  TournamentPlayerSource,
+} from '../tournaments/schemas/tournament-category.schema.js';
 
 @Injectable()
 export class StudentsService {
@@ -24,6 +34,10 @@ export class StudentsService {
     private readonly bookingModel: Model<BookingDocument>,
     @InjectModel(User.name)
     private readonly userModel: Model<UserDocument>,
+    @InjectModel(CourtRental.name)
+    private readonly rentalModel: Model<CourtRentalDocument>,
+    @InjectModel(TournamentCategory.name)
+    private readonly tournamentCategoryModel: Model<TournamentCategoryDocument>,
   ) {}
 
   async create(dto: CreateStudentDto): Promise<StudentDocument> {
@@ -157,6 +171,15 @@ export class StudentsService {
 
   async remove(id: string): Promise<{ deleted: boolean; id: string }> {
     const student = await this.findOne(id);
+    const normalizedEmail = student.email?.trim().toLowerCase() ?? '';
+    const studentIdStr = student._id.toString();
+    const studentUserOrFilters: Record<string, unknown>[] = [
+      { student: student._id },
+    ];
+    if (normalizedEmail) {
+      studentUserOrFilters.push({ email: normalizedEmail });
+    }
+
     await Promise.all([
       this.bookingModel
         .updateMany(
@@ -164,6 +187,7 @@ export class StudentsService {
             $or: [
               { students: student._id },
               { externalCheckinStudents: student._id },
+              { preEnrolledStudents: student._id },
               { 'waitlist.student': student._id },
             ],
           },
@@ -171,15 +195,75 @@ export class StudentsService {
             $pull: {
               students: student._id,
               externalCheckinStudents: student._id,
+              preEnrolledStudents: student._id,
               waitlist: { student: student._id },
             },
           },
         )
         .exec(),
+      this.rentalModel
+        .updateMany(
+          {
+            reservedByStudent: student._id,
+            status: RentalStatus.RESERVED,
+          },
+          {
+            $set: {
+              status: RentalStatus.AVAILABLE,
+              reservedByStudent: null,
+              reservedAt: null,
+            },
+          },
+        )
+        .exec(),
+      this.rentalModel
+        .updateMany(
+          {
+            reservedByStudent: student._id,
+            status: { $ne: RentalStatus.RESERVED },
+          },
+          {
+            $set: {
+              reservedByStudent: null,
+              reservedAt: null,
+            },
+          },
+        )
+        .exec(),
+      this.tournamentCategoryModel
+        .updateMany(
+          {
+            'entries.players': {
+              $elemMatch: {
+                source: TournamentPlayerSource.STUDENT,
+                refId: studentIdStr,
+              },
+            },
+          },
+          {
+            $pull: {
+              entries: {
+                players: {
+                  $elemMatch: {
+                    source: TournamentPlayerSource.STUDENT,
+                    refId: studentIdStr,
+                  },
+                },
+              },
+            },
+          },
+        )
+        .exec(),
+      this.userModel
+        .deleteMany({
+          role: UserRole.STUDENT,
+          $or: studentUserOrFilters,
+        })
+        .exec(),
       this.userModel
         .updateMany(
-          { student: student._id, role: UserRole.STUDENT },
-          { $set: { active: false, student: null }, $inc: { tokenVersion: 1 } },
+          { student: student._id, role: { $ne: UserRole.STUDENT } },
+          { $set: { student: null } },
         )
         .exec(),
       this.studentModel.deleteOne({ _id: student._id }).exec(),

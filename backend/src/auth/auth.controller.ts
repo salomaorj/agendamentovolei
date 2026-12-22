@@ -3,6 +3,8 @@ import {
   Controller,
   Delete,
   Get,
+  HttpCode,
+  HttpStatus,
   Param,
   Patch,
   Post,
@@ -18,6 +20,7 @@ import { ChangePasswordDto } from './dto/change-password.dto.js';
 import { AdminResetPasswordDto } from './dto/admin-reset-password.dto.js';
 import { AdminUpdateEmailDto } from './dto/admin-update-email.dto.js';
 import { AdminUpdateRoleDto } from './dto/admin-update-role.dto.js';
+import { AdminPurgeUserDto } from './dto/admin-purge-user.dto.js';
 import { CreateCoachDto } from './dto/create-coach.dto.js';
 import { CreateCoordinatorDto } from './dto/create-coordinator.dto.js';
 import { UpdateWhatsAppNotificationsDto } from './dto/update-whatsapp-notifications.dto.js';
@@ -167,6 +170,22 @@ export class AuthController {
     @CurrentUser() user: AuthJwtPayload,
   ) {
     return this.authService.adminPromoteToAdmin(id, user.sub);
+  }
+
+  @Post('users/purge')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.ADMIN)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary:
+      '[Admin] Remove completamente um usuário e aluno pelo e-mail (liberando novo cadastro)',
+  })
+  adminPurgeUserByEmail(
+    @Body() dto: AdminPurgeUserDto,
+    @CurrentUser() user: AuthJwtPayload,
+  ) {
+    return this.authService.adminPurgeUserByEmail(dto, user.sub);
   }
 
   @Patch('users/:id/password')

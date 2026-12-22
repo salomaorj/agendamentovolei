@@ -21,6 +21,12 @@ import {
   StudentGender,
   StudentLevel,
 } from '../students/schemas/student.schema.js';
+import { Booking } from '../bookings/schemas/booking.schema.js';
+import { CourtRental, RentalStatus } from '../rentals/schemas/rental.schema.js';
+import {
+  TournamentCategory,
+  TournamentPlayerSource,
+} from '../tournaments/schemas/tournament-category.schema.js';
 
 describe('AuthService (Google OAuth)', () => {
   let service: AuthService;
@@ -32,9 +38,13 @@ describe('AuthService (Google OAuth)', () => {
   const savedStudentDocs: Array<Record<string, unknown>> = [];
 
   class MockUserModel {
+    static find = vi.fn();
     static findOne = vi.fn();
     static findById = vi.fn();
     static countDocuments = vi.fn();
+    static deleteOne = vi.fn();
+    static deleteMany = vi.fn();
+    static updateMany = vi.fn();
 
     _id = userId;
     name: string;
@@ -77,8 +87,10 @@ describe('AuthService (Google OAuth)', () => {
   }
 
   class MockStudentModel {
+    static find = vi.fn();
     static findOne = vi.fn();
     static findById = vi.fn();
+    static deleteMany = vi.fn();
 
     _id = studentId;
     name: string;
@@ -111,6 +123,10 @@ describe('AuthService (Google OAuth)', () => {
     });
   }
 
+  const mockBookingModel = { updateMany: vi.fn() };
+  const mockRentalModel = { updateMany: vi.fn() };
+  const mockTournamentCategoryModel = { updateMany: vi.fn() };
+
   const mockJwtService = {
     signAsync: vi.fn(),
     verifyAsync: vi.fn(),
@@ -125,11 +141,43 @@ describe('AuthService (Google OAuth)', () => {
     savedUserDocs.length = 0;
     savedStudentDocs.length = 0;
 
+    MockUserModel.find.mockReturnValue({ exec: vi.fn().mockResolvedValue([]) });
+    MockUserModel.deleteOne.mockReturnValue({
+      exec: vi.fn().mockResolvedValue({ deletedCount: 1 }),
+    });
+    MockUserModel.deleteMany.mockReturnValue({
+      exec: vi.fn().mockResolvedValue({ deletedCount: 1 }),
+    });
+    MockUserModel.updateMany.mockReturnValue({
+      exec: vi.fn().mockResolvedValue({ modifiedCount: 0 }),
+    });
+    MockStudentModel.find.mockReturnValue({
+      select: vi.fn().mockReturnValue({ exec: vi.fn().mockResolvedValue([]) }),
+    });
+    MockStudentModel.deleteMany.mockReturnValue({
+      exec: vi.fn().mockResolvedValue({ deletedCount: 1 }),
+    });
+    mockBookingModel.updateMany.mockReturnValue({
+      exec: vi.fn().mockResolvedValue({ modifiedCount: 1 }),
+    });
+    mockRentalModel.updateMany.mockReturnValue({
+      exec: vi.fn().mockResolvedValue({ modifiedCount: 1 }),
+    });
+    mockTournamentCategoryModel.updateMany.mockReturnValue({
+      exec: vi.fn().mockResolvedValue({ modifiedCount: 1 }),
+    });
+
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         AuthService,
         { provide: getModelToken(User.name), useValue: MockUserModel },
         { provide: getModelToken(Student.name), useValue: MockStudentModel },
+        { provide: getModelToken(Booking.name), useValue: mockBookingModel },
+        { provide: getModelToken(CourtRental.name), useValue: mockRentalModel },
+        {
+          provide: getModelToken(TournamentCategory.name),
+          useValue: mockTournamentCategoryModel,
+        },
         { provide: JwtService, useValue: mockJwtService },
         { provide: ConfigService, useValue: mockConfigService },
       ],
@@ -928,5 +976,148 @@ describe('AuthService (Google OAuth)', () => {
     expect(res.role).toBe(UserRole.COACH);
     expect(res.previousRole).toBe(UserRole.ADMIN);
     expect(targetAdminDoc.tokenVersion).toBe(2);
+  });
+
+  it('deve purgar usuário inativo/órfão, aluno e referências pelo e-mail em adminPurgeUserByEmail', async () => {
+    const actingAdminId = new Types.ObjectId();
+    const orphanUserId = new Types.ObjectId();
+    const relatedStudentId = new Types.ObjectId();
+
+    MockUserModel.find.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue([
+        {
+          _id: orphanUserId,
+          email: 'gabrielaraujoc96@gmail.com',
+          role: UserRole.STUDENT,
+          student: null,
+          active: false,
+        },
+      ]),
+    });
+    MockStudentModel.find.mockReturnValueOnce({
+      select: vi.fn().mockReturnValue({
+        exec: vi.fn().mockResolvedValue([{ _id: relatedStudentId }]),
+      }),
+    });
+
+    const result = await service.adminPurgeUserByEmail(
+      { email: '  GabrielAraujoC96@gmail.com ' },
+      actingAdminId.toString(),
+    );
+
+    expect(result).toEqual({
+      deleted: true,
+      email: 'gabrielaraujoc96@gmail.com',
+      deletedUsers: 2,
+      deletedStudents: 1,
+      cleanedBookings: 1,
+      cleanedRentals: 2,
+      cleanedTournamentCategories: 2,
+    });
+    expect(MockUserModel.deleteMany).toHaveBeenCalledWith({
+      _id: { $in: [orphanUserId] },
+    });
+    expect(MockStudentModel.deleteMany).toHaveBeenCalledWith({
+      _id: { $in: [relatedStudentId] },
+    });
+    expect(mockBookingModel.updateMany).toHaveBeenCalledTimes(1);
+    expect(mockRentalModel.updateMany).toHaveBeenCalledTimes(2);
+    expect(mockTournamentCategoryModel.updateMany).toHaveBeenCalledTimes(2);
+    expect(mockTournamentCategoryModel.updateMany).toHaveBeenCalledWith(
+      {
+        'entries.players': {
+          $elemMatch: {
+            source: TournamentPlayerSource.STUDENT,
+            refId: { $in: [relatedStudentId.toString()] },
+          },
+        },
+      },
+      expect.any(Object),
+    );
+    expect(mockRentalModel.updateMany).toHaveBeenCalledWith(
+      {
+        reservedByStudent: { $in: [relatedStudentId] },
+        status: RentalStatus.RESERVED,
+      },
+      expect.objectContaining({
+        $set: expect.objectContaining({ status: RentalStatus.AVAILABLE }),
+      }),
+    );
+  });
+
+  it('deve bloquear autoexclusão e exclusão do único admin ativo em adminPurgeUserByEmail', async () => {
+    const actingAdminId = new Types.ObjectId();
+    const otherAdminId = new Types.ObjectId();
+
+    MockUserModel.find.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue([
+        {
+          _id: actingAdminId,
+          email: 'admin@volei.com',
+          role: UserRole.ADMIN,
+          student: null,
+          active: true,
+        },
+      ]),
+    });
+
+    await expect(
+      service.adminPurgeUserByEmail(
+        { email: 'admin@volei.com' },
+        actingAdminId.toString(),
+      ),
+    ).rejects.toThrow(BadRequestException);
+
+    MockUserModel.find.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue([
+        {
+          _id: otherAdminId,
+          email: 'admin2@volei.com',
+          role: UserRole.ADMIN,
+          student: null,
+          active: true,
+        },
+      ]),
+    });
+    MockUserModel.countDocuments.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue(0),
+    });
+
+    await expect(
+      service.adminPurgeUserByEmail(
+        { email: 'admin2@volei.com' },
+        actingAdminId.toString(),
+      ),
+    ).rejects.toThrow(BadRequestException);
+
+    expect(MockUserModel.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it('deve limpar aluno com mesmo e-mail ao remover professor em removeCoach', async () => {
+    const coachId = new Types.ObjectId();
+    const matchedStudentId = new Types.ObjectId();
+
+    MockUserModel.findOne.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue({
+        _id: coachId,
+        email: 'prof.joao@volei.com',
+        role: UserRole.COACH,
+        student: null,
+      }),
+    });
+    MockStudentModel.find.mockReturnValueOnce({
+      select: vi.fn().mockReturnValue({
+        exec: vi.fn().mockResolvedValue([{ _id: matchedStudentId }]),
+      }),
+    });
+
+    const res = await service.removeCoach(coachId.toString());
+
+    expect(res).toEqual({ deleted: true, id: coachId.toString() });
+    expect(MockStudentModel.deleteMany).toHaveBeenCalledWith({
+      _id: { $in: [matchedStudentId] },
+    });
+    expect(mockBookingModel.updateMany).toHaveBeenCalledTimes(1);
+    expect(MockUserModel.deleteOne).toHaveBeenCalledWith({ _id: coachId });
   });
 });

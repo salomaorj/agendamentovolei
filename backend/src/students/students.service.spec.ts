@@ -14,7 +14,12 @@ import {
 import { CreateStudentDto } from './dto/create-student.dto.js';
 import { UpdateStudentDto } from './dto/update-student.dto.js';
 import { Booking } from '../bookings/schemas/booking.schema.js';
-import { User } from '../auth/schemas/user.schema.js';
+import { User, UserRole } from '../auth/schemas/user.schema.js';
+import { CourtRental, RentalStatus } from '../rentals/schemas/rental.schema.js';
+import {
+  TournamentCategory,
+  TournamentPlayerSource,
+} from '../tournaments/schemas/tournament-category.schema.js';
 
 describe('StudentsService', () => {
   let service: StudentsService;
@@ -25,6 +30,7 @@ describe('StudentsService', () => {
   class MockStudentModel {
     static findOne = vi.fn();
     static findById = vi.fn();
+    static deleteOne = vi.fn();
 
     _id = studentId;
     name: string;
@@ -60,16 +66,54 @@ describe('StudentsService', () => {
     });
   }
 
+  const mockBookingModel = {
+    updateMany: vi.fn(),
+  };
+  const mockUserModel = {
+    deleteMany: vi.fn(),
+    updateMany: vi.fn(),
+  };
+  const mockRentalModel = {
+    updateMany: vi.fn(),
+  };
+  const mockTournamentCategoryModel = {
+    updateMany: vi.fn(),
+  };
+
   beforeEach(async () => {
     vi.clearAllMocks();
     savedStudentDocs.length = 0;
+
+    MockStudentModel.deleteOne.mockReturnValue({
+      exec: vi.fn().mockResolvedValue({ deletedCount: 1 }),
+    });
+    mockBookingModel.updateMany.mockReturnValue({
+      exec: vi.fn().mockResolvedValue({ modifiedCount: 1 }),
+    });
+    mockUserModel.deleteMany.mockReturnValue({
+      exec: vi.fn().mockResolvedValue({ deletedCount: 1 }),
+    });
+    mockUserModel.updateMany.mockReturnValue({
+      exec: vi.fn().mockResolvedValue({ modifiedCount: 0 }),
+    });
+    mockRentalModel.updateMany.mockReturnValue({
+      exec: vi.fn().mockResolvedValue({ modifiedCount: 1 }),
+    });
+    mockTournamentCategoryModel.updateMany.mockReturnValue({
+      exec: vi.fn().mockResolvedValue({ modifiedCount: 1 }),
+    });
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         StudentsService,
         { provide: getModelToken(Student.name), useValue: MockStudentModel },
-        { provide: getModelToken(Booking.name), useValue: {} },
-        { provide: getModelToken(User.name), useValue: {} },
+        { provide: getModelToken(Booking.name), useValue: mockBookingModel },
+        { provide: getModelToken(User.name), useValue: mockUserModel },
+        { provide: getModelToken(CourtRental.name), useValue: mockRentalModel },
+        {
+          provide: getModelToken(TournamentCategory.name),
+          useValue: mockTournamentCategoryModel,
+        },
       ],
     }).compile();
 
@@ -221,5 +265,57 @@ describe('StudentsService', () => {
       gender: 'Outro',
     });
     await expect(docInvalid.validate()).rejects.toThrow();
+  });
+
+  it('deve remover o usuário vinculado e limpar referências em aulas, aluguéis e torneios ao excluir aluno', async () => {
+    MockStudentModel.findById.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue({
+        _id: studentId,
+        name: 'Gabriel Araújo',
+        email: 'GabrielAraujoC96@gmail.com',
+      }),
+    });
+
+    const result = await service.remove(studentId.toString());
+
+    expect(result).toEqual({ deleted: true, id: studentId.toString() });
+    expect(mockUserModel.deleteMany).toHaveBeenCalledWith({
+      role: UserRole.STUDENT,
+      $or: [{ student: studentId }, { email: 'gabrielaraujoc96@gmail.com' }],
+    });
+    expect(mockUserModel.updateMany).toHaveBeenCalledWith(
+      { student: studentId, role: { $ne: UserRole.STUDENT } },
+      { $set: { student: null } },
+    );
+    expect(mockBookingModel.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        $or: expect.arrayContaining([{ preEnrolledStudents: studentId }]),
+      }),
+      expect.objectContaining({
+        $pull: expect.objectContaining({ preEnrolledStudents: studentId }),
+      }),
+    );
+    expect(mockRentalModel.updateMany).toHaveBeenCalledWith(
+      { reservedByStudent: studentId, status: RentalStatus.RESERVED },
+      {
+        $set: {
+          status: RentalStatus.AVAILABLE,
+          reservedByStudent: null,
+          reservedAt: null,
+        },
+      },
+    );
+    expect(mockTournamentCategoryModel.updateMany).toHaveBeenCalledWith(
+      {
+        'entries.players': {
+          $elemMatch: {
+            source: TournamentPlayerSource.STUDENT,
+            refId: studentId.toString(),
+          },
+        },
+      },
+      expect.any(Object),
+    );
+    expect(MockStudentModel.deleteOne).toHaveBeenCalledWith({ _id: studentId });
   });
 });

@@ -4,6 +4,15 @@ import { JwtModule } from '@nestjs/jwt';
 import { MongooseModule } from '@nestjs/mongoose';
 import { User, UserSchema } from './schemas/user.schema.js';
 import { Student, StudentSchema } from '../students/schemas/student.schema.js';
+import { Booking, BookingSchema } from '../bookings/schemas/booking.schema.js';
+import {
+  CourtRental,
+  CourtRentalSchema,
+} from '../rentals/schemas/rental.schema.js';
+import {
+  TournamentCategory,
+  TournamentCategorySchema,
+} from '../tournaments/schemas/tournament-category.schema.js';
 import { AuthService } from './auth.service.js';
 import { AuthController } from './auth.controller.js';
 import { JwtAuthGuard } from './guards/jwt-auth.guard.js';
@@ -16,6 +25,9 @@ import { RolesGuard } from './guards/roles.guard.js';
     MongooseModule.forFeature([
       { name: User.name, schema: UserSchema },
       { name: Student.name, schema: StudentSchema },
+      { name: Booking.name, schema: BookingSchema },
+      { name: CourtRental.name, schema: CourtRentalSchema },
+      { name: TournamentCategory.name, schema: TournamentCategorySchema },
     ]),
     JwtModule.registerAsync({
       imports: [ConfigModule],
