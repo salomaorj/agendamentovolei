@@ -436,6 +436,17 @@ export const bookingsApi = {
     );
     return data;
   },
+  async setStudentExternalCheckin(
+    bookingId: string,
+    studentId: string,
+    checkedIn: boolean,
+  ): Promise<Booking> {
+    const { data } = await api.patch<Booking>(
+      `/bookings/${bookingId}/students/${studentId}/external-checkin`,
+      { checkedIn },
+    );
+    return data;
+  },
   async checkIn(bookingId: string): Promise<Booking> {
     const { data } = await api.post<Booking>(`/bookings/${bookingId}/checkin`);
     return data;

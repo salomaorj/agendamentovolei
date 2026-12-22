@@ -172,7 +172,7 @@ function showWelcomeToast(user: { name: string; role: string }) {
         : user.role === 'coach'
           ? `Olá, ${user.name}! Acesso de professor liberado.`
           : user.role === 'coordinator'
-            ? `Olá, ${user.name}! Acesso de coordenador liberado.`
+            ? `Olá, ${user.name}! Acesso de recepção liberado.`
             : `Olá, ${user.name}! Escolha uma aula para fazer check-in.`,
     life: 3000,
   });

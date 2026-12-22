@@ -1853,4 +1853,136 @@ describe('BookingsService', () => {
     );
     expect(result.withdrawalHistory).toHaveLength(1);
   });
+
+  it('deve marcar e desmarcar check-in externo para aluno inscrito e expor apenas para staff', async () => {
+    const enrolledBooking = {
+      _id: bookingId,
+      court: mockCourt,
+      date: '2030-06-15',
+      startTime: '19:00',
+      endTime: '20:00',
+      classLevel: ClassLevel.INTERMEDIARIO,
+      status: BookingStatus.CONFIRMED,
+      students: [studentId],
+      externalCheckinStudents: [],
+      waitlist: [],
+      withdrawalHistory: [],
+      maxStudents: MAX_STUDENTS_PER_CLASS,
+      toObject() {
+        return this;
+      },
+    };
+
+    mockBookingModel.updateOne.mockReturnValue({
+      exec: vi.fn().mockResolvedValue({ modifiedCount: 1 }),
+    });
+
+    mockBookingModel.findById
+      .mockReturnValueOnce({
+        exec: vi.fn().mockResolvedValue(enrolledBooking),
+      })
+      .mockReturnValueOnce(
+        mockFindByIdWith3Populates({
+          ...enrolledBooking,
+          externalCheckinStudents: [studentId],
+          toObject() {
+            return this;
+          },
+        }),
+      );
+
+    const checked = await service.setStudentExternalCheckin(
+      bookingId.toString(),
+      studentId.toString(),
+      true,
+      'coach',
+    );
+
+    expect(mockBookingModel.updateOne).toHaveBeenCalledWith(
+      { _id: bookingId },
+      { $addToSet: { externalCheckinStudents: studentId } },
+    );
+    expect(checked.externalCheckinStudents).toEqual([studentId.toString()]);
+
+    mockBookingModel.findById
+      .mockReturnValueOnce({
+        exec: vi.fn().mockResolvedValue({
+          ...enrolledBooking,
+          externalCheckinStudents: [studentId],
+        }),
+      })
+      .mockReturnValueOnce(
+        mockFindByIdWith3Populates({
+          ...enrolledBooking,
+          externalCheckinStudents: [],
+          toObject() {
+            return this;
+          },
+        }),
+      );
+
+    const unchecked = await service.setStudentExternalCheckin(
+      bookingId.toString(),
+      studentId.toString(),
+      false,
+      'admin',
+    );
+
+    expect(mockBookingModel.updateOne).toHaveBeenLastCalledWith(
+      { _id: bookingId },
+      { $pull: { externalCheckinStudents: studentId } },
+    );
+    expect(unchecked.externalCheckinStudents).toEqual([]);
+
+    mockBookingModel.findById.mockReturnValueOnce(
+      mockFindByIdWith3Populates({
+        ...enrolledBooking,
+        externalCheckinStudents: [studentId],
+        toObject() {
+          return this;
+        },
+      }),
+    );
+
+    const studentView = await service.findOne(bookingId.toString(), 'student');
+    expect(studentView.externalCheckinStudents).toBeUndefined();
+  });
+
+  it('deve rejeitar check-in externo quando aula estiver cancelada ou aluno não inscrito', async () => {
+    const otherStudentId = new Types.ObjectId();
+
+    mockBookingModel.findById.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue({
+        _id: bookingId,
+        status: BookingStatus.CANCELLED,
+        students: [studentId],
+      }),
+    });
+
+    await expect(
+      service.setStudentExternalCheckin(
+        bookingId.toString(),
+        studentId.toString(),
+        true,
+        'coach',
+      ),
+    ).rejects.toThrow(BadRequestException);
+
+    mockBookingModel.findById.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue({
+        _id: bookingId,
+        status: BookingStatus.CONFIRMED,
+        students: [studentId],
+      }),
+    });
+
+    await expect(
+      service.setStudentExternalCheckin(
+        bookingId.toString(),
+        otherStudentId.toString(),
+        true,
+        'coach',
+      ),
+    ).rejects.toThrow(BadRequestException);
+  });
 });

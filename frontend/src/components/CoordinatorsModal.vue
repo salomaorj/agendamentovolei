@@ -49,8 +49,8 @@ async function handleSubmit() {
     });
     toast.add({
       severity: 'success',
-      summary: 'Coordenador cadastrado',
-      detail: `${form.name.trim()} já pode fazer login com perfil de Coordenador.`,
+      summary: 'Recepção cadastrada',
+      detail: `${form.name.trim()} já pode fazer login com perfil de Recepção.`,
       life: 3200,
     });
     emit('saved');
@@ -67,7 +67,7 @@ async function handleSubmit() {
   <Dialog
     v-model:visible="visible"
     modal
-    header="Cadastrar Coordenador"
+    header="Cadastrar Recepção"
     :style="{ width: '30rem', maxWidth: '94vw' }"
     :draggable="false"
   >
@@ -95,7 +95,7 @@ async function handleSubmit() {
           type="email"
           autocomplete="off"
           spellcheck="false"
-          placeholder="coordenador@escolinhabernard.com.br"
+          placeholder="recepcao@escolinhabernard.com.br"
           fluid
         />
       </div>
@@ -125,7 +125,7 @@ async function handleSubmit() {
       <Button
         type="submit"
         form="coordinator-form"
-        label="Cadastrar Coordenador"
+        label="Cadastrar Recepção"
         icon="pi pi-check"
         :loading="saving"
       />

@@ -356,7 +356,10 @@ function goToday() {
   selectedDateISO.value = todayISO;
 }
 
-function handleSlotClick(courtSchedule: CourtDailySchedule, hour: number) {
+function handleSlotClick(
+  courtSchedule: CourtDailySchedule,
+  startMinutes: number,
+) {
   if (!isAdmin.value) {
     return;
   }
@@ -373,8 +376,8 @@ function handleSlotClick(courtSchedule: CourtDailySchedule, hour: number) {
     return;
   }
 
-  const startTime = minutesToTime(hour * 60);
-  const endTime = minutesToTime(Math.min((hour + 1) * 60, END_HOUR * 60));
+  const startTime = minutesToTime(startMinutes);
+  const endTime = minutesToTime(Math.min(startMinutes + 60, END_HOUR * 60));
 
   openCreate({
     courtId: courtSchedule.court._id,

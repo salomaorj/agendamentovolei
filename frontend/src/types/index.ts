@@ -205,6 +205,7 @@ export interface Booking {
   _id: string;
   court: Court;
   students: Student[];
+  externalCheckinStudents?: string[];
   waitlist?: WaitlistEntry[];
   withdrawalHistory?: WithdrawalRecord[];
   enrolledCount?: number;

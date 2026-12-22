@@ -71,6 +71,12 @@ export class Booking {
   students: Types.ObjectId[];
 
   @Prop({
+    type: [{ type: Types.ObjectId, ref: Student.name }],
+    default: [],
+  })
+  externalCheckinStudents: Types.ObjectId[];
+
+  @Prop({
     type: [WaitlistEntrySchema],
     default: [],
   })

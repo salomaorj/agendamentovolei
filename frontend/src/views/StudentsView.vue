@@ -198,7 +198,7 @@ async function fetchCoordinators() {
   } catch (err) {
     toast.add({
       severity: 'error',
-      summary: 'Erro ao carregar coordenadores',
+      summary: 'Erro ao carregar recepção',
       detail: extractErrorMessage(err),
       life: 4000,
     });
@@ -312,7 +312,7 @@ onMounted(() => {
           />
           <Button
             id="btn-new-coordinator"
-            label="Cadastrar Coordenador"
+            label="Cadastrar Recepção"
             icon="pi pi-shield"
             severity="secondary"
             outlined

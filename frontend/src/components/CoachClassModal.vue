@@ -42,6 +42,7 @@ const loadingStudents = shallowRef(false);
 const selectedStudentIds = shallowRef<string[]>([]);
 const addingStudent = shallowRef(false);
 const removingStudentId = shallowRef<string | null>(null);
+const togglingCheckinId = shallowRef<string | null>(null);
 const removingWaitlistId = shallowRef<string | null>(null);
 const errorMessage = shallowRef('');
 
@@ -56,6 +57,7 @@ watch(
     localBooking.value = nextBooking;
     selectedStudentIds.value = [];
     removingStudentId.value = null;
+    togglingCheckinId.value = null;
     removingWaitlistId.value = null;
     errorMessage.value = '';
 
@@ -76,6 +78,17 @@ const enrolledList = computed(() => localBooking.value?.students ?? []);
 const waitlistEntries = computed(() => localBooking.value?.waitlist ?? []);
 const withdrawalHistory = computed(
   () => localBooking.value?.withdrawalHistory ?? [],
+);
+const externalCheckinSet = computed(
+  () => new Set(localBooking.value?.externalCheckinStudents ?? []),
+);
+const checkedInCount = computed(
+  () =>
+    enrolledList.value.filter((s) => externalCheckinSet.value.has(s._id))
+      .length,
+);
+const canToggleExternalCheckin = computed(() =>
+  Boolean(localBooking.value && localBooking.value.status !== 'cancelled'),
 );
 const maxStudents = computed(
   () => localBooking.value?.maxStudents || MAX_STUDENTS_PER_CLASS,
@@ -164,6 +177,7 @@ function handleExportCurrent() {
     endTime: localBooking.value.endTime,
     classLevel: localBooking.value.classLevel || 'Iniciante',
     students: enrolledList.value,
+    externalCheckinStudentIds: localBooking.value.externalCheckinStudents ?? [],
     waitlist: waitlistEntries.value
       .map((entry) => ({ name: entry.student?.name ?? '' }))
       .filter((w) => w.name.trim().length > 0),
@@ -271,6 +285,26 @@ async function handleRemoveFromWaitlist(studentId: string) {
     removingWaitlistId.value = null;
   }
 }
+
+async function handleToggleExternalCheckin(student: Student) {
+  if (!localBooking.value || togglingCheckinId.value) return;
+  errorMessage.value = '';
+  const nextCheckedIn = !externalCheckinSet.value.has(student._id);
+  togglingCheckinId.value = student._id;
+  try {
+    const updated = await bookingsApi.setStudentExternalCheckin(
+      localBooking.value._id,
+      student._id,
+      nextCheckedIn,
+    );
+    localBooking.value = updated;
+    emit('updated', updated);
+  } catch (err) {
+    errorMessage.value = extractErrorMessage(err);
+  } finally {
+    togglingCheckinId.value = null;
+  }
+}
 </script>
 
 <template>
@@ -355,12 +389,21 @@ async function handleRemoveFromWaitlist(studentId: string) {
             <i class="pi pi-users icon-section-ocean" />
             Alunos Inscritos
           </span>
-          <span
-            class="capacity-badge tabular-nums"
-            :class="{ 'is-full': isClassFull }"
-          >
-            {{ enrolledList.length }} / {{ maxStudents }}
-          </span>
+          <div class="staff-header-badges">
+            <span
+              v-if="canToggleExternalCheckin && enrolledList.length > 0"
+              class="checkin-progress-pill"
+            >
+              <i class="pi pi-check" aria-hidden="true" />
+              Check-in: {{ checkedInCount }}/{{ enrolledList.length }}
+            </span>
+            <span
+              class="capacity-badge tabular-nums"
+              :class="{ 'is-full': isClassFull }"
+            >
+              {{ enrolledList.length }} / {{ maxStudents }}
+            </span>
+          </div>
         </div>
 
         <template v-if="isClassEditable">
@@ -436,9 +479,50 @@ async function handleRemoveFromWaitlist(studentId: string) {
             v-for="(student, idx) in enrolledList"
             :key="student._id"
             class="student-roster-chip"
+            :class="{ 'is-checked-in': externalCheckinSet.has(student._id) }"
           >
             <span class="student-roster-index tabular-nums">{{ idx + 1 }}.</span>
             <span class="student-roster-name">{{ student.name }}</span>
+            <button
+              v-if="canToggleExternalCheckin"
+              type="button"
+              class="student-roster-checkin"
+              :class="{ 'is-checked': externalCheckinSet.has(student._id) }"
+              :aria-pressed="externalCheckinSet.has(student._id)"
+              :aria-label="
+                externalCheckinSet.has(student._id)
+                  ? `Desmarcar check-in de ${student.name}`
+                  : `Marcar check-in de ${student.name}`
+              "
+              :disabled="
+                togglingCheckinId !== null ||
+                removingStudentId !== null ||
+                addingStudent
+              "
+              v-tooltip.top="
+                externalCheckinSet.has(student._id)
+                  ? 'Check-in feito (clique para desmarcar)'
+                  : 'Marcar check-in feito'
+              "
+              @click="handleToggleExternalCheckin(student)"
+            >
+              <i
+                class="pi remove-icon"
+                :class="
+                  togglingCheckinId === student._id
+                    ? 'pi-spin pi-spinner'
+                    : 'pi-check'
+                "
+                aria-hidden="true"
+              />
+              <span>
+                {{
+                  externalCheckinSet.has(student._id)
+                    ? 'Check-in feito'
+                    : 'Check-in'
+                }}
+              </span>
+            </button>
             <button
               v-if="isClassEditable"
               type="button"
@@ -642,6 +726,13 @@ async function handleRemoveFromWaitlist(studentId: string) {
 .icon-section-danger {
   color: #9b1c1c;
   margin-right: 0.35rem;
+}
+
+.staff-header-badges {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
 }
 
 .waitlist-insert-notice {

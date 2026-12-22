@@ -599,7 +599,7 @@ export class AuthService {
       if (userByEmail) {
         if (userByEmail.role !== UserRole.STUDENT) {
           throw new ConflictException(
-            'O e-mail deste aluno já está vinculado a uma conta de administrador, professor ou coordenador.',
+            'O e-mail deste aluno já está vinculado a uma conta de administrador, professor ou recepção.',
           );
         }
         user = userByEmail;
@@ -861,13 +861,13 @@ export class AuthService {
 
   async removeCoordinator(id: string) {
     if (!isValidObjectId(id)) {
-      throw new BadRequestException('ID do coordenador inválido.');
+      throw new BadRequestException('ID da conta de recepção inválido.');
     }
     const coordinator = await this.userModel
       .findOne({ _id: id, role: UserRole.COORDINATOR })
       .exec();
     if (!coordinator) {
-      throw new NotFoundException('Conta de coordenador não encontrada.');
+      throw new NotFoundException('Conta de recepção não encontrada.');
     }
     await this.userModel.deleteOne({ _id: coordinator._id }).exec();
     return { deleted: true, id };

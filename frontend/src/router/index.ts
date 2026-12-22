@@ -33,7 +33,11 @@ const router = createRouter({
       path: '/aluguel',
       name: 'rentals',
       component: () => import('../views/RentalsView.vue'),
-      meta: { title: 'Aluguel de Quadra' },
+      meta: {
+        title: 'Aluguel de Quadra',
+        requiresAuth: true,
+        requiresAdmin: true,
+      },
     },
     {
       path: '/torneio',
@@ -57,7 +61,11 @@ const router = createRouter({
       path: '/historico',
       name: 'history',
       component: () => import('../views/HistoryView.vue'),
-      meta: { title: 'Histórico de Aulas', requiresAuth: true, requiresStaff: true },
+      meta: {
+        title: 'Histórico de Aulas',
+        requiresAuth: true,
+        requiresAdmin: true,
+      },
     },
     {
       path: '/alunos',
@@ -67,6 +75,10 @@ const router = createRouter({
     },
     {
       path: '/coordenadores',
+      redirect: '/alunos',
+    },
+    {
+      path: '/recepcao',
       redirect: '/alunos',
     },
     {

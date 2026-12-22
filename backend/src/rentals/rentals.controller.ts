@@ -22,7 +22,6 @@ import { CreateRentalDto } from './dto/create-rental.dto.js';
 import { UpdateRentalDto } from './dto/update-rental.dto.js';
 import { QueryRentalDto } from './dto/query-rental.dto.js';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
-import { OptionalJwtAuthGuard } from '../auth/guards/optional-jwt-auth.guard.js';
 import { RolesGuard } from '../auth/guards/roles.guard.js';
 import { Roles } from '../auth/decorators/roles.decorator.js';
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
@@ -44,26 +43,26 @@ class DeleteRentalScopeQueryDto {
 }
 
 @ApiTags('Aluguel de Quadra')
+@ApiBearerAuth()
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Roles(UserRole.ADMIN)
 @Controller('rentals')
 export class RentalsController {
   constructor(private readonly rentalsService: RentalsService) {}
 
   @Post()
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles(UserRole.ADMIN, UserRole.COORDINATOR)
-  @ApiBearerAuth()
   @ApiOperation({
     summary:
-      '[Admin/Coordenador] Habilita um horário de aluguel de quadra (ou série recorrente semanal) com valor em reais',
+      '[Admin] Habilita um horário de aluguel de quadra (ou série recorrente semanal) com valor em reais',
   })
   create(@Body() createRentalDto: CreateRentalDto) {
     return this.rentalsService.create(createRentalDto);
   }
 
   @Get()
-  @UseGuards(OptionalJwtAuthGuard)
   @ApiOperation({
-    summary: 'Lista horários de aluguel com filtros por data, quadra e status',
+    summary:
+      '[Admin] Lista horários de aluguel com filtros por data, quadra e status',
   })
   findAll(
     @Query() query: QueryRentalDto,
@@ -71,15 +70,15 @@ export class RentalsController {
   ) {
     return this.rentalsService.findAll(
       query,
-      this.resolveVisibility(user),
+      this.resolveVisibility(),
       user?.studentId ?? null,
     );
   }
 
   @Get('schedule')
-  @UseGuards(OptionalJwtAuthGuard)
   @ApiOperation({
-    summary: 'Retorna a grade diária de horários habilitados para aluguel',
+    summary:
+      '[Admin] Retorna a grade diária de horários habilitados para aluguel',
   })
   @ApiQuery({ name: 'date', required: true, example: '2026-12-05' })
   getDailySchedule(
@@ -88,17 +87,14 @@ export class RentalsController {
   ) {
     return this.rentalsService.getDailySchedule(
       date,
-      this.resolveVisibility(user),
+      this.resolveVisibility(),
       user?.studentId ?? null,
     );
   }
 
   @Get('mine')
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles(UserRole.STUDENT)
-  @ApiBearerAuth()
   @ApiOperation({
-    summary: '[Aluno] Lista as reservas de aluguel de quadra do aluno',
+    summary: '[Admin] Lista as reservas de aluguel de quadra vinculadas',
   })
   findMine(@CurrentUser() user: AuthJwtPayload) {
     if (!user.studentId) {
@@ -108,22 +104,18 @@ export class RentalsController {
   }
 
   @Get(':id')
-  @UseGuards(OptionalJwtAuthGuard)
-  @ApiOperation({ summary: 'Busca um horário de aluguel pelo ID' })
+  @ApiOperation({ summary: '[Admin] Busca um horário de aluguel pelo ID' })
   findOne(@Param('id') id: string, @CurrentUser() user?: AuthJwtPayload) {
     return this.rentalsService.findOne(
       id,
-      this.resolveVisibility(user),
+      this.resolveVisibility(),
       user?.studentId ?? null,
     );
   }
 
   @Post(':id/reserve')
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles(UserRole.STUDENT)
-  @ApiBearerAuth()
   @ApiOperation({
-    summary: '[Aluno] Reserva um horário disponível de aluguel de quadra',
+    summary: '[Admin] Reserva um horário disponível de aluguel de quadra',
   })
   reserve(@Param('id') id: string, @CurrentUser() user: AuthJwtPayload) {
     if (!user.studentId) {
@@ -133,11 +125,8 @@ export class RentalsController {
   }
 
   @Delete(':id/reserve')
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles(UserRole.STUDENT)
-  @ApiBearerAuth()
   @ApiOperation({
-    summary: '[Aluno] Cancela sua própria reserva de aluguel de quadra',
+    summary: '[Admin] Cancela uma reserva de aluguel de quadra',
   })
   cancelReservation(
     @Param('id') id: string,
@@ -150,35 +139,26 @@ export class RentalsController {
   }
 
   @Post(':id/release')
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles(UserRole.ADMIN, UserRole.COORDINATOR)
-  @ApiBearerAuth()
   @ApiOperation({
     summary:
-      '[Admin/Coordenador] Libera a reserva de um aluno e torna o horário disponível novamente',
+      '[Admin] Libera a reserva de um aluno e torna o horário disponível novamente',
   })
   releaseReservation(@Param('id') id: string) {
     return this.rentalsService.releaseReservationByStaff(id);
   }
 
   @Patch(':id')
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles(UserRole.ADMIN, UserRole.COORDINATOR)
-  @ApiBearerAuth()
   @ApiOperation({
-    summary: '[Admin/Coordenador] Atualiza um horário de aluguel existente',
+    summary: '[Admin] Atualiza um horário de aluguel existente',
   })
   update(@Param('id') id: string, @Body() updateRentalDto: UpdateRentalDto) {
     return this.rentalsService.update(id, updateRentalDto);
   }
 
   @Patch(':id/recurrence-end')
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles(UserRole.ADMIN, UserRole.COORDINATOR)
-  @ApiBearerAuth()
   @ApiOperation({
     summary:
-      '[Admin/Coordenador] Altera a data de término de uma série de aluguéis recorrentes',
+      '[Admin] Altera a data de término de uma série de aluguéis recorrentes',
   })
   updateRecurrenceEnd(
     @Param('id') id: string,
@@ -188,12 +168,9 @@ export class RentalsController {
   }
 
   @Delete(':id')
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles(UserRole.ADMIN, UserRole.COORDINATOR)
-  @ApiBearerAuth()
   @ApiOperation({
     summary:
-      '[Admin/Coordenador] Apaga um horário de aluguel (ou este e futuros da mesma série com ?scope=future)',
+      '[Admin] Apaga um horário de aluguel (ou este e futuros da mesma série com ?scope=future)',
   })
   remove(
     @Param('id') id: string,
@@ -202,15 +179,7 @@ export class RentalsController {
     return this.rentalsService.remove(id, query.scope ?? 'single');
   }
 
-  private resolveVisibility(user?: AuthJwtPayload): RentalVisibility {
-    if (!user) return 'public';
-    if (
-      user.role === UserRole.ADMIN ||
-      user.role === UserRole.COORDINATOR ||
-      user.role === UserRole.COACH
-    ) {
-      return 'staff';
-    }
-    return 'student';
+  private resolveVisibility(): RentalVisibility {
+    return 'staff';
   }
 }

@@ -289,7 +289,7 @@ async function handleSubmit() {
   errorMessage.value = '';
 
   if (!form.courtId) {
-    errorMessage.value = 'Selecione Quadra 1 ou Quadra 2.';
+    errorMessage.value = 'Selecione uma quadra.';
     return;
   }
   if (

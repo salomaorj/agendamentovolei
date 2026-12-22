@@ -40,6 +40,8 @@ const {
   liveManageMode = false,
   enrolledStudentsSnapshot = [],
   waitlistStudentIds = [],
+  externalCheckinStudentIds = [],
+  canToggleExternalCheckin = false,
 } = defineProps<{
   students: Student[];
   enrolledStudentIds: string[];
@@ -50,6 +52,8 @@ const {
   liveManageMode?: boolean;
   enrolledStudentsSnapshot?: Student[];
   waitlistStudentIds?: string[];
+  externalCheckinStudentIds?: string[];
+  canToggleExternalCheckin?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -65,6 +69,7 @@ const quickAddSaving = shallowRef(false);
 const selectedLiveStudentIds = shallowRef<string[]>([]);
 const addingLiveStudent = shallowRef(false);
 const removingStudentId = shallowRef<string | null>(null);
+const togglingCheckinId = shallowRef<string | null>(null);
 const quickStudent = reactive<{
   name: string;
   phone: string;
@@ -81,6 +86,7 @@ watch(
     showQuickAdd.value = false;
     selectedLiveStudentIds.value = [];
     removingStudentId.value = null;
+    togglingCheckinId.value = null;
     quickStudent.name = '';
     quickStudent.phone = '';
     quickStudent.gender = null;
@@ -120,6 +126,15 @@ const capacityPercent = computed(() =>
 
 const isClassFull = computed(
   () => enrolledCount.value >= MAX_STUDENTS_PER_CLASS,
+);
+
+const externalCheckinSet = computed(() => new Set(externalCheckinStudentIds));
+
+const checkedInCount = computed(
+  () =>
+    selectedStudentsList.value.filter((s) =>
+      externalCheckinSet.value.has(s._id),
+    ).length,
 );
 
 const isLiveMode = computed(() => Boolean(bookingId && liveManageMode));
@@ -257,6 +272,27 @@ async function handleRemoveStudent(student: Student) {
   }
 }
 
+async function handleToggleExternalCheckin(student: Student) {
+  if (!bookingId || !canToggleExternalCheckin || togglingCheckinId.value) {
+    return;
+  }
+  emit('error', '');
+  const nextCheckedIn = !externalCheckinSet.value.has(student._id);
+  togglingCheckinId.value = student._id;
+  try {
+    const updated = await bookingsApi.setStudentExternalCheckin(
+      bookingId,
+      student._id,
+      nextCheckedIn,
+    );
+    emit('bookingUpdated', updated);
+  } catch (err) {
+    emit('error', extractErrorMessage(err));
+  } finally {
+    togglingCheckinId.value = null;
+  }
+}
+
 async function handleQuickAddStudent() {
   if (
     !quickStudent.name.trim() ||
@@ -347,6 +383,13 @@ async function handleQuickAddStudent() {
         }}
       </label>
       <div class="students-actions">
+        <span
+          v-if="canToggleExternalCheckin && bookingId && selectedStudentsList.length > 0"
+          class="checkin-progress-pill"
+        >
+          <i class="pi pi-check" aria-hidden="true" />
+          Check-in: {{ checkedInCount }}/{{ selectedStudentsList.length }}
+        </span>
         <span
           class="capacity-badge tabular-nums"
           :class="{ 'is-full': isClassFull }"
@@ -541,9 +584,53 @@ async function handleQuickAddStudent() {
         v-for="(student, idx) in selectedStudentsList"
         :key="student._id"
         class="student-roster-chip"
+        :class="{
+          'is-checked-in':
+            canToggleExternalCheckin && externalCheckinSet.has(student._id),
+        }"
       >
         <span class="student-roster-index tabular-nums">{{ idx + 1 }}.</span>
         <span class="student-roster-name">{{ student.name }}</span>
+        <button
+          v-if="canToggleExternalCheckin && bookingId"
+          type="button"
+          class="student-roster-checkin"
+          :class="{ 'is-checked': externalCheckinSet.has(student._id) }"
+          :aria-pressed="externalCheckinSet.has(student._id)"
+          :aria-label="
+            externalCheckinSet.has(student._id)
+              ? `Desmarcar check-in de ${student.name}`
+              : `Marcar check-in de ${student.name}`
+          "
+          :disabled="
+            togglingCheckinId !== null ||
+            removingStudentId !== null ||
+            addingLiveStudent
+          "
+          v-tooltip.top="
+            externalCheckinSet.has(student._id)
+              ? 'Check-in feito (clique para desmarcar)'
+              : 'Marcar check-in feito'
+          "
+          @click="handleToggleExternalCheckin(student)"
+        >
+          <i
+            class="pi remove-icon"
+            :class="
+              togglingCheckinId === student._id
+                ? 'pi-spin pi-spinner'
+                : 'pi-check'
+            "
+            aria-hidden="true"
+          />
+          <span>
+            {{
+              externalCheckinSet.has(student._id)
+                ? 'Check-in feito'
+                : 'Check-in'
+            }}
+          </span>
+        </button>
         <button
           type="button"
           class="student-roster-remove"

@@ -37,7 +37,7 @@ export class StudentsController {
   @Roles(UserRole.ADMIN, UserRole.COACH, UserRole.COORDINATOR)
   @ApiOperation({
     summary:
-      '[Admin/Professor/Coordenador] Lista todos os alunos cadastrados com filtros opcionais',
+      '[Admin/Professor/Recepção] Lista todos os alunos cadastrados com filtros opcionais',
   })
   findAll(@Query() query: QueryStudentDto) {
     return this.studentsService.findAll(query);
@@ -46,7 +46,7 @@ export class StudentsController {
   @Get(':id')
   @Roles(UserRole.ADMIN, UserRole.COACH, UserRole.COORDINATOR)
   @ApiOperation({
-    summary: '[Admin/Professor/Coordenador] Busca um aluno pelo ID',
+    summary: '[Admin/Professor/Recepção] Busca um aluno pelo ID',
   })
   findOne(@Param('id') id: string) {
     return this.studentsService.findOne(id);

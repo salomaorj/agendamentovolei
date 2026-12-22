@@ -80,6 +80,7 @@ function handleExportRow(booking: Booking) {
     endTime: booking.endTime,
     classLevel: booking.classLevel || 'Iniciante',
     students: booking.students ?? [],
+    externalCheckinStudentIds: booking.externalCheckinStudents ?? [],
     waitlist: (booking.waitlist ?? [])
       .map((entry) => ({ name: entry.student?.name ?? '' }))
       .filter((w) => w.name.trim().length > 0),
@@ -299,7 +300,7 @@ onBeforeUnmount(() => {
       <div>
         <h1 class="page-title">Aulas</h1>
         <p class="page-subtitle">
-          Gerencie aulas de hora em hora na Quadra 1 e Quadra 2 (até
+          Gerencie as aulas das quadras (até
           {{ MAX_STUDENTS_PER_CLASS }} alunos por aula), cancele com motivo ou
           remova alunos.
         </p>
@@ -515,6 +516,14 @@ onBeforeUnmount(() => {
                     {{ Number(idx) + 1 }}.
                   </span>
                   <span class="student-roster-name">{{ student.name }}</span>
+                  <i
+                    v-if="
+                      (data.externalCheckinStudents ?? []).includes(student._id)
+                    "
+                    class="pi pi-check-circle student-checkin-done-icon"
+                    aria-label="Check-in feito"
+                    v-tooltip.top="'Check-in feito'"
+                  />
                 </div>
               </div>
               <span v-else class="cell-empty-text">Sem alunos inscritos</span>
@@ -792,5 +801,12 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 0.25rem;
+}
+
+.student-checkin-done-icon {
+  color: #17664c;
+  font-size: 0.85rem;
+  flex-shrink: 0;
+  margin-left: auto;
 }
 </style>

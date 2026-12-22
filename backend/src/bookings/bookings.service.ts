@@ -662,6 +662,9 @@ export class BookingsService {
     if (!willRemoveExistingForWeekdayChange) {
       existing.court = court._id;
       existing.students = effectiveStudentObjectIds;
+      existing.externalCheckinStudents = (
+        existing.externalCheckinStudents ?? []
+      ).filter((id) => enrolledIdSet.has(id.toString()));
       if (dto.studentIds !== undefined) {
         existing.preEnrolledStudents = studentObjectIds;
       }
@@ -1440,7 +1443,12 @@ export class BookingsService {
     await this.bookingModel
       .updateOne(
         { _id: existing._id },
-        { $pull: { students: new Types.ObjectId(studentId) } },
+        {
+          $pull: {
+            students: new Types.ObjectId(studentId),
+            externalCheckinStudents: new Types.ObjectId(studentId),
+          },
+        },
       )
       .exec();
 
@@ -1477,6 +1485,46 @@ export class BookingsService {
         });
       }
     }
+
+    return this.findOne(bookingId, visibility);
+  }
+
+  async setStudentExternalCheckin(
+    bookingId: string,
+    studentId: string,
+    checkedIn: boolean,
+    visibility: BookingVisibility = 'coach',
+  ) {
+    if (!isValidObjectId(bookingId) || !isValidObjectId(studentId)) {
+      throw new BadRequestException('ID da aula ou do aluno inválido.');
+    }
+
+    const booking = await this.bookingModel.findById(bookingId).exec();
+    if (!booking) {
+      throw new NotFoundException('Aula não encontrada.');
+    }
+    if (booking.status === BookingStatus.CANCELLED) {
+      throw new BadRequestException(
+        'Não é possível marcar check-in em uma aula cancelada.',
+      );
+    }
+
+    const isEnrolled = (booking.students ?? []).some(
+      (id) => id.toString() === studentId,
+    );
+    if (!isEnrolled) {
+      throw new BadRequestException('Este aluno não está inscrito nesta aula.');
+    }
+
+    const studentObjectId = new Types.ObjectId(studentId);
+    await this.bookingModel
+      .updateOne(
+        { _id: booking._id },
+        checkedIn
+          ? { $addToSet: { externalCheckinStudents: studentObjectId } }
+          : { $pull: { externalCheckinStudents: studentObjectId } },
+      )
+      .exec();
 
     return this.findOne(bookingId, visibility);
   }
@@ -1596,7 +1644,12 @@ export class BookingsService {
     await this.bookingModel
       .updateOne(
         { _id: booking._id },
-        { $pull: { students: studentObjectId } },
+        {
+          $pull: {
+            students: studentObjectId,
+            externalCheckinStudents: studentObjectId,
+          },
+        },
       )
       .exec();
 
@@ -2865,11 +2918,19 @@ export class BookingsService {
       isCheckinOpen,
     };
 
-    // Withdrawal history is strictly visible ONLY to Admin, Coaches (Professors) and Coordinators
+    // Withdrawal history and external check-in marks are strictly visible ONLY to Admin, Coaches (Professors) and Reception
     if (isStaff) {
       base.withdrawalHistory = rawHistory;
+      base.externalCheckinStudents = Array.isArray(obj.externalCheckinStudents)
+        ? obj.externalCheckinStudents.map((id) =>
+            typeof id === 'object' && id !== null && '_id' in id
+              ? String((id as { _id: unknown })._id)
+              : String(id),
+          )
+        : [];
     } else {
       delete base.withdrawalHistory;
+      delete base.externalCheckinStudents;
     }
 
     if (visibility === 'public') {

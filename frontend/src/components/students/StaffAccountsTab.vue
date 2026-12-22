@@ -95,8 +95,8 @@ function confirmRemoveCoach(coach: CoachAccount) {
 
 function confirmRemoveCoordinator(coordinator: CoordinatorAccount) {
   confirm.require({
-    message: `Deseja remover o acesso de coordenador de "${coordinator.name}" (${coordinator.email})?`,
-    header: 'Remover Coordenador',
+    message: `Deseja remover o acesso de recepção de "${coordinator.name}" (${coordinator.email})?`,
+    header: 'Remover Recepção',
     icon: 'pi pi-trash',
     rejectProps: {
       label: 'Voltar',
@@ -112,8 +112,8 @@ function confirmRemoveCoordinator(coordinator: CoordinatorAccount) {
         await authApi.removeCoordinator(coordinator.id);
         toast.add({
           severity: 'info',
-          summary: 'Coordenador removido',
-          detail: `"${coordinator.name}" não tem mais acesso de coordenador.`,
+          summary: 'Recepção removida',
+          detail: `"${coordinator.name}" não tem mais acesso de recepção.`,
           life: 3000,
         });
         emit('coordinatorsChanged');
@@ -231,7 +231,7 @@ function confirmRemoveCoordinator(coordinator: CoordinatorAccount) {
         <div>
           <h2 class="coordinators-title">
             <i class="pi pi-shield coordinators-icon" aria-hidden="true" />
-            <span>Coordenadores</span>
+            <span>Recepção</span>
             <span class="page-tab-count tabular-nums">
               {{ coordinators.length }}
             </span>
@@ -248,8 +248,8 @@ function confirmRemoveCoordinator(coordinator: CoordinatorAccount) {
           <InputText
             id="coordinators-search"
             v-model="coordinatorSearchTerm"
-            aria-label="Buscar coordenador por nome ou e-mail"
-            placeholder="Buscar coordenador por nome ou e-mail…"
+            aria-label="Buscar recepção por nome ou e-mail"
+            placeholder="Buscar recepção por nome ou e-mail…"
             class="search-input"
           />
         </div>
@@ -265,9 +265,9 @@ function confirmRemoveCoordinator(coordinator: CoordinatorAccount) {
       >
         <div class="empty-state">
           <i class="pi pi-shield" aria-hidden="true" />
-          <div>Nenhum coordenador cadastrado ainda.</div>
+          <div>Nenhuma conta de recepção cadastrada ainda.</div>
           <Button
-            label="Cadastrar Primeiro Coordenador"
+            label="Cadastrar Primeira Recepção"
             icon="pi pi-shield"
             size="small"
             @click="emit('openCreateCoordinator')"
@@ -282,7 +282,7 @@ function confirmRemoveCoordinator(coordinator: CoordinatorAccount) {
           class="team-card is-clickable-card"
           role="button"
           tabindex="0"
-          :aria-label="`Gerenciar coordenador ${coordinator.name}`"
+          :aria-label="`Gerenciar recepção ${coordinator.name}`"
           @click="emit('openCoordinatorProfile', coordinator)"
           @keydown.enter.self="emit('openCoordinatorProfile', coordinator)"
           @keydown.space.self.prevent="
@@ -300,7 +300,7 @@ function confirmRemoveCoordinator(coordinator: CoordinatorAccount) {
               </div>
             </div>
 
-            <Tag value="Coordenador" severity="contrast" />
+            <Tag value="Recepção" severity="contrast" />
           </div>
 
           <div class="staff-description">
@@ -329,8 +329,8 @@ function confirmRemoveCoordinator(coordinator: CoordinatorAccount) {
                 text
                 rounded
                 size="small"
-                aria-label="Remover acesso de coordenador"
-                v-tooltip.top="'Remover acesso de coordenador'"
+                aria-label="Remover acesso de recepção"
+                v-tooltip.top="'Remover acesso de recepção'"
                 @click.stop="confirmRemoveCoordinator(coordinator)"
               />
             </div>

@@ -10,7 +10,7 @@ export enum CourtStatus {
 
 @Schema({ timestamps: true, collection: 'courts' })
 export class Court {
-  @Prop({ required: true, unique: true, min: 1, max: 2 })
+  @Prop({ required: true, unique: true, min: 1 })
   number: number;
 
   @Prop({ required: true, trim: true })

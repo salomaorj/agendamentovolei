@@ -198,7 +198,7 @@ watch(
             <div class="court-banner-eyebrow">
               <span>{{ idx + 1 }}ª na exibição</span>
               <span>·</span>
-              <span>Quadra Oficial 0{{ court.number }}</span>
+              <span>Quadra Oficial {{ String(court.number).padStart(2, '0') }}</span>
             </div>
             <div class="court-banner-title-row">
               <h2 class="court-banner-title">{{ court.name }}</h2>

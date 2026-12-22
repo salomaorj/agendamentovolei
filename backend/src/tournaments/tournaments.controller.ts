@@ -203,7 +203,7 @@ export class TournamentsController {
   @ApiBearerAuth()
   @ApiOperation({
     summary:
-      '[Admin/Professor/Coordenador] Atualiza placar ponto a ponto, placar final ou zera jogo',
+      '[Admin/Professor/Recepção] Atualiza placar ponto a ponto, placar final ou zera jogo',
   })
   updateMatchScore(
     @Param('id') categoryId: string,

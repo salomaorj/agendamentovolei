@@ -218,6 +218,13 @@ const isLiveStudentManageMode = computed(
     form.status !== 'cancelled' &&
     form.status !== 'completed',
 );
+const canToggleExternalCheckin = computed(
+  () =>
+    isEditing.value &&
+    !isEditSeriesMode.value &&
+    !form.applyToFutureSeries &&
+    state.editingBooking?.status !== 'cancelled',
+);
 const withdrawalHistory = computed(
   () => state.editingBooking?.withdrawalHistory ?? [],
 );
@@ -355,6 +362,8 @@ function handleExportCurrent() {
     endTime: form.endTime,
     classLevel: form.classLevel,
     students: studentsForExport,
+    externalCheckinStudentIds:
+      state.editingBooking.externalCheckinStudents ?? [],
     waitlist: waitlistEntries.value
       .map((entry) => ({ name: entry.student?.name ?? '' }))
       .filter((w) => w.name.trim().length > 0),
@@ -975,6 +984,10 @@ function handleDelete(scope: 'single' | 'future' = 'single') {
         :booking-id="state.editingBooking?._id ?? null"
         :live-manage-mode="isLiveStudentManageMode"
         :waitlist-student-ids="waitlistStudentIds"
+        :external-checkin-student-ids="
+          state.editingBooking?.externalCheckinStudents ?? []
+        "
+        :can-toggle-external-checkin="canToggleExternalCheckin"
         @student-created="handleStudentCreated"
         @booking-updated="applyUpdatedBooking"
         @error="errorMessage = $event"

@@ -71,7 +71,7 @@ export class AuthController {
 
   @Post('login')
   @ApiOperation({
-    summary: 'Login com e-mail e senha (Admin, Professor, Coordenador ou Aluno)',
+    summary: 'Login com e-mail e senha (Admin, Professor, Recepção ou Aluno)',
   })
   login(@Body() dto: LoginDto) {
     return this.authService.login(dto);
@@ -131,7 +131,7 @@ export class AuthController {
   @ApiBearerAuth()
   @ApiOperation({
     summary:
-      '[Admin] Retorna o perfil de um professor, coordenador ou usuário aluno',
+      '[Admin] Retorna o perfil de um professor, recepção ou usuário aluno',
   })
   adminGetUserProfile(@Param('id') id: string) {
     return this.authService.adminGetUserProfile(id);
@@ -143,7 +143,7 @@ export class AuthController {
   @ApiBearerAuth()
   @ApiOperation({
     summary:
-      '[Admin] Torna um aluno, professor ou coordenador administrador (o perfil anterior deixa de existir)',
+      '[Admin] Torna um aluno, professor ou recepção administrador (o perfil anterior deixa de existir)',
   })
   adminPromoteToAdmin(
     @Param('id') id: string,
@@ -158,7 +158,7 @@ export class AuthController {
   @ApiBearerAuth()
   @ApiOperation({
     summary:
-      '[Admin] Altera diretamente a senha de um professor, coordenador ou usuário aluno',
+      '[Admin] Altera diretamente a senha de um professor, recepção ou usuário aluno',
   })
   adminResetUserPassword(
     @Param('id') id: string,
@@ -173,7 +173,7 @@ export class AuthController {
   @ApiBearerAuth()
   @ApiOperation({
     summary:
-      '[Admin] Altera diretamente o e-mail de um professor, coordenador ou usuário aluno (exceto contas Google)',
+      '[Admin] Altera diretamente o e-mail de um professor, recepção ou usuário aluno (exceto contas Google)',
   })
   adminUpdateUserEmail(
     @Param('id') id: string,
@@ -230,7 +230,7 @@ export class AuthController {
   @ApiBearerAuth()
   @ApiOperation({
     summary:
-      '[Admin/Professor/Coordenador] Lista contas de professores cadastradas',
+      '[Admin/Professor/Recepção] Lista contas de professores cadastradas',
   })
   listCoaches() {
     return this.authService.listCoaches();
@@ -262,7 +262,7 @@ export class AuthController {
   @Roles(UserRole.ADMIN)
   @ApiBearerAuth()
   @ApiOperation({
-    summary: '[Admin] Lista contas de coordenadores cadastradas',
+    summary: '[Admin] Lista contas de recepção cadastradas',
   })
   listCoordinators() {
     return this.authService.listCoordinators();
@@ -274,7 +274,7 @@ export class AuthController {
   @ApiBearerAuth()
   @ApiOperation({
     summary:
-      '[Admin] Cria uma conta de Coordenador (mesmos poderes de Professor, visível apenas para Admin)',
+      '[Admin] Cria uma conta de Recepção (mesmos poderes de Professor, visível apenas para Admin)',
   })
   createCoordinator(@Body() dto: CreateCoordinatorDto) {
     return this.authService.createCoordinator(dto);
@@ -284,7 +284,7 @@ export class AuthController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(UserRole.ADMIN)
   @ApiBearerAuth()
-  @ApiOperation({ summary: '[Admin] Remove uma conta de coordenador' })
+  @ApiOperation({ summary: '[Admin] Remove uma conta de recepção' })
   removeCoordinator(@Param('id') id: string) {
     return this.authService.removeCoordinator(id);
   }

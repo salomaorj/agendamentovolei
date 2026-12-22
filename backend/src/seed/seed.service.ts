@@ -50,11 +50,6 @@ export class SeedService implements OnApplicationBootstrap {
   }
 
   private async seedCourts(): Promise<void> {
-    const existingCourts = await this.courtModel.countDocuments().exec();
-    if (existingCourts >= 2) {
-      return;
-    }
-
     const defaultCourts = [
       {
         number: 1,
@@ -84,17 +79,49 @@ export class SeedService implements OnApplicationBootstrap {
         status: CourtStatus.AVAILABLE,
         maintenanceNote: '',
       },
+      {
+        number: 3,
+        displayOrder: 3,
+        name: 'Quadra 01 - Faya',
+        description:
+          'Quadra oficial da Arena Barão de Mesquita (Faya) com areia fina padrão FIVB, rede oficial e iluminação LED.',
+        surface: 'Areia Fina Oficial FIVB',
+        hasLighting: true,
+        isCovered: false,
+        openTime: '06:00',
+        closeTime: '22:00',
+        status: CourtStatus.AVAILABLE,
+        maintenanceNote: '',
+      },
+      {
+        number: 4,
+        displayOrder: 4,
+        name: 'Quadra 02 - Faya',
+        description:
+          'Segunda quadra oficial da Arena Barão de Mesquita (Faya) com areia fina padrão FIVB, rede oficial e iluminação LED.',
+        surface: 'Areia Fina Oficial FIVB',
+        hasLighting: true,
+        isCovered: false,
+        openTime: '06:00',
+        closeTime: '22:00',
+        status: CourtStatus.AVAILABLE,
+        maintenanceNote: '',
+      },
     ];
 
     for (const court of defaultCourts) {
-      await this.courtModel.updateOne(
-        { number: court.number },
-        { $setOnInsert: court },
-        { upsert: true },
-      );
+      await this.courtModel
+        .updateOne(
+          { number: court.number },
+          { $setOnInsert: court },
+          { upsert: true },
+        )
+        .exec();
     }
 
-    this.logger.log('Quadra 1 e Quadra 2 garantidas no MongoDB.');
+    this.logger.log(
+      'Quadra 1, Quadra 2, Quadra 01 - Faya e Quadra 02 - Faya garantidas no MongoDB.',
+    );
   }
 
   private async ensureCourtDisplayOrder(): Promise<void> {

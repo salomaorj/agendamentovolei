@@ -21,11 +21,15 @@ import {
 
 const START_HOUR = 6;
 const END_HOUR = 22;
-const HOUR_HEIGHT = 84; // matches .time-axis-cell & .slot-cell height in style.css
+const START_MINUTES = START_HOUR * 60;
+const END_MINUTES = END_HOUR * 60;
+const SLOT_STEP_MINUTES = 30;
+const SLOT_HEIGHT = 48; // matches .time-axis-cell & .slot-cell height in style.css
+const HOUR_HEIGHT = SLOT_HEIGHT * 2;
 
-const hours = Array.from(
-  { length: END_HOUR - START_HOUR },
-  (_, i) => START_HOUR + i,
+const timeSlots = Array.from(
+  { length: (END_MINUTES - START_MINUTES) / SLOT_STEP_MINUTES },
+  (_, i) => START_MINUTES + i * SLOT_STEP_MINUTES,
 );
 
 const {
@@ -33,7 +37,6 @@ const {
   bookings,
   selectedLevel,
   isToday,
-  nowHour,
   nowTotalMinutes,
   nowLabel,
   isAuthenticated,
@@ -57,26 +60,33 @@ const {
 }>();
 
 const emit = defineEmits<{
-  slotClick: [courtSchedule: CourtDailySchedule, hour: number];
+  slotClick: [courtSchedule: CourtDailySchedule, startMinutes: number];
   bookingClick: [booking: Booking];
   clearLevelFilter: [];
 }>();
 
 const scheduleScrollRef = useTemplateRef<HTMLElement>('scheduleScrollRef');
 
+const currentSlotMinutes = computed(
+  () => Math.floor(nowTotalMinutes / SLOT_STEP_MINUTES) * SLOT_STEP_MINUTES,
+);
+
 const showCurrentTimeIndicator = computed(() => {
   if (!isToday) return false;
-  return nowTotalMinutes >= START_HOUR * 60 && nowTotalMinutes <= END_HOUR * 60;
+  return nowTotalMinutes >= START_MINUTES && nowTotalMinutes <= END_MINUTES;
 });
 
 const currentTimeTopPx = computed(() => {
-  const offsetMins = nowTotalMinutes - START_HOUR * 60;
+  const offsetMins = nowTotalMinutes - START_MINUTES;
   return Math.max(0, (offsetMins / 60) * HOUR_HEIGHT);
 });
 
 function getCurrentHourScrollTop(): number {
-  const targetHour = Math.max(START_HOUR, Math.min(END_HOUR - 1, nowHour));
-  return (targetHour - START_HOUR) * HOUR_HEIGHT;
+  const targetMinutes = Math.max(
+    START_MINUTES,
+    Math.min(END_MINUTES - SLOT_STEP_MINUTES, currentSlotMinutes.value),
+  );
+  return ((targetMinutes - START_MINUTES) / SLOT_STEP_MINUTES) * SLOT_HEIGHT;
 }
 
 function getScrollTop(): number {
@@ -129,13 +139,27 @@ function isClassFull(booking: Booking): boolean {
   return getEnrolledCount(booking) >= max;
 }
 
+function getCourtAccentColor(courtNumber: number): string {
+  switch (courtNumber) {
+    case 1:
+      return '#D9622B';
+    case 2:
+      return '#197B7D';
+    case 3:
+      return '#2B59C3';
+    case 4:
+      return '#7C3AED';
+    default:
+      return '#197B7D';
+  }
+}
+
 function getBookingStyle(booking: Booking, courtNumber: number) {
   const startMins = timeToMinutes(booking.startTime);
   const endMins = timeToMinutes(booking.endTime);
-  const baseMins = START_HOUR * 60;
 
-  const topPx = ((startMins - baseMins) / 60) * HOUR_HEIGHT + 3;
-  const heightPx = Math.max(((endMins - startMins) / 60) * HOUR_HEIGHT - 6, 74);
+  const topPx = ((startMins - START_MINUTES) / 60) * HOUR_HEIGHT + 3;
+  const heightPx = Math.max(((endMins - startMins) / 60) * HOUR_HEIGHT - 6, 42);
 
   if (booking.status === 'cancelled') {
     return {
@@ -155,9 +179,7 @@ function getBookingStyle(booking: Booking, courtNumber: number) {
       ? '#C87A19'
       : full
         ? '#C23B3B'
-        : courtNumber === 1
-          ? '#D9622B'
-          : '#197B7D';
+        : getCourtAccentColor(courtNumber);
 
   return {
     top: `${topPx}px`,
@@ -282,14 +304,17 @@ function getStatusDotColor(status: Booking['status']): string {
       <div class="schedule-body">
         <div class="time-axis">
           <div
-            v-for="hour in hours"
-            :key="`axis-${hour}`"
+            v-for="slotMinutes in timeSlots"
+            :key="`axis-${slotMinutes}`"
             class="time-axis-cell"
-            :class="{ 'is-current-hour': isToday && hour === nowHour }"
+            :class="{
+              'is-half-hour': slotMinutes % 60 !== 0,
+              'is-current-hour': isToday && slotMinutes === currentSlotMinutes,
+            }"
           >
-            <span>{{ minutesToTime(hour * 60) }}</span>
+            <span>{{ minutesToTime(slotMinutes) }}</span>
             <span
-              v-if="isToday && hour === nowHour"
+              v-if="isToday && slotMinutes === currentSlotMinutes"
               class="current-hour-tag tabular-nums"
             >
               {{ nowLabel }}
@@ -304,12 +329,15 @@ function getStatusDotColor(status: Booking['status']): string {
             'is-maintenance': courtSchedule.court.status === 'maintenance',
           }"
         >
-          <!-- Background 1-hour slots -->
+          <!-- Background 30-minute slots -->
           <div
-            v-for="hour in hours"
-            :key="`slot-${courtSchedule.court._id}-${hour}`"
+            v-for="slotMinutes in timeSlots"
+            :key="`slot-${courtSchedule.court._id}-${slotMinutes}`"
             class="slot-cell"
-            :class="{ 'is-readonly': !isAdmin }"
+            :class="{
+              'is-readonly': !isAdmin,
+              'is-half-hour': slotMinutes % 60 !== 0,
+            }"
             :role="
               isAdmin && courtSchedule.court.status === 'available'
                 ? 'button'
@@ -322,19 +350,19 @@ function getStatusDotColor(status: Booking['status']): string {
             "
             :aria-label="
               isAdmin && courtSchedule.court.status === 'available'
-                ? `Criar aula em ${courtSchedule.court.name} das ${minutesToTime(hour * 60)} às ${minutesToTime((hour + 1) * 60)}`
+                ? `Criar aula em ${courtSchedule.court.name} das ${minutesToTime(slotMinutes)} às ${minutesToTime(Math.min(slotMinutes + 60, END_MINUTES))}`
                 : undefined
             "
-            @click="emit('slotClick', courtSchedule, hour)"
+            @click="emit('slotClick', courtSchedule, slotMinutes)"
             @keydown.enter.self="
               isAdmin &&
               courtSchedule.court.status === 'available' &&
-              emit('slotClick', courtSchedule, hour)
+              emit('slotClick', courtSchedule, slotMinutes)
             "
             @keydown.space.self.prevent="
               isAdmin &&
               courtSchedule.court.status === 'available' &&
-              emit('slotClick', courtSchedule, hour)
+              emit('slotClick', courtSchedule, slotMinutes)
             "
           >
             <span
@@ -342,8 +370,8 @@ function getStatusDotColor(status: Booking['status']): string {
               class="slot-hint tabular-nums"
             >
               <i class="pi pi-plus-circle" aria-hidden="true" />
-              Criar aula {{ minutesToTime(hour * 60) }} –
-              {{ minutesToTime((hour + 1) * 60) }}
+              Criar aula {{ minutesToTime(slotMinutes) }} –
+              {{ minutesToTime(Math.min(slotMinutes + 60, END_MINUTES)) }}
             </span>
           </div>
 

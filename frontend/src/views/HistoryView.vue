@@ -252,7 +252,7 @@ onBeforeUnmount(() => {
         <h1 class="page-title">Histórico de Aulas &amp; Alunos</h1>
         <p class="page-subtitle">
           Registro completo das aulas e dos alunos que jogaram — visível apenas
-          para Administradores, Professores e Coordenadores.
+          para Administradores.
         </p>
       </div>
       <Button

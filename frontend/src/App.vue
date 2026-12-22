@@ -103,8 +103,6 @@ const coachNavItems = [
   { to: '/', label: 'Grade', icon: 'pi pi-calendar' },
   { to: '/torneio', label: 'Torneio', icon: 'pi pi-trophy' },
   { to: '/agendamentos', label: 'Aulas', icon: 'pi pi-list' },
-  { to: '/aluguel', label: 'Aluguel', icon: 'pi pi-key' },
-  { to: '/historico', label: 'Histórico', icon: 'pi pi-history' },
   { to: '/alunos', label: 'Alunos & Prof.', icon: 'pi pi-users' },
 ];
 
@@ -112,13 +110,11 @@ const studentNavItems = [
   { to: '/', label: 'Horários & Check-in', icon: 'pi pi-calendar' },
   { to: '/torneio', label: 'Torneio', icon: 'pi pi-trophy' },
   { to: '/minhas-aulas', label: 'Minhas Aulas', icon: 'pi pi-check-circle' },
-  { to: '/aluguel', label: 'Aluguel', icon: 'pi pi-key' },
 ];
 
 const publicNavItems = [
   { to: '/', label: 'Grade de Horários', icon: 'pi pi-calendar' },
   { to: '/torneio', label: 'Torneio', icon: 'pi pi-trophy' },
-  { to: '/aluguel', label: 'Aluguel', icon: 'pi pi-key' },
 ];
 
 const navItems = computed(() => {
@@ -169,7 +165,7 @@ async function handleLogout() {
     <ConfirmDialog />
     <BookingModal v-if="isAuthenticated && isAdmin && bookingModalLoaded" />
     <RentalModal
-      v-if="isAuthenticated && (isAdmin || isCoordinator) && rentalModalLoaded"
+      v-if="isAuthenticated && isAdmin && rentalModalLoaded"
     />
     <ExportBookingModal
       v-if="
@@ -212,7 +208,7 @@ async function handleLogout() {
           </div>
           <div class="brand-text" translate="no">
             <span class="brand-name">Escolinha Bernard de Vôlei</span>
-            <span class="brand-sub">Arena Shopping Tijuca</span>
+            <span class="brand-sub">Arenas Shopping Tijuca e Barão de Mesquita</span>
           </div>
         </RouterLink>
 
@@ -231,7 +227,7 @@ async function handleLogout() {
         <div class="header-actions">
           <template v-if="isAuthenticated">
             <Button
-              v-if="isRentalsRoute && (isAdmin || isCoordinator)"
+              v-if="isRentalsRoute && isAdmin"
               id="btn-header-new-rental"
               label="Criar Aluguel"
               icon="pi pi-plus"

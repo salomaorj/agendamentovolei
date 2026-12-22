@@ -48,7 +48,7 @@ const roleLabel = computed(() => {
     case 'coach':
       return 'Professor';
     case 'coordinator':
-      return 'Coordenador';
+      return 'Recepção';
     default:
       return 'Aluno';
   }

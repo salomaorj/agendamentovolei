@@ -18,6 +18,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import {
+  IsBoolean,
   IsEnum,
   IsIn,
   IsMongoId,
@@ -68,6 +69,11 @@ class AddStudentToBookingDto {
   studentId: string;
 }
 
+class ToggleExternalCheckinDto {
+  @IsBoolean({ message: 'Informe se o check-in foi feito (true ou false).' })
+  checkedIn: boolean;
+}
+
 class UpdateRecurrenceEndDto {
   @Matches(/^\d{4}-\d{2}-\d{2}$/, {
     message: 'A data de término deve estar no formato YYYY-MM-DD.',
@@ -114,11 +120,10 @@ export class BookingsController {
 
   @Get('history')
   @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles(UserRole.ADMIN, UserRole.COACH, UserRole.COORDINATOR)
+  @Roles(UserRole.ADMIN)
   @ApiBearerAuth()
   @ApiOperation({
-    summary:
-      '[Admin/Professor/Coordenador] Histórico completo de aulas e alunos que jogaram',
+    summary: '[Admin] Histórico completo de aulas e alunos que jogaram',
   })
   getClassHistory(@Query() query: QueryBookingDto) {
     return this.bookingsService.getClassHistory(query);
@@ -242,7 +247,7 @@ export class BookingsController {
   @ApiBearerAuth()
   @ApiOperation({
     summary:
-      '[Admin/Professor/Coordenador] Remove um aluno da fila de espera da aula',
+      '[Admin/Professor/Recepção] Remove um aluno da fila de espera da aula',
   })
   adminRemoveFromWaitlist(
     @Param('id') id: string,
@@ -317,7 +322,7 @@ export class BookingsController {
   @ApiBearerAuth()
   @ApiOperation({
     summary:
-      '[Admin/Professor/Coordenador] Insere um aluno cadastrado na aula (até 16)',
+      '[Admin/Professor/Recepção] Insere um aluno cadastrado na aula (até 16)',
   })
   addStudent(
     @Param('id') id: string,
@@ -337,7 +342,7 @@ export class BookingsController {
   @ApiBearerAuth()
   @ApiOperation({
     summary:
-      '[Admin/Professor/Coordenador] Insere um aluno cadastrado na fila de espera quando a aula estiver lotada (16/16)',
+      '[Admin/Professor/Recepção] Insere um aluno cadastrado na fila de espera quando a aula estiver lotada (16/16)',
   })
   addStudentToWaitlist(
     @Param('id') id: string,
@@ -357,7 +362,7 @@ export class BookingsController {
   @ApiBearerAuth()
   @ApiOperation({
     summary:
-      '[Admin/Professor/Coordenador] Remove um aluno da aula, registra no histórico, notifica e promove automaticamente o 1º da fila',
+      '[Admin/Professor/Recepção] Remove um aluno da aula, registra no histórico, notifica e promove automaticamente o 1º da fila',
   })
   removeStudent(
     @Param('id') id: string,
@@ -367,6 +372,28 @@ export class BookingsController {
     return this.bookingsService.removeStudentFromBooking(
       id,
       studentId,
+      this.resolveVisibility(user),
+    );
+  }
+
+  @Patch(':id/students/:studentId/external-checkin')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.ADMIN, UserRole.COACH, UserRole.COORDINATOR)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary:
+      '[Admin/Professor/Recepção] Marca ou desmarca o check-in externo de um aluno inscrito na aula',
+  })
+  setStudentExternalCheckin(
+    @Param('id') id: string,
+    @Param('studentId') studentId: string,
+    @Body() body: ToggleExternalCheckinDto,
+    @CurrentUser() user: AuthJwtPayload,
+  ) {
+    return this.bookingsService.setStudentExternalCheckin(
+      id,
+      studentId,
+      body.checkedIn,
       this.resolveVisibility(user),
     );
   }

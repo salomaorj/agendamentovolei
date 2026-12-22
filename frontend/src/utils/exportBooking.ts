@@ -5,7 +5,8 @@ export interface ExportBookingInput {
   startTime: string;
   endTime: string;
   classLevel: string;
-  students: Array<{ name: string }>;
+  students: Array<{ _id?: string; name: string; externalCheckin?: boolean }>;
+  externalCheckinStudentIds?: string[];
   waitlist?: Array<{ name: string }>;
 }
 
@@ -35,9 +36,17 @@ export function formatBookingExportText(
   const level = input.classLevel || 'Iniciante';
   const detailsLine = `Horário: ${timeRange} | Nível: ${level}`;
 
+  const checkedInSet = new Set(input.externalCheckinStudentIds ?? []);
   const studentLines =
     input.students.length > 0
-      ? input.students.map((student, index) => `${index + 1}. ${student.name}`)
+      ? input.students.map((student, index) => {
+          const isCheckedIn = Boolean(
+            student.externalCheckin ||
+              (student._id && checkedInSet.has(student._id)),
+          );
+          const suffix = isCheckedIn ? ' - check-in feito' : '';
+          return `${index + 1}. ${student.name}${suffix}`;
+        })
       : ['Nenhum aluno inscrito'];
 
   const lines = [dateLine, detailsLine, ...studentLines];

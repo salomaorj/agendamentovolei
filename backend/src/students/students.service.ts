@@ -163,12 +163,14 @@ export class StudentsService {
           {
             $or: [
               { students: student._id },
+              { externalCheckinStudents: student._id },
               { 'waitlist.student': student._id },
             ],
           },
           {
             $pull: {
               students: student._id,
+              externalCheckinStudents: student._id,
               waitlist: { student: student._id },
             },
           },

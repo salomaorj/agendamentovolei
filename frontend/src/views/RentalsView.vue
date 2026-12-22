@@ -40,15 +40,12 @@ const { state: modalState, openCreate, openEdit } = useRentalModal();
 const {
   isAuthenticated,
   isAdmin,
-  isCoordinator,
   isStaff,
   isStudent,
   studentId,
 } = useAuth();
 
-const canManageRentals = computed(
-  () => isAdmin.value || isCoordinator.value,
-);
+const canManageRentals = computed(() => isAdmin.value);
 
 const initialTodayISO = formatDateISO(new Date());
 const selectedDateISO = shallowRef<string>(
