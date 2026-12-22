@@ -34,6 +34,7 @@ const {
   areLevelSelectionsEqual,
   getRecommendedLevelsForStudent,
   getTodayBrasiliaISO,
+  isStudentLevelBlockedForClass,
   sortBookingsForPeriod,
 } = loadTs('src/utils/date.ts', {
   '../types': { WEEKDAY_OPTIONS: [] },
@@ -166,5 +167,37 @@ describe('date helpers', () => {
       areLevelSelectionsEqual(['Iniciante', 'Avançado'], ['Iniciante', 'Iniciante Plus']),
       false,
     );
+  });
+
+  it('isStudentLevelBlockedForClass bloqueia apenas Iniciante/Iniciante Plus em Intermediário/Intermediário Plus/Avançado', () => {
+    const allLevels = [
+      'Iniciante',
+      'Iniciante Plus',
+      'Intermediário',
+      'Intermediário Plus',
+      'Avançado',
+    ];
+    const beginners = new Set(['Iniciante', 'Iniciante Plus']);
+    const restricted = new Set([
+      'Intermediário',
+      'Intermediário Plus',
+      'Avançado',
+    ]);
+
+    for (const sLevel of allLevels) {
+      for (const cLevel of allLevels) {
+        const expected = beginners.has(sLevel) && restricted.has(cLevel);
+        assert.equal(
+          isStudentLevelBlockedForClass(sLevel, cLevel),
+          expected,
+          `${sLevel} -> ${cLevel}`,
+        );
+      }
+    }
+
+    assert.equal(isStudentLevelBlockedForClass(null, 'Avançado'), false);
+    assert.equal(isStudentLevelBlockedForClass(undefined, 'Intermediário'), false);
+    assert.equal(isStudentLevelBlockedForClass('Iniciante', null), false);
+    assert.equal(isStudentLevelBlockedForClass('Iniciante', undefined), false);
   });
 });

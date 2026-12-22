@@ -43,7 +43,7 @@ const spotsFree = computed(() => {
 
 const canEnroll = computed(() => {
   const s = classState.value;
-  if (!s || !s.studentActive) return false;
+  if (!s || !s.studentActive || s.levelRestricted) return false;
   if (s.status === 'cancelled' || s.status === 'completed') return false;
   if (!s.isCheckinOpen || s.isEnrolled || isFull.value) return false;
   return true;
@@ -51,7 +51,7 @@ const canEnroll = computed(() => {
 
 const canJoinWaitlist = computed(() => {
   const s = classState.value;
-  if (!s || !s.studentActive) return false;
+  if (!s || !s.studentActive || s.levelRestricted) return false;
   if (s.status === 'cancelled' || s.status === 'completed') return false;
   if (!s.isCheckinOpen || s.isEnrolled || s.waitlistPosition > 0 || !isFull.value) {
     return false;
@@ -338,6 +338,22 @@ onMounted(() => {
             class="quick-action-alert"
           >
             Seu cadastro de aluno está inativo. Entre em contato com a recepção.
+          </Message>
+          <Message
+            v-else-if="
+              classState.levelRestricted &&
+              !classState.isEnrolled &&
+              classState.waitlistPosition === 0
+            "
+            severity="warn"
+            :closable="false"
+            class="quick-action-alert"
+          >
+            Alunos de nível
+            <strong>{{ classState.studentLevel || 'Iniciante' }}</strong> não
+            podem se inscrever por conta própria em aulas de nível
+            <strong>{{ classState.classLevel }}</strong>. Solicite à recepção,
+            professor ou administrador.
           </Message>
 
           <div class="quick-actions-stack">

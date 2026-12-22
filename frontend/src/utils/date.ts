@@ -41,6 +41,17 @@ export function areLevelSelectionsEqual(
   return a.every((level) => setB.has(level));
 }
 
+export function isStudentLevelBlockedForClass(
+  studentLevel: ClassLevel | null | undefined,
+  classLevel: ClassLevel | null | undefined,
+): boolean {
+  if (!studentLevel || !classLevel) return false;
+  return (
+    BEGINNER_LEVEL_GROUP.includes(studentLevel) &&
+    ADVANCED_LEVEL_GROUP.includes(classLevel)
+  );
+}
+
 export function formatWeekdaysLabel(days: number[]): string {
   const sorted = [...days].sort((a, b) => a - b);
   return sorted

@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -17,7 +18,7 @@ import {
   MAX_STUDENTS_PER_CLASS,
 } from './schemas/booking.schema.js';
 import { Court, CourtStatus } from '../courts/schemas/court.schema.js';
-import { Student } from '../students/schemas/student.schema.js';
+import { Student, StudentLevel } from '../students/schemas/student.schema.js';
 import { MailService } from '../mail/mail.service.js';
 import { WhatsAppService } from '../whatsapp/whatsapp.service.js';
 
@@ -2085,5 +2086,260 @@ describe('BookingsService', () => {
         'coach',
       ),
     ).rejects.toThrow(BadRequestException);
+  });
+
+  it('deve bloquear auto-inscrição (checkIn, joinWaitlist e link rápido) de Iniciante/Iniciante Plus em aulas Intermediário, Intermediário Plus e Avançado', async () => {
+    const beginnerLevels = [
+      StudentLevel.INICIANTE,
+      StudentLevel.INICIANTE_PLUS,
+    ];
+    const restrictedLevels = [
+      ClassLevel.INTERMEDIARIO,
+      ClassLevel.INTERMEDIARIO_PLUS,
+      ClassLevel.AVANCADO,
+    ];
+
+    for (const studentLevel of beginnerLevels) {
+      for (const classLevel of restrictedLevels) {
+        const beginnerStudent = {
+          ...mockStudent,
+          _id: studentId,
+          level: studentLevel,
+          active: true,
+        };
+        const targetBooking = {
+          _id: bookingId,
+          court: mockCourt,
+          date: '2026-12-05',
+          startTime: '08:00',
+          endTime: '09:00',
+          classLevel,
+          status: BookingStatus.CONFIRMED,
+          students: [],
+          waitlist: [],
+          maxStudents: MAX_STUDENTS_PER_CLASS,
+        };
+
+        mockBookingModel.findById.mockReturnValueOnce({
+          populate: vi.fn().mockReturnValue({
+            exec: vi.fn().mockResolvedValue(targetBooking),
+          }),
+        });
+        mockStudentModel.findById.mockReturnValueOnce({
+          exec: vi.fn().mockResolvedValue(beginnerStudent),
+        });
+        await expect(
+          service.checkIn(bookingId.toString(), studentId.toString()),
+        ).rejects.toThrow(ForbiddenException);
+
+        mockBookingModel.findById.mockReturnValueOnce({
+          exec: vi.fn().mockResolvedValue({
+            ...targetBooking,
+            students: Array.from(
+              { length: MAX_STUDENTS_PER_CLASS },
+              () => new Types.ObjectId(),
+            ),
+          }),
+        });
+        mockStudentModel.findById.mockReturnValueOnce({
+          exec: vi.fn().mockResolvedValue(beginnerStudent),
+        });
+        await expect(
+          service.joinWaitlist(bookingId.toString(), studentId.toString()),
+        ).rejects.toThrow(ForbiddenException);
+      }
+    }
+
+    // Quick action state should flag levelRestricted: true and quickActionCheckIn should reject
+    const jwtService = (
+      service as unknown as {
+        jwtService: { verifyAsync: ReturnType<typeof vi.fn> };
+      }
+    ).jwtService;
+    jwtService.verifyAsync = vi.fn().mockResolvedValue({
+      purpose: 'whatsapp-class-action',
+      bookingId: bookingId.toString(),
+      sub: studentId.toString(),
+    });
+    const beginnerStudent = {
+      ...mockStudent,
+      _id: studentId,
+      level: StudentLevel.INICIANTE,
+      active: true,
+    };
+    const advancedBooking = {
+      _id: bookingId,
+      court: mockCourt,
+      date: '2026-12-05',
+      startTime: '08:00',
+      endTime: '09:00',
+      classLevel: ClassLevel.AVANCADO,
+      classType: 'Aula',
+      status: BookingStatus.CONFIRMED,
+      students: [],
+      waitlist: [],
+      maxStudents: MAX_STUDENTS_PER_CLASS,
+    };
+    mockBookingModel.findById.mockReturnValueOnce({
+      populate: vi.fn().mockReturnValue({
+        exec: vi.fn().mockResolvedValue(advancedBooking),
+      }),
+    });
+    mockStudentModel.findById.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue(beginnerStudent),
+    });
+    const state = await service.getQuickActionState('valid-token');
+    expect(state.studentLevel).toBe(StudentLevel.INICIANTE);
+    expect(state.levelRestricted).toBe(true);
+
+    mockBookingModel.findById.mockReturnValueOnce({
+      populate: vi.fn().mockReturnValue({
+        exec: vi.fn().mockResolvedValue(advancedBooking),
+      }),
+    });
+    mockStudentModel.findById.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue(beginnerStudent),
+    });
+    await expect(service.quickActionCheckIn('valid-token')).rejects.toThrow(
+      ForbiddenException,
+    );
+  });
+
+  it('deve permitir checkIn compatível com nível e permitir equipe inserir Iniciante em aula Intermediário/Avançado', async () => {
+    const beginnerStudent = {
+      ...mockStudent,
+      _id: studentId,
+      level: StudentLevel.INICIANTE,
+      active: true,
+    };
+    const beginnerBooking = {
+      _id: bookingId,
+      court: mockCourt,
+      date: '2026-12-05',
+      startTime: '08:00',
+      endTime: '09:00',
+      classLevel: ClassLevel.INICIANTE_PLUS,
+      status: BookingStatus.CONFIRMED,
+      students: [],
+      waitlist: [],
+      maxStudents: MAX_STUDENTS_PER_CLASS,
+      toObject() {
+        return this;
+      },
+    };
+    const advancedBooking = {
+      ...beginnerBooking,
+      classLevel: ClassLevel.AVANCADO,
+    };
+
+    // Iniciante -> Iniciante Plus allowed
+    mockBookingModel.findById
+      .mockReturnValueOnce({
+        populate: vi.fn().mockReturnValue({
+          exec: vi.fn().mockResolvedValue(beginnerBooking),
+        }),
+      })
+      .mockReturnValueOnce(
+        mockFindByIdWith3Populates({
+          ...beginnerBooking,
+          students: [beginnerStudent],
+        }),
+      );
+    mockStudentModel.findById.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue(beginnerStudent),
+    });
+    mockBookingModel.find.mockReturnValueOnce({
+      populate: vi.fn().mockReturnValue({
+        populate: vi.fn().mockReturnValue({
+          exec: vi.fn().mockResolvedValue([]),
+        }),
+      }),
+    });
+    mockBookingModel.findOneAndUpdate.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue({
+        ...beginnerBooking,
+        students: [studentId],
+      }),
+    });
+
+    await expect(
+      service.checkIn(bookingId.toString(), studentId.toString()),
+    ).resolves.toBeDefined();
+
+    // Staff can add Iniciante to Avançado class
+    mockBookingModel.findById
+      .mockReturnValueOnce({
+        exec: vi.fn().mockResolvedValue(advancedBooking),
+      })
+      .mockReturnValueOnce(
+        mockFindByIdWith3Populates({
+          ...advancedBooking,
+          students: [beginnerStudent],
+        }),
+      );
+    mockStudentModel.findById.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue(beginnerStudent),
+    });
+    mockBookingModel.find.mockReturnValueOnce({
+      populate: vi.fn().mockReturnValue({
+        populate: vi.fn().mockReturnValue({
+          exec: vi.fn().mockResolvedValue([]),
+        }),
+      }),
+    });
+    mockBookingModel.findOneAndUpdate.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue({
+        ...advancedBooking,
+        students: [studentId],
+      }),
+    });
+
+    await expect(
+      service.addStudentToBooking(
+        bookingId.toString(),
+        studentId.toString(),
+        'coach',
+      ),
+    ).resolves.toBeDefined();
+
+    // Staff can also add Iniciante to waitlist of full Avançado class
+    mockBookingModel.findById
+      .mockReturnValueOnce({
+        exec: vi.fn().mockResolvedValue({
+          ...advancedBooking,
+          students: Array.from(
+            { length: MAX_STUDENTS_PER_CLASS },
+            () => new Types.ObjectId(),
+          ),
+        }),
+      })
+      .mockReturnValueOnce(
+        mockFindByIdWith3Populates({
+          ...advancedBooking,
+          students: [],
+          waitlist: [{ student: beginnerStudent, joinedAt: new Date() }],
+        }),
+      );
+    mockStudentModel.findById.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue(beginnerStudent),
+    });
+    mockBookingModel.find.mockReturnValueOnce({
+      populate: vi.fn().mockReturnValue({
+        populate: vi.fn().mockReturnValue({
+          exec: vi.fn().mockResolvedValue([]),
+        }),
+      }),
+    });
+    mockBookingModel.updateOne.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue({ matchedCount: 1, modifiedCount: 1 }),
+    });
+
+    await expect(
+      service.addStudentToWaitlistByStaff(
+        bookingId.toString(),
+        studentId.toString(),
+        'coach',
+      ),
+    ).resolves.toBeDefined();
   });
 });

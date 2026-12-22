@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
   UnauthorizedException,
@@ -58,6 +59,8 @@ export interface QuickClassActionState {
   bookingId: string;
   studentName: string;
   studentActive: boolean;
+  studentLevel: string;
+  levelRestricted: boolean;
   court: {
     _id: string;
     name: string;
@@ -78,6 +81,27 @@ export interface QuickClassActionState {
   checkinOpensAt: string | null;
   isEnrolled: boolean;
   waitlistPosition: number;
+}
+
+const BEGINNER_STUDENT_LEVELS = new Set<string>([
+  StudentLevel.INICIANTE,
+  StudentLevel.INICIANTE_PLUS,
+]);
+const RESTRICTED_CLASS_LEVELS_FOR_BEGINNERS = new Set<string>([
+  ClassLevel.INTERMEDIARIO,
+  ClassLevel.INTERMEDIARIO_PLUS,
+  ClassLevel.AVANCADO,
+]);
+
+export function isBeginnerSelfEnrollBlocked(
+  studentLevel?: string | null,
+  classLevel?: string | null,
+): boolean {
+  if (!studentLevel || !classLevel) return false;
+  return (
+    BEGINNER_STUDENT_LEVELS.has(studentLevel) &&
+    RESTRICTED_CLASS_LEVELS_FOR_BEGINNERS.has(classLevel)
+  );
 }
 
 const STUDENT_PUBLIC_FIELDS = '_id name level active';
@@ -1616,6 +1640,7 @@ export class BookingsService {
       );
     }
 
+    this.ensureStudentLevelAllowsSelfEnroll(student, booking);
     this.ensureCheckinIsOpen(booking);
 
     const studentObjectId = student._id;
@@ -1762,6 +1787,7 @@ export class BookingsService {
       );
     }
 
+    this.ensureStudentLevelAllowsSelfEnroll(student, booking);
     this.ensureCheckinIsOpen(booking);
 
     const studentIdStr = student._id.toString();
@@ -2739,6 +2765,11 @@ export class BookingsService {
       bookingId: booking._id.toString(),
       studentName: student.name,
       studentActive: Boolean(student.active),
+      studentLevel: student.level,
+      levelRestricted: isBeginnerSelfEnrollBlocked(
+        student.level,
+        booking.classLevel,
+      ),
       court: {
         _id:
           (court as unknown as { _id?: Types.ObjectId | string })?._id?.toString() ??
@@ -2791,6 +2822,17 @@ export class BookingsService {
     const { bookingId, studentId } = await this.verifyQuickActionToken(token);
     await this.leaveWaitlist(bookingId, studentId, 'student');
     return this.getQuickActionState(token);
+  }
+
+  private ensureStudentLevelAllowsSelfEnroll(
+    student: Pick<Student, 'level'>,
+    booking: Pick<Booking, 'classLevel'>,
+  ): void {
+    if (isBeginnerSelfEnrollBlocked(student.level, booking.classLevel)) {
+      throw new ForbiddenException(
+        `Alunos de nível ${student.level} não podem se inscrever por conta própria em aulas de nível ${booking.classLevel}. Solicite à recepção, professor ou administrador.`,
+      );
+    }
   }
 
   private async buildQuickActionUrl(

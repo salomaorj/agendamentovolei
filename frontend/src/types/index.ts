@@ -730,6 +730,8 @@ export interface QuickClassActionState {
   bookingId: string;
   studentName: string;
   studentActive: boolean;
+  studentLevel?: ClassLevel;
+  levelRestricted?: boolean;
   court: {
     _id: string;
     name: string;

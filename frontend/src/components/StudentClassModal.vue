@@ -15,6 +15,7 @@ import {
   getClassLevelStyle,
   getClassTypeStyle,
   getStatusMeta,
+  isStudentLevelBlockedForClass,
 } from '../utils/date';
 
 const checkinOpensAtFormatter = new Intl.DateTimeFormat('pt-BR', {
@@ -38,7 +39,7 @@ const emit = defineEmits<{
 
 const router = useRouter();
 const toast = useToast();
-const { isAuthenticated, studentId } = useAuth();
+const { isAuthenticated, studentId, studentLevel } = useAuth();
 
 const localBooking = shallowRef<Booking | null>(null);
 const submitting = shallowRef(false);
@@ -132,6 +133,15 @@ const isCheckinLocked = computed(() => {
   if (!checkinOpensAtDate.value) return false;
   return nowMs.value < checkinOpensAtDate.value.getTime();
 });
+
+const isLevelRestricted = computed(
+  () =>
+    isAuthenticated.value &&
+    isStudentLevelBlockedForClass(
+      studentLevel.value,
+      localBooking.value?.classLevel,
+    ),
+);
 
 const checkinOpensAtLabel = computed(() => {
   if (!checkinOpensAtDate.value) return '';
@@ -296,6 +306,26 @@ async function handleLeaveWaitlist() {
           <strong>Esta aula foi cancelada.</strong>
           <div v-if="localBooking.cancellationReason" class="message-sub">
             Motivo: {{ localBooking.cancellationReason }}
+          </div>
+        </div>
+      </Message>
+
+      <Message
+        v-else-if="
+          !(isAuthenticated && (isEnrolled || isOnWaitlist)) &&
+          isLevelRestricted &&
+          !isCompleted
+        "
+        severity="warn"
+        :closable="false"
+      >
+        <div>
+          <strong>Inscrição restrita ao nível da aula.</strong>
+          <div class="message-detail">
+            Alunos de nível <strong>{{ studentLevel }}</strong> não podem se
+            inscrever por conta própria em aulas de nível
+            <strong>{{ localBooking.classLevel }}</strong>. Solicite à recepção,
+            professor ou administrador.
           </div>
         </div>
       </Message>
@@ -539,7 +569,15 @@ async function handleLeaveWaitlist() {
             </template>
             <template v-else>
               <Button
-                v-if="isCheckinLocked"
+                v-if="isLevelRestricted"
+                type="button"
+                label="Inscrição via recepção/professor"
+                icon="pi pi-lock"
+                severity="secondary"
+                disabled
+              />
+              <Button
+                v-else-if="isCheckinLocked"
                 type="button"
                 :label="`Libera em ${checkinOpensAtLabel}`"
                 icon="pi pi-lock"
