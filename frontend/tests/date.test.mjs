@@ -29,12 +29,15 @@ function loadTs(relPath, extraModules = {}) {
   return mod.exports;
 }
 
-const { addDaysISO, getTodayBrasiliaISO, sortBookingsForPeriod } = loadTs(
-  'src/utils/date.ts',
-  {
-    '../types': { WEEKDAY_OPTIONS: [] },
-  },
-);
+const {
+  addDaysISO,
+  areLevelSelectionsEqual,
+  getRecommendedLevelsForStudent,
+  getTodayBrasiliaISO,
+  sortBookingsForPeriod,
+} = loadTs('src/utils/date.ts', {
+  '../types': { WEEKDAY_OPTIONS: [] },
+});
 
 describe('date helpers', () => {
   it('getTodayBrasiliaISO respeita o fuso America/Sao_Paulo', () => {
@@ -116,6 +119,52 @@ describe('date helpers', () => {
     assert.deepEqual(
       items.map((item) => item.id),
       snapshot,
+    );
+  });
+
+  it('getRecommendedLevelsForStudent agrupa iniciantes e intermediário/avançado corretamente', () => {
+    assert.deepEqual(getRecommendedLevelsForStudent('Iniciante'), [
+      'Iniciante',
+      'Iniciante Plus',
+    ]);
+    assert.deepEqual(getRecommendedLevelsForStudent('Iniciante Plus'), [
+      'Iniciante',
+      'Iniciante Plus',
+    ]);
+    assert.deepEqual(getRecommendedLevelsForStudent('Intermediário'), [
+      'Intermediário',
+      'Intermediário Plus',
+      'Avançado',
+    ]);
+    assert.deepEqual(getRecommendedLevelsForStudent('Intermediário Plus'), [
+      'Intermediário',
+      'Intermediário Plus',
+      'Avançado',
+    ]);
+    assert.deepEqual(getRecommendedLevelsForStudent('Avançado'), [
+      'Intermediário',
+      'Intermediário Plus',
+      'Avançado',
+    ]);
+    assert.deepEqual(getRecommendedLevelsForStudent(null), []);
+    assert.deepEqual(getRecommendedLevelsForStudent(undefined), []);
+  });
+
+  it('areLevelSelectionsEqual compara conjuntos de níveis independentemente da ordem', () => {
+    assert.equal(
+      areLevelSelectionsEqual(
+        ['Iniciante Plus', 'Iniciante'],
+        ['Iniciante', 'Iniciante Plus'],
+      ),
+      true,
+    );
+    assert.equal(
+      areLevelSelectionsEqual(['Iniciante'], ['Iniciante', 'Iniciante Plus']),
+      false,
+    );
+    assert.equal(
+      areLevelSelectionsEqual(['Iniciante', 'Avançado'], ['Iniciante', 'Iniciante Plus']),
+      false,
     );
   });
 });

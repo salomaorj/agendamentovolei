@@ -1,8 +1,45 @@
 import {
   WEEKDAY_OPTIONS,
   type BookingStatus,
+  type ClassLevel,
   type RentalStatus,
 } from '../types';
+
+export const BEGINNER_LEVEL_GROUP: readonly ClassLevel[] = [
+  'Iniciante',
+  'Iniciante Plus',
+];
+
+export const ADVANCED_LEVEL_GROUP: readonly ClassLevel[] = [
+  'Intermediário',
+  'Intermediário Plus',
+  'Avançado',
+];
+
+export function getRecommendedLevelsForStudent(
+  level: ClassLevel | null | undefined,
+): ClassLevel[] {
+  switch (level) {
+    case 'Iniciante':
+    case 'Iniciante Plus':
+      return [...BEGINNER_LEVEL_GROUP];
+    case 'Intermediário':
+    case 'Intermediário Plus':
+    case 'Avançado':
+      return [...ADVANCED_LEVEL_GROUP];
+    default:
+      return [];
+  }
+}
+
+export function areLevelSelectionsEqual(
+  a: readonly ClassLevel[],
+  b: readonly ClassLevel[],
+): boolean {
+  if (a.length !== b.length) return false;
+  const setB = new Set(b);
+  return a.every((level) => setB.has(level));
+}
 
 export function formatWeekdaysLabel(days: number[]): string {
   const sorted = [...days].sort((a, b) => a - b);

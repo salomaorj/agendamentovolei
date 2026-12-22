@@ -6,6 +6,7 @@ import {
 } from '../services/api';
 import type {
   AuthUser,
+  ClassLevel,
   CompleteGoogleRegistrationPayload,
   GoogleLoginResponse,
   LoginPayload,
@@ -49,6 +50,9 @@ export function useAuth() {
   );
   const isStudent = computed(() => state.user?.role === 'student');
   const studentId = computed(() => state.user?.studentId ?? null);
+  const studentLevel = computed<ClassLevel | null>(
+    () => state.user?.student?.level ?? null,
+  );
 
   async function init(): Promise<void> {
     if (state.initialized) return;
@@ -155,6 +159,7 @@ export function useAuth() {
     isStaff,
     isStudent,
     studentId,
+    studentLevel,
     init,
     login,
     register,

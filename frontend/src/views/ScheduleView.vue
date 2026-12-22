@@ -11,7 +11,7 @@ import {
 import { useRoute, useRouter } from 'vue-router';
 import Button from 'primevue/button';
 import DatePicker from 'primevue/datepicker';
-import Select from 'primevue/select';
+import MultiSelect from 'primevue/multiselect';
 import Skeleton from 'primevue/skeleton';
 import { useToast } from 'primevue/usetoast';
 import {
@@ -28,9 +28,11 @@ import {
 } from '../types';
 import {
   addDaysISO,
+  areLevelSelectionsEqual,
   formatDateISO,
   formatDateLongPtBR,
   getClassLevelStyle,
+  getRecommendedLevelsForStudent,
   minutesToTime,
   parseDateISO,
 } from '../utils/date';
@@ -41,7 +43,6 @@ import CoachClassModal from '../components/CoachClassModal.vue';
 import ScheduleStudentDayClasses from '../components/schedule/ScheduleStudentDayClasses.vue';
 import ScheduleCourtTimeline from '../components/schedule/ScheduleCourtTimeline.vue';
 
-const SCHEDULE_LEVEL_FILTER_KEY = 'escolinha_bernard_schedule_level_filter';
 const END_HOUR = 22;
 
 function getBrasiliaTimeParts(referenceDate: Date = new Date()): {
@@ -76,30 +77,6 @@ function getBrasiliaTimeParts(referenceDate: Date = new Date()): {
   };
 }
 
-function loadSavedLevelFilter(): ClassLevel | null {
-  try {
-    const saved = localStorage.getItem(SCHEDULE_LEVEL_FILTER_KEY);
-    if (saved && (CLASS_LEVELS as readonly string[]).includes(saved)) {
-      return saved as ClassLevel;
-    }
-  } catch {
-    // ignore storage errors
-  }
-  return null;
-}
-
-function saveLevelFilter(level: ClassLevel | null) {
-  try {
-    if (level) {
-      localStorage.setItem(SCHEDULE_LEVEL_FILTER_KEY, level);
-    } else {
-      localStorage.removeItem(SCHEDULE_LEVEL_FILTER_KEY);
-    }
-  } catch {
-    // ignore storage errors
-  }
-}
-
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 const route = useRoute();
@@ -107,6 +84,7 @@ const router = useRouter();
 const toast = useToast();
 const { state: modalState, openCreate, openEdit } = useBookingModal();
 const {
+  state: authState,
   isAuthenticated,
   isAdmin,
   isCoach,
@@ -114,6 +92,7 @@ const {
   isStaff,
   isStudent,
   studentId,
+  studentLevel,
 } = useAuth();
 
 const nowTime = shallowRef(getBrasiliaTimeParts());
@@ -183,7 +162,43 @@ const lastLoadedDateISO = shallowRef<string | null>(null);
 const savedScrollTop = shallowRef<number>(0);
 
 const selectedCourtId = shallowRef<string | null>(null);
-const selectedLevel = shallowRef<ClassLevel | null>(loadSavedLevelFilter());
+const selectedLevels = shallowRef<ClassLevel[]>([]);
+
+const studentRecommendedLevels = computed<ClassLevel[]>(() =>
+  isStudent.value ? getRecommendedLevelsForStudent(studentLevel.value) : [],
+);
+
+const isUsingStudentRecommendedLevels = computed(
+  () =>
+    studentRecommendedLevels.value.length > 0 &&
+    areLevelSelectionsEqual(
+      selectedLevels.value,
+      studentRecommendedLevels.value,
+    ),
+);
+
+watch(
+  () =>
+    [
+      authState.user?.id ?? null,
+      authState.user?.role ?? null,
+      studentLevel.value,
+    ] as const,
+  () => {
+    selectedLevels.value = isStudent.value
+      ? [...studentRecommendedLevels.value]
+      : [];
+  },
+  { immediate: true },
+);
+
+function clearLevelFilter() {
+  selectedLevels.value = [];
+}
+
+function applyStudentDefaultLevels() {
+  selectedLevels.value = [...studentRecommendedLevels.value];
+}
 
 const studentModalVisible = shallowRef(false);
 const selectedStudentBooking = shallowRef<Booking | null>(null);
@@ -229,17 +244,33 @@ const activeCourtSchedule = computed<CourtDailySchedule | null>(() => {
 });
 
 function getFilteredBookings(courtItem: CourtDailySchedule): Booking[] {
-  if (!selectedLevel.value) {
+  if (selectedLevels.value.length === 0) {
     return courtItem.bookings;
   }
+  const levelSet = new Set(selectedLevels.value);
+  return courtItem.bookings.filter((booking) =>
+    levelSet.has((booking.classLevel || 'Iniciante') as ClassLevel),
+  );
+}
+
+function getHiddenBookings(courtItem: CourtDailySchedule): Booking[] {
+  if (selectedLevels.value.length === 0) {
+    return [];
+  }
+  const levelSet = new Set(selectedLevels.value);
   return courtItem.bookings.filter(
-    (booking) => (booking.classLevel || 'Iniciante') === selectedLevel.value,
+    (booking) => !levelSet.has((booking.classLevel || 'Iniciante') as ClassLevel),
   );
 }
 
 const activeCourtBookings = computed<Booking[]>(() => {
   if (!activeCourtSchedule.value) return [];
   return getFilteredBookings(activeCourtSchedule.value);
+});
+
+const activeCourtHiddenBookings = computed<Booking[]>(() => {
+  if (!activeCourtSchedule.value) return [];
+  return getHiddenBookings(activeCourtSchedule.value);
 });
 
 const allDayBookings = computed<Booking[]>(() =>
@@ -383,7 +414,9 @@ function handleSlotClick(
     date: selectedDateISO.value,
     startTime,
     endTime,
-    ...(selectedLevel.value ? { classLevel: selectedLevel.value } : {}),
+    ...(selectedLevels.value.length === 1
+      ? { classLevel: selectedLevels.value[0] }
+      : {}),
   });
 }
 
@@ -400,10 +433,6 @@ function handleBookingClick(booking: Booking) {
   selectedStudentBooking.value = booking;
   studentModalVisible.value = true;
 }
-
-watch(selectedLevel, (val) => {
-  saveLevelFilter(val);
-});
 
 watch(
   courtsList,
@@ -471,7 +500,9 @@ onBeforeUnmount(() => {
               ...(activeCourtSchedule
                 ? { courtId: activeCourtSchedule.court._id }
                 : {}),
-              ...(selectedLevel ? { classLevel: selectedLevel } : {}),
+              ...(selectedLevels.length === 1
+                ? { classLevel: selectedLevels[0] }
+                : {}),
             })
           "
         />
@@ -600,7 +631,14 @@ onBeforeUnmount(() => {
               class="pi pi-wrench maintenance-tab-icon"
               v-tooltip.top="'Quadra em manutenção'"
             />
-            <span class="court-tab-count tabular-nums">
+            <span
+              class="court-tab-count tabular-nums"
+              v-tooltip.top="
+                getHiddenBookings(courtItem).length > 0
+                  ? `${getFilteredBookings(courtItem).length} exibida(s) · +${getHiddenBookings(courtItem).length} de outro(s) nível(is)`
+                  : undefined
+              "
+            >
               {{ getFilteredBookings(courtItem).length }}
             </span>
           </button>
@@ -608,34 +646,52 @@ onBeforeUnmount(() => {
 
         <div class="level-filter-group">
           <label for="schedule-filter-level" class="level-filter-label">
-            <i class="pi pi-filter filter-icon" />
+            <i class="pi pi-filter filter-icon" aria-hidden="true" />
             <span>Nível da turma</span>
           </label>
-          <Select
+          <MultiSelect
             id="schedule-filter-level"
-            v-model="selectedLevel"
+            v-model="selectedLevels"
             :options="CLASS_LEVELS"
+            aria-label="Filtrar grade por níveis da turma"
             placeholder="Todos os níveis"
-            showClear
+            :max-selected-labels="2"
+            selected-items-label="{0} níveis selecionados"
+            :show-toggle-all="false"
+            show-clear
             size="small"
             class="level-filter-select"
           >
-            <template #value="{ value, placeholder }">
-              <span
-                v-if="value"
-                class="level-pill"
-                :style="getClassLevelStyle(value)"
-              >
-                {{ value }}
-              </span>
-              <span v-else>{{ placeholder }}</span>
-            </template>
             <template #option="{ option }">
               <span class="level-pill" :style="getClassLevelStyle(option)">
                 {{ option }}
               </span>
             </template>
-          </Select>
+          </MultiSelect>
+          <Button
+            v-if="
+              isStudent &&
+              studentRecommendedLevels.length > 0 &&
+              !isUsingStudentRecommendedLevels
+            "
+            id="btn-schedule-my-level"
+            label="Meu nível"
+            icon="pi pi-star"
+            severity="secondary"
+            outlined
+            size="small"
+            @click="applyStudentDefaultLevels"
+          />
+          <Button
+            v-else-if="selectedLevels.length > 0"
+            id="btn-schedule-all-levels"
+            label="Todos os níveis"
+            icon="pi pi-filter-slash"
+            severity="secondary"
+            text
+            size="small"
+            @click="clearLevelFilter"
+          />
         </div>
       </div>
 
@@ -651,7 +707,9 @@ onBeforeUnmount(() => {
         ref="timelineRef"
         :court-schedule="activeCourtSchedule"
         :bookings="activeCourtBookings"
-        :selected-level="selectedLevel"
+        :hidden-bookings="activeCourtHiddenBookings"
+        :selected-levels="selectedLevels"
+        :is-student-default-filter="isUsingStudentRecommendedLevels"
         :is-today="isToday"
         :now-hour="nowTime.hour"
         :now-total-minutes="nowTime.totalMinutes"
@@ -663,7 +721,7 @@ onBeforeUnmount(() => {
         :student-id="studentId"
         @slot-click="handleSlotClick"
         @booking-click="handleBookingClick"
-        @clear-level-filter="selectedLevel = null"
+        @clear-level-filter="clearLevelFilter"
       />
     </div>
 
@@ -738,7 +796,7 @@ onBeforeUnmount(() => {
 }
 
 .level-filter-select {
-  min-width: 195px;
+  min-width: 215px;
 }
 
 .loading-skeleton-box {

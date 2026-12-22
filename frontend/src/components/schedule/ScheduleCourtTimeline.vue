@@ -35,7 +35,9 @@ const timeSlots = Array.from(
 const {
   courtSchedule,
   bookings,
-  selectedLevel,
+  hiddenBookings,
+  selectedLevels,
+  isStudentDefaultFilter,
   isToday,
   nowTotalMinutes,
   nowLabel,
@@ -47,7 +49,9 @@ const {
 } = defineProps<{
   courtSchedule: CourtDailySchedule;
   bookings: Booking[];
-  selectedLevel: ClassLevel | null;
+  hiddenBookings: Booking[];
+  selectedLevels: ClassLevel[];
+  isStudentDefaultFilter: boolean;
   isToday: boolean;
   nowHour: number;
   nowTotalMinutes: number;
@@ -189,6 +193,38 @@ function getBookingStyle(booking: Booking, courtNumber: number) {
   };
 }
 
+const showFilterBanner = computed(
+  () =>
+    selectedLevels.length > 0 &&
+    (hiddenBookings.length > 0 || bookings.length === 0),
+);
+
+const displayHiddenBookings = computed<Booking[]>(() => {
+  if (selectedLevels.length === 0 || hiddenBookings.length === 0) {
+    return [];
+  }
+  const visibleRanges = bookings.map((b) => ({
+    start: timeToMinutes(b.startTime),
+    end: timeToMinutes(b.endTime),
+  }));
+  return hiddenBookings.filter((hidden) => {
+    const hStart = timeToMinutes(hidden.startTime);
+    const hEnd = timeToMinutes(hidden.endTime);
+    return !visibleRanges.some((v) => hStart < v.end && hEnd > v.start);
+  });
+});
+
+function getHiddenBookingStyle(booking: Booking) {
+  const startMins = timeToMinutes(booking.startTime);
+  const endMins = timeToMinutes(booking.endTime);
+  const topPx = ((startMins - START_MINUTES) / 60) * HOUR_HEIGHT + 3;
+  const heightPx = Math.max(((endMins - startMins) / 60) * HOUR_HEIGHT - 6, 42);
+  return {
+    top: `${topPx}px`,
+    height: `${heightPx}px`,
+  };
+}
+
 function getStudentsPreview(booking: Booking): string {
   if (booking.status === 'cancelled') {
     return booking.cancellationReason
@@ -237,26 +273,76 @@ function getStatusDotColor(status: Booking['status']): string {
 
 <template>
   <div class="schedule-grid-wrapper" role="tabpanel">
-    <div
-      v-if="selectedLevel && bookings.length === 0"
-      class="schedule-filter-banner"
-    >
+    <div v-if="showFilterBanner" class="schedule-filter-banner">
       <div class="filter-banner-text">
-        <i class="pi pi-info-circle muted-icon" />
+        <i class="pi pi-info-circle muted-icon" aria-hidden="true" />
         <span>
-          Nenhuma aula de
-          <span class="level-pill" :style="getClassLevelStyle(selectedLevel)">
-            {{ selectedLevel }}
-          </span>
-          na <strong>{{ courtSchedule.court.name }}</strong> neste dia.
+          <template v-if="bookings.length === 0 && hiddenBookings.length > 0">
+            Nenhuma aula de
+            <span
+              v-for="lvl in selectedLevels"
+              :key="`empty-lvl-${lvl}`"
+              class="level-pill banner-level-pill"
+              :style="getClassLevelStyle(lvl)"
+            >
+              {{ lvl }}
+            </span>
+            na <strong>{{ courtSchedule.court.name }}</strong> neste dia. Há mais
+            <strong>
+              {{ hiddenBookings.length }}
+              {{
+                hiddenBookings.length === 1
+                  ? 'aula de outro nível'
+                  : 'aulas de outros níveis'
+              }}
+            </strong>
+            nesta quadra.
+          </template>
+          <template v-else-if="bookings.length === 0">
+            Nenhuma aula de
+            <span
+              v-for="lvl in selectedLevels"
+              :key="`empty-lvl-${lvl}`"
+              class="level-pill banner-level-pill"
+              :style="getClassLevelStyle(lvl)"
+            >
+              {{ lvl }}
+            </span>
+            na <strong>{{ courtSchedule.court.name }}</strong> neste dia.
+          </template>
+          <template v-else>
+            {{
+              isStudentDefaultFilter
+                ? 'Destacando aulas do seu nível'
+                : 'Filtrando por'
+            }}
+            <span
+              v-for="lvl in selectedLevels"
+              :key="`active-lvl-${lvl}`"
+              class="level-pill banner-level-pill"
+              :style="getClassLevelStyle(lvl)"
+            >
+              {{ lvl }}
+            </span>
+            · Há mais
+            <strong>
+              {{ hiddenBookings.length }}
+              {{
+                hiddenBookings.length === 1
+                  ? 'aula de outro nível'
+                  : 'aulas de outros níveis'
+              }}
+            </strong>
+            nesta quadra.
+          </template>
         </span>
       </div>
       <Button
         id="btn-clear-level-filter"
-        label="Mostrar todos os níveis"
-        icon="pi pi-filter-slash"
+        label="Ver todos os níveis"
+        icon="pi pi-eye"
         severity="secondary"
-        text
+        outlined
         size="small"
         @click="emit('clearLevelFilter')"
       />
@@ -397,6 +483,40 @@ function getStatusDotColor(status: Booking['status']): string {
                 courtSchedule.court.maintenanceNote ||
                 'Indisponível temporariamente para aulas.'
               }}
+            </div>
+          </div>
+
+          <!-- Subtle placeholders for hidden classes from other levels -->
+          <div
+            v-for="booking in displayHiddenBookings"
+            :key="`hidden-${booking._id}`"
+            class="booking-block-hidden"
+            :style="getHiddenBookingStyle(booking)"
+            role="button"
+            tabindex="0"
+            :aria-label="`Aula de outro nível (${booking.classLevel || 'Iniciante'}) das ${booking.startTime} às ${booking.endTime}. Clique para ver todos os níveis`"
+            @click.stop="emit('clearLevelFilter')"
+            @keydown.enter.self.stop="emit('clearLevelFilter')"
+            @keydown.space.self.stop.prevent="emit('clearLevelFilter')"
+          >
+            <div class="hidden-block-top">
+              <div class="hidden-block-label">
+                <i class="pi pi-eye" aria-hidden="true" />
+                <span>Aula de outro nível</span>
+                <span
+                  class="level-pill"
+                  :style="getClassLevelStyle(booking.classLevel || 'Iniciante')"
+                >
+                  {{ booking.classLevel || 'Iniciante' }}
+                </span>
+              </div>
+              <span class="booking-time-pill time-range-nowrap">
+                {{ booking.startTime }} – {{ booking.endTime }}
+              </span>
+            </div>
+            <div class="hidden-block-cta">
+              <span>Clique aqui para ver todos os níveis</span>
+              <i class="pi pi-arrow-right hidden-cta-icon" aria-hidden="true" />
             </div>
           </div>
 
@@ -580,5 +700,84 @@ function getStatusDotColor(status: Booking['status']): string {
 
 .coach-icon {
   font-size: 0.68rem;
+}
+
+.banner-level-pill {
+  margin: 0 0.15rem;
+  vertical-align: middle;
+}
+
+.booking-block-hidden {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  border-radius: 10px;
+  padding: 0.45rem 0.75rem;
+  border: 1.5px dashed var(--border-strong, #b8c2cc);
+  background: rgba(148, 163, 184, 0.09);
+  color: var(--ink-500);
+  cursor: pointer;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.2rem;
+  z-index: 4;
+  transition:
+    background-color 0.16s ease,
+    border-color 0.16s ease,
+    color 0.16s ease;
+}
+
+.booking-block-hidden:hover {
+  background: rgba(217, 98, 43, 0.08);
+  border-color: var(--accent, #d9622b);
+  color: var(--ink-700);
+  z-index: 6;
+}
+
+.booking-block-hidden:focus-visible {
+  outline: 2px solid var(--accent, #d9622b);
+  outline-offset: 2px;
+  background: rgba(217, 98, 43, 0.08);
+  border-color: var(--accent, #d9622b);
+  color: var(--ink-700);
+  z-index: 6;
+}
+
+.hidden-block-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.hidden-block-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  flex-wrap: wrap;
+}
+
+.hidden-block-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--accent, #d9622b);
+}
+
+.hidden-cta-icon {
+  font-size: 0.68rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .booking-block-hidden {
+    transition: none;
+  }
 }
 </style>

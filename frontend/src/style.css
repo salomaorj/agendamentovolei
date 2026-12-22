@@ -2340,7 +2340,8 @@ h4 {
     width: 100%;
   }
 
-  .level-filter-group .p-select {
+  .level-filter-group .p-select,
+  .level-filter-group .p-multiselect {
     flex: 1;
   }
 
