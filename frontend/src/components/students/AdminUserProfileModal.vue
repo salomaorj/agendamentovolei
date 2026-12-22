@@ -20,15 +20,18 @@ import type {
   Student,
   UserRole,
 } from '../../types';
+import { useAuth } from '../../composables/useAuth';
 import { getClassLevelStyle } from '../../utils/date';
 import { getInitials } from '../../utils/user';
+import UserRoleSelectorCard from './UserRoleSelectorCard.vue';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export type AdminProfileTarget =
   | { kind: 'student'; student: Student }
   | { kind: 'coach'; account: CoachAccount }
-  | { kind: 'coordinator'; account: CoordinatorAccount };
+  | { kind: 'coordinator'; account: CoordinatorAccount }
+  | { kind: 'admin'; account: CoachAccount };
 
 const visible = defineModel<boolean>('visible', { required: true });
 
@@ -39,10 +42,11 @@ const { target } = defineProps<{
 const emit = defineEmits<{
   editStudent: [student: Student];
   emailUpdated: [role: UserRole];
-  promoted: [role: UserRole];
+  roleChanged: [payload: { previousRole: UserRole; nextRole: UserRole }];
 }>();
 
 const toast = useToast();
+const { state: authState } = useAuth();
 
 const loadingProfile = shallowRef(false);
 const profile = shallowRef<AdminAccountProfile | null>(null);
@@ -53,39 +57,12 @@ const savingEmail = shallowRef(false);
 const emailErrorMessage = shallowRef('');
 const emailSuccessMessage = shallowRef('');
 
-const confirmingPromote = shallowRef(false);
-const promoting = shallowRef(false);
-const promoteErrorMessage = shallowRef('');
-
-const canPromote = computed(
-  () =>
-    !loadingProfile.value &&
-    Boolean(profile.value?.userId) &&
-    profile.value?.role !== 'admin',
-);
-
-async function handlePromoteToAdmin() {
-  const current = profile.value;
-  if (!current?.userId) return;
-  promoting.value = true;
-  promoteErrorMessage.value = '';
-  try {
-    await authApi.adminPromoteToAdmin(current.userId);
-    toast.add({
-      severity: 'success',
-      summary: 'Administrador definido',
-      detail: `"${current.name}" agora é administrador. Peça para que entre novamente no sistema.`,
-      life: 5000,
-    });
-    const previousRole = current.role;
-    confirmingPromote.value = false;
-    visible.value = false;
-    emit('promoted', previousRole);
-  } catch (err) {
-    promoteErrorMessage.value = extractErrorMessage(err);
-  } finally {
-    promoting.value = false;
-  }
+function handleRoleChanged(payload: {
+  previousRole: UserRole;
+  nextRole: UserRole;
+}) {
+  visible.value = false;
+  emit('roleChanged', payload);
 }
 
 const savingPassword = shallowRef(false);
@@ -111,6 +88,7 @@ const fallbackProfile = computed<AdminAccountProfile | null>(() => {
       hasAccount: false,
       hasPassword: false,
       googleLinked: false,
+      hasStudentRecord: true,
       student: {
         _id: s._id,
         name: s.name,
@@ -129,11 +107,17 @@ const fallbackProfile = computed<AdminAccountProfile | null>(() => {
     studentId: null,
     name: acc.name,
     email: acc.email,
-    role: target.kind === 'coach' ? 'coach' : 'coordinator',
+    role:
+      target.kind === 'admin'
+        ? 'admin'
+        : target.kind === 'coach'
+          ? 'coach'
+          : 'coordinator',
     active: acc.active,
     hasAccount: true,
     hasPassword: true,
     googleLinked: false,
+    hasStudentRecord: false,
     student: null,
   };
 });
@@ -142,9 +126,18 @@ const displayProfile = computed<AdminAccountProfile | null>(
   () => profile.value ?? fallbackProfile.value,
 );
 
+const isSelf = computed(() =>
+  Boolean(
+    displayProfile.value?.userId &&
+      displayProfile.value.userId === authState.user?.id,
+  ),
+);
+
 const roleLabel = computed(() => {
   const role: UserRole | undefined = displayProfile.value?.role;
   switch (role) {
+    case 'admin':
+      return 'Administrador';
     case 'coach':
       return 'Professor';
     case 'coordinator':
@@ -154,8 +147,10 @@ const roleLabel = computed(() => {
   }
 });
 
-const roleSeverity = computed<'success' | 'info' | 'contrast'>(() => {
+const roleSeverity = computed<'warn' | 'success' | 'info' | 'contrast'>(() => {
   switch (displayProfile.value?.role) {
+    case 'admin':
+      return 'warn';
     case 'coach':
       return 'success';
     case 'coordinator':
@@ -167,6 +162,8 @@ const roleSeverity = computed<'success' | 'info' | 'contrast'>(() => {
 
 const avatarStyle = computed(() => {
   switch (displayProfile.value?.role) {
+    case 'admin':
+      return { background: 'linear-gradient(135deg, #d9622b, #b54517)' };
     case 'coach':
       return { background: 'linear-gradient(135deg, #197b7d, #115759)' };
     case 'coordinator':
@@ -209,8 +206,6 @@ const accountStatusLabel = computed(() => {
 
 function resetFormStates(initialEmail: string) {
   profileErrorMessage.value = '';
-  confirmingPromote.value = false;
-  promoteErrorMessage.value = '';
   emailInput.value = initialEmail;
   emailErrorMessage.value = '';
   emailSuccessMessage.value = '';
@@ -515,60 +510,27 @@ function handleOpenEditStudent() {
         </template>
       </div>
 
-      <div v-if="canPromote" class="admin-action-card">
-        <div class="admin-action-header">
-          <i class="pi pi-shield admin-action-icon" aria-hidden="true" />
-          <div>
-            <h3 class="admin-action-title">Perfil de Administrador</h3>
-            <p class="admin-action-subtitle">
-              Torna este usuário administrador. Ele deixa de ser
-              {{ roleLabel.toLowerCase() }} e passa a ter acesso total.
-            </p>
-          </div>
-        </div>
-        <Message v-if="promoteErrorMessage" severity="error" :closable="false">
-          {{ promoteErrorMessage }}
-        </Message>
-        <Button
-          v-if="!confirmingPromote"
-          id="btn-admin-promote"
-          type="button"
-          label="Tornar administrador"
-          icon="pi pi-shield"
-          severity="warn"
-          outlined
-          fluid
-          @click="confirmingPromote = true"
-        />
-        <div v-else class="form-grid" role="alert">
-          <Message severity="warn" :closable="false">
-            Confirma tornar <strong>{{ displayProfile.name }}</strong>
-            administrador? Esta ação remove o perfil atual dele.
-          </Message>
-          <div class="header-actions">
-            <Button
-              type="button"
-              label="Cancelar"
-              severity="secondary"
-              text
-              :disabled="promoting"
-              @click="confirmingPromote = false"
-            />
-            <Button
-              id="btn-admin-promote-confirm"
-              type="button"
-              label="Sim, tornar administrador"
-              icon="pi pi-check"
-              severity="warn"
-              :loading="promoting"
-              @click="handlePromoteToAdmin"
-            />
-          </div>
-        </div>
-      </div>
+      <UserRoleSelectorCard
+        v-if="!loadingProfile && displayProfile"
+        :user-id="displayProfile.userId"
+        :user-name="displayProfile.name"
+        :current-role="displayProfile.role"
+        :has-student-record="Boolean(displayProfile.hasStudentRecord)"
+        :is-self="isSelf"
+        @role-changed="handleRoleChanged"
+      />
+
+      <Message
+        v-if="!loadingProfile && displayProfile.role === 'admin'"
+        severity="secondary"
+        :closable="false"
+      >
+        Para alterar e-mail ou senha de administrador, use o menu "Meu Perfil"
+        da própria conta.
+      </Message>
 
       <!-- Direct Email & Password Management (Coaches & Coordinators — for Students, consolidated inside "Editar Aluno") -->
-      <template v-if="target?.kind !== 'student'">
+      <template v-if="target?.kind !== 'student' && displayProfile.role !== 'admin'">
         <!-- Direct Email Update Section (Admin Only, Non-Google Accounts Only) -->
         <div class="admin-action-card">
           <div class="admin-action-header">

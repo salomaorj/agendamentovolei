@@ -13,15 +13,21 @@ import { getInitials } from '../../utils/user';
 const {
   coaches,
   coordinators,
+  admins = [],
   loadingCoaches,
   loadingCoordinators,
+  loadingAdmins = false,
   isAdmin,
+  currentUserId = null,
 } = defineProps<{
   coaches: CoachAccount[];
   coordinators: CoordinatorAccount[];
+  admins?: CoachAccount[];
   loadingCoaches: boolean;
   loadingCoordinators: boolean;
+  loadingAdmins?: boolean;
   isAdmin: boolean;
+  currentUserId?: string | null;
 }>();
 
 const emit = defineEmits<{
@@ -29,6 +35,7 @@ const emit = defineEmits<{
   openCreateCoordinator: [];
   openCoachProfile: [coach: CoachAccount];
   openCoordinatorProfile: [coordinator: CoordinatorAccount];
+  openAdminProfile: [admin: CoachAccount];
   coachesChanged: [];
   coordinatorsChanged: [];
 }>();
@@ -38,6 +45,7 @@ const confirm = useConfirm();
 
 const coachSearchTerm = shallowRef('');
 const coordinatorSearchTerm = shallowRef('');
+const adminSearchTerm = shallowRef('');
 
 const filteredCoaches = computed(() => {
   const q = coachSearchTerm.value.trim().toLowerCase();
@@ -54,6 +62,15 @@ const filteredCoordinators = computed(() => {
   return coordinators.filter(
     (c) =>
       c.name.toLowerCase().includes(q) || c.email.toLowerCase().includes(q),
+  );
+});
+
+const filteredAdmins = computed(() => {
+  const q = adminSearchTerm.value.trim().toLowerCase();
+  if (!q) return admins;
+  return admins.filter(
+    (a) =>
+      a.name.toLowerCase().includes(q) || a.email.toLowerCase().includes(q),
   );
 });
 
@@ -338,6 +355,103 @@ function confirmRemoveCoordinator(coordinator: CoordinatorAccount) {
         </article>
       </div>
     </div>
+
+    <!-- ADMIN-ONLY ADMINISTRATORS SECTION -->
+    <div v-if="isAdmin" class="coordinators-section">
+      <div class="page-header coordinators-header">
+        <div>
+          <h2 class="coordinators-title">
+            <i class="pi pi-crown admins-icon" aria-hidden="true" />
+            <span>Administradores</span>
+            <span class="page-tab-count tabular-nums">
+              {{ admins.length }}
+            </span>
+          </h2>
+          <p class="page-subtitle">
+            Visível somente para Administradores. Clique em um administrador
+            para alterar o tipo de perfil dele (exceto o seu próprio).
+          </p>
+        </div>
+      </div>
+
+      <div class="surface-card search-card">
+        <div class="filter-bar filter-bar-plain">
+          <InputText
+            id="admins-search"
+            v-model="adminSearchTerm"
+            aria-label="Buscar administrador por nome ou e-mail"
+            placeholder="Buscar administrador por nome ou e-mail…"
+            class="search-input"
+          />
+        </div>
+      </div>
+
+      <div v-if="loadingAdmins" class="teams-grid">
+        <Skeleton v-for="n in 2" :key="n" height="9rem" borderRadius="16px" />
+      </div>
+
+      <div v-else-if="filteredAdmins.length === 0" class="surface-card">
+        <div class="empty-state">
+          <i class="pi pi-shield" aria-hidden="true" />
+          <div>Nenhum administrador encontrado para este filtro.</div>
+        </div>
+      </div>
+
+      <div v-else class="teams-grid">
+        <article
+          v-for="admin in filteredAdmins"
+          :key="admin.id"
+          class="team-card is-clickable-card"
+          role="button"
+          tabindex="0"
+          :aria-label="`Gerenciar administrador ${admin.name}`"
+          @click="emit('openAdminProfile', admin)"
+          @keydown.enter.self="emit('openAdminProfile', admin)"
+          @keydown.space.self.prevent="emit('openAdminProfile', admin)"
+        >
+          <div class="team-card-header">
+            <div class="team-identity">
+              <div class="team-avatar admin-avatar">
+                {{ getInitials(admin.name) }}
+              </div>
+              <div class="staff-identity-text">
+                <h3 class="staff-name">{{ admin.name }}</h3>
+                <div class="staff-email">{{ admin.email }}</div>
+              </div>
+            </div>
+
+            <div class="admin-tags">
+              <Tag v-if="admin.id === currentUserId" value="Você" severity="info" />
+              <Tag value="Administrador" severity="warn" />
+            </div>
+          </div>
+
+          <div class="staff-description">
+            Acesso total ao sistema, aluguéis de quadra, histórico de aulas,
+            torneios e gestão de perfis.
+          </div>
+
+          <div class="team-card-footer">
+            <span class="staff-status">
+              {{ admin.active ? 'Acesso ativo' : 'Inativo' }}
+            </span>
+
+            <div class="staff-actions">
+              <Button
+                icon="pi pi-user"
+                severity="secondary"
+                text
+                rounded
+                size="small"
+                aria-label="Ver perfil e alterar tipo de perfil"
+                v-tooltip.top="'Ver perfil e alterar tipo de perfil'"
+                @click.stop="emit('openAdminProfile', admin)"
+              />
+            </div>
+          </div>
+        </article>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -381,6 +495,18 @@ function confirmRemoveCoordinator(coordinator: CoordinatorAccount) {
 
 .coordinator-avatar {
   background: linear-gradient(135deg, #4b3f72, #2b2447);
+}
+
+.admin-avatar {
+  background: linear-gradient(135deg, #d9622b, #b54517);
+}
+
+.admin-tags {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+  justify-content: flex-end;
 }
 
 .staff-identity-text {
@@ -432,6 +558,11 @@ function confirmRemoveCoordinator(coordinator: CoordinatorAccount) {
 
 .coordinators-icon {
   color: #4b3f72;
+  font-size: 1.1rem;
+}
+
+.admins-icon {
+  color: var(--sun-600);
   font-size: 1.1rem;
 }
 </style>

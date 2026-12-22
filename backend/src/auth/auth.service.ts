@@ -24,6 +24,7 @@ import { RegisterDto } from './dto/register.dto.js';
 import { ChangePasswordDto } from './dto/change-password.dto.js';
 import { AdminResetPasswordDto } from './dto/admin-reset-password.dto.js';
 import { AdminUpdateEmailDto } from './dto/admin-update-email.dto.js';
+import { AdminUpdateRoleDto } from './dto/admin-update-role.dto.js';
 import { CreateCoachDto } from './dto/create-coach.dto.js';
 import { CreateCoordinatorDto } from './dto/create-coordinator.dto.js';
 import { GoogleRegisterDto } from './dto/google-register.dto.js';
@@ -451,6 +452,125 @@ export class AuthService {
     return { userId: user._id.toString(), role: user.role };
   }
 
+  async adminUpdateUserRole(
+    userId: string,
+    dto: AdminUpdateRoleDto,
+    actingUserId: string,
+  ) {
+    if (!isValidObjectId(userId)) {
+      throw new BadRequestException('ID de usuário inválido.');
+    }
+    if (userId === actingUserId) {
+      throw new BadRequestException(
+        'Você não pode alterar o seu próprio tipo de perfil.',
+      );
+    }
+
+    const user = await this.userModel.findById(userId).exec();
+    if (!user) {
+      throw new NotFoundException('Usuário não encontrado.');
+    }
+    if (user.role === dto.role) {
+      throw new BadRequestException(
+        'Este usuário já possui o perfil selecionado.',
+      );
+    }
+    if (!user.active && dto.role === UserRole.ADMIN) {
+      throw new BadRequestException(
+        'Ative a conta do usuário antes de torná-lo administrador.',
+      );
+    }
+
+    if (user.role === UserRole.ADMIN && dto.role !== UserRole.ADMIN) {
+      const otherActiveAdmins = await this.userModel
+        .countDocuments({
+          role: UserRole.ADMIN,
+          active: true,
+          _id: { $ne: user._id },
+        })
+        .exec();
+      if (otherActiveAdmins === 0) {
+        throw new BadRequestException(
+          'Não é possível alterar o perfil do único administrador ativo do sistema.',
+        );
+      }
+    }
+
+    const previousRole = user.role;
+
+    if (dto.role === UserRole.STUDENT) {
+      let existingStudent: StudentDocument | null = null;
+      if (user.student) {
+        existingStudent = await this.studentModel.findById(user.student).exec();
+      }
+      if (!existingStudent && user.email) {
+        existingStudent = await this.studentModel
+          .findOne({ email: new RegExp(`^${this.escapeRegex(user.email)}$`, 'i') })
+          .exec();
+      }
+
+      if (existingStudent) {
+        let changed = false;
+        const nextPhone = dto.phone?.trim();
+        if (!existingStudent.phone?.trim() && nextPhone) {
+          existingStudent.phone = nextPhone;
+          changed = true;
+        }
+        if (!existingStudent.gender && dto.gender) {
+          existingStudent.gender = dto.gender;
+          changed = true;
+        }
+        if (dto.level) {
+          existingStudent.level = dto.level;
+          changed = true;
+        }
+        if (!existingStudent.active && user.active) {
+          existingStudent.active = true;
+          changed = true;
+        }
+        if (changed) {
+          await existingStudent.save();
+        }
+        user.student = existingStudent._id;
+      } else {
+        const phone = dto.phone?.trim() ?? '';
+        if (!phone) {
+          throw new BadRequestException(
+            'Informe o celular/WhatsApp para converter este usuário em aluno.',
+          );
+        }
+        if (!dto.gender) {
+          throw new BadRequestException(
+            'Informe o sexo para converter este usuário em aluno.',
+          );
+        }
+        const createdStudent = await new this.studentModel({
+          name: user.name,
+          phone,
+          email: user.email,
+          level: dto.level ?? StudentLevel.INICIANTE,
+          gender: dto.gender,
+          notes: '',
+          active: user.active,
+        }).save();
+        user.student = createdStudent._id;
+      }
+    } else {
+      user.student = null;
+    }
+
+    user.role = dto.role;
+    user.tokenVersion = (user.tokenVersion ?? 0) + 1;
+    await user.save();
+
+    return {
+      userId: user._id.toString(),
+      role: user.role,
+      previousRole,
+      studentId: user.student ? user.student.toString() : null,
+    };
+  }
+
   async adminGetUserProfile(userId: string) {
     if (!isValidObjectId(userId)) {
       throw new BadRequestException('ID de usuário inválido.');
@@ -460,16 +580,18 @@ export class AuthService {
     if (!user) {
       throw new NotFoundException('Usuário não encontrado.');
     }
-    if (user.role === UserRole.ADMIN) {
-      throw new BadRequestException(
-        'Para alterar sua própria senha de administrador, use o menu "Meu Perfil".',
-      );
+
+    let existingStudent: StudentDocument | null = null;
+    if (user.student) {
+      existingStudent = await this.studentModel.findById(user.student).exec();
+    } else if (user.email) {
+      existingStudent = await this.studentModel
+        .findOne({ email: new RegExp(`^${this.escapeRegex(user.email)}$`, 'i') })
+        .exec();
     }
 
-    let student: StudentDocument | null = null;
-    if (user.role === UserRole.STUDENT && user.student) {
-      student = await this.studentModel.findById(user.student).exec();
-    }
+    const student =
+      user.role === UserRole.STUDENT ? existingStudent : null;
 
     return {
       userId: user._id.toString(),
@@ -483,6 +605,7 @@ export class AuthService {
       hasAccount: true,
       hasPassword: user.hasPassword !== false,
       googleLinked: Boolean(user.googleId),
+      hasStudentRecord: Boolean(existingStudent),
       student: student
         ? {
             _id: student._id.toString(),
@@ -539,12 +662,7 @@ export class AuthService {
     const normalizedEmail = (student.email ?? '').trim().toLowerCase();
     let user = await this.userModel.findOne({ student: student._id }).exec();
     if (!user && normalizedEmail) {
-      const userByEmail = await this.userModel
-        .findOne({ email: normalizedEmail })
-        .exec();
-      if (userByEmail && userByEmail.role === UserRole.STUDENT) {
-        user = userByEmail;
-      }
+      user = await this.userModel.findOne({ email: normalizedEmail }).exec();
     }
 
     return {
@@ -552,11 +670,12 @@ export class AuthService {
       studentId: student._id.toString(),
       name: student.name,
       email: user?.email ?? normalizedEmail,
-      role: UserRole.STUDENT,
+      role: user?.role ?? UserRole.STUDENT,
       active: student.active,
       hasAccount: Boolean(user),
       hasPassword: user ? user.hasPassword !== false : false,
       googleLinked: Boolean(user?.googleId),
+      hasStudentRecord: true,
       student: {
         _id: student._id.toString(),
         name: student.name,
@@ -757,6 +876,21 @@ export class AuthService {
         'A confirmação da nova senha não confere.',
       );
     }
+  }
+
+  async listAdmins() {
+    const admins = await this.userModel
+      .find({ role: UserRole.ADMIN })
+      .sort({ name: 1 })
+      .exec();
+
+    return admins.map((admin) => ({
+      id: admin._id.toString(),
+      name: admin.name,
+      email: admin.email,
+      role: admin.role,
+      active: admin.active,
+    }));
   }
 
   async listCoaches() {

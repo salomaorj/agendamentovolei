@@ -4,6 +4,8 @@ import type {
   AdminEnrollPlayerPayload,
   AdminResetPasswordResponse,
   AdminUpdateEmailResponse,
+  AdminUpdateRolePayload,
+  AdminUpdateRoleResponse,
   AuthResponse,
   AuthUser,
   Booking,
@@ -172,6 +174,10 @@ export const authApi = {
     );
     return data;
   },
+  async listAdmins(): Promise<CoachAccount[]> {
+    const { data } = await api.get<CoachAccount[]>('/auth/admins');
+    return data;
+  },
   async listCoaches(): Promise<CoachAccount[]> {
     const { data } = await api.get<CoachAccount[]>('/auth/coaches');
     return data;
@@ -212,6 +218,16 @@ export const authApi = {
     const { data } = await api.get<AdminAccountProfile>(
       `/auth/users/${userId}/profile`,
       { signal },
+    );
+    return data;
+  },
+  async adminUpdateUserRole(
+    userId: string,
+    payload: AdminUpdateRolePayload,
+  ): Promise<AdminUpdateRoleResponse> {
+    const { data } = await api.patch<AdminUpdateRoleResponse>(
+      `/auth/users/${userId}/role`,
+      payload,
     );
     return data;
   },

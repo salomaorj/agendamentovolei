@@ -12,7 +12,9 @@ import {
   extractErrorMessage,
   isRequestCanceled,
 } from '../../services/api';
-import type { AdminAccountProfile, Student } from '../../types';
+import { useAuth } from '../../composables/useAuth';
+import type { AdminAccountProfile, Student, UserRole } from '../../types';
+import UserRoleSelectorCard from './UserRoleSelectorCard.vue';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -23,9 +25,11 @@ const { student, active } = defineProps<{
 
 const emit = defineEmits<{
   emailUpdated: [email: string];
+  roleChanged: [payload: { previousRole: UserRole; nextRole: UserRole }];
 }>();
 
 const toast = useToast();
+const { state: authState } = useAuth();
 
 const loadingProfile = shallowRef(false);
 const profile = shallowRef<AdminAccountProfile | null>(null);
@@ -47,6 +51,10 @@ const passwordForm = reactive({
 
 const effectiveEmail = computed(
   () => profile.value?.email ?? student.email ?? '',
+);
+
+const isSelf = computed(() =>
+  Boolean(profile.value?.userId && profile.value.userId === authState.user?.id),
 );
 
 const isGoogleLinked = computed(() => Boolean(profile.value?.googleLinked));
@@ -220,7 +228,11 @@ async function handleResetPassword() {
     passwordForm.newPassword = '';
     passwordForm.confirmPassword = '';
 
-    if (profile.value) {
+    if (res.accountCreated) {
+      const reloaded = await authApi.getAdminStudentProfile(student._id);
+      profile.value = reloaded;
+      emailInput.value = reloaded.email ?? emailInput.value;
+    } else if (profile.value) {
       profile.value = {
         ...profile.value,
         hasAccount: true,
@@ -232,6 +244,16 @@ async function handleResetPassword() {
   } finally {
     savingPassword.value = false;
   }
+}
+
+function handleRoleChanged(payload: {
+  previousRole: UserRole;
+  nextRole: UserRole;
+}) {
+  if (profile.value) {
+    profile.value = { ...profile.value, role: payload.nextRole };
+  }
+  emit('roleChanged', payload);
 }
 </script>
 
@@ -267,6 +289,15 @@ async function handleResetPassword() {
     </div>
 
     <template v-else>
+      <UserRoleSelectorCard
+        :user-id="profile?.userId ?? null"
+        :user-name="student.name"
+        :current-role="profile?.role ?? 'student'"
+        :has-student-record="true"
+        :is-self="isSelf"
+        @role-changed="handleRoleChanged"
+      />
+
       <!-- Email Update Card -->
       <div class="admin-action-card">
         <div class="admin-action-header">

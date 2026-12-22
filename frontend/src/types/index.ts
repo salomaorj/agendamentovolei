@@ -62,6 +62,7 @@ export interface AdminAccountProfile {
   hasAccount: boolean;
   hasPassword: boolean;
   googleLinked: boolean;
+  hasStudentRecord?: boolean;
   student: {
     _id: string;
     name: string;
@@ -72,6 +73,20 @@ export interface AdminAccountProfile {
     notes: string;
     active: boolean;
   } | null;
+}
+
+export interface AdminUpdateRolePayload {
+  role: UserRole;
+  phone?: string;
+  level?: StudentLevel;
+  gender?: StudentGender;
+}
+
+export interface AdminUpdateRoleResponse {
+  userId: string;
+  role: UserRole;
+  previousRole: UserRole;
+  studentId: string | null;
 }
 
 export interface AdminResetPasswordResponse {

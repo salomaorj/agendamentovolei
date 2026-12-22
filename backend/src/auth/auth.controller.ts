@@ -17,6 +17,7 @@ import { GoogleRegisterDto } from './dto/google-register.dto.js';
 import { ChangePasswordDto } from './dto/change-password.dto.js';
 import { AdminResetPasswordDto } from './dto/admin-reset-password.dto.js';
 import { AdminUpdateEmailDto } from './dto/admin-update-email.dto.js';
+import { AdminUpdateRoleDto } from './dto/admin-update-role.dto.js';
 import { CreateCoachDto } from './dto/create-coach.dto.js';
 import { CreateCoordinatorDto } from './dto/create-coordinator.dto.js';
 import { UpdateWhatsAppNotificationsDto } from './dto/update-whatsapp-notifications.dto.js';
@@ -137,6 +138,22 @@ export class AuthController {
     return this.authService.adminGetUserProfile(id);
   }
 
+  @Patch('users/:id/role')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.ADMIN)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary:
+      '[Admin] Altera o tipo de perfil de qualquer usuário (admin, coach, coordinator ou student)',
+  })
+  adminUpdateUserRole(
+    @Param('id') id: string,
+    @Body() dto: AdminUpdateRoleDto,
+    @CurrentUser() user: AuthJwtPayload,
+  ) {
+    return this.authService.adminUpdateUserRole(id, dto, user.sub);
+  }
+
   @Patch('users/:id/promote-admin')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(UserRole.ADMIN)
@@ -222,6 +239,17 @@ export class AuthController {
     @Body() dto: AdminUpdateEmailDto,
   ) {
     return this.authService.adminUpdateStudentEmail(studentId, dto);
+  }
+
+  @Get('admins')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.ADMIN)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: '[Admin] Lista contas de administradores cadastradas',
+  })
+  listAdmins() {
+    return this.authService.listAdmins();
   }
 
   @Get('coaches')

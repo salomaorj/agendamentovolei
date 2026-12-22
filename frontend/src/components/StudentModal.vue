@@ -15,6 +15,7 @@ import {
   type Student,
   type StudentGender,
   type StudentLevel,
+  type UserRole,
 } from '../types';
 import StudentAccessManagementSection from './students/StudentAccessManagementSection.vue';
 
@@ -27,6 +28,7 @@ const { student } = defineProps<{
 const emit = defineEmits<{
   saved: [student: Student];
   emailUpdated: [email: string];
+  roleChanged: [payload: { previousRole: UserRole; nextRole: UserRole }];
 }>();
 
 const toast = useToast();
@@ -141,6 +143,15 @@ async function handleSubmit() {
     saving.value = false;
   }
 }
+function handleRoleChanged(payload: {
+  previousRole: UserRole;
+  nextRole: UserRole;
+}) {
+  emit('roleChanged', payload);
+  if (payload.nextRole !== 'student') {
+    visible.value = false;
+  }
+}
 </script>
 
 <template>
@@ -246,6 +257,7 @@ async function handleSubmit() {
         :student="student"
         :active="visible"
         @email-updated="emit('emailUpdated', $event)"
+        @role-changed="handleRoleChanged"
       />
     </div>
 

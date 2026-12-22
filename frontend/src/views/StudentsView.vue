@@ -41,7 +41,7 @@ const route = useRoute();
 const router = useRouter();
 const toast = useToast();
 const confirm = useConfirm();
-const { isAdmin } = useAuth();
+const { state: authState, isAdmin } = useAuth();
 
 const activeTab = shallowRef<'students' | 'coaches'>(
   route.query.tab === 'coaches' ? 'coaches' : 'students',
@@ -75,9 +75,11 @@ watch(activeTab, (tab) => {
 const students = shallowRef<Student[]>([]);
 const coaches = shallowRef<CoachAccount[]>([]);
 const coordinators = shallowRef<CoordinatorAccount[]>([]);
+const admins = shallowRef<CoachAccount[]>([]);
 const loadingStudents = shallowRef(true);
 const loadingCoaches = shallowRef(true);
 const loadingCoordinators = shallowRef(false);
+const loadingAdmins = shallowRef(false);
 
 const searchTerm = shallowRef('');
 const filterLevel = shallowRef<string | null>(null);
@@ -112,14 +114,32 @@ function openCoordinatorProfile(coordinator: CoordinatorAccount) {
   profileModalVisible.value = true;
 }
 
+function openAdminProfile(admin: CoachAccount) {
+  if (!isAdmin.value) return;
+  profileTarget.value = { kind: 'admin', account: admin };
+  profileModalLoaded.value = true;
+  profileModalVisible.value = true;
+}
+
 function handleProfileEmailUpdated(role: UserRole) {
-  if (role === 'coach') {
+  if (role === 'admin') {
+    void fetchAdmins();
+  } else if (role === 'coach') {
     void fetchCoaches();
   } else if (role === 'coordinator') {
     void fetchCoordinators();
   } else {
     void fetchStudents();
   }
+}
+
+function handleUserRoleChanged() {
+  void Promise.all([
+    fetchStudents(),
+    fetchCoaches(),
+    fetchCoordinators(),
+    fetchAdmins(),
+  ]);
 }
 
 const activeFilterOptions = [
@@ -261,11 +281,29 @@ function confirmDeleteStudent(student: Student) {
   });
 }
 
+async function fetchAdmins() {
+  if (!isAdmin.value) return;
+  loadingAdmins.value = true;
+  try {
+    admins.value = await authApi.listAdmins();
+  } catch (err) {
+    toast.add({
+      severity: 'error',
+      summary: 'Erro ao carregar administradores',
+      detail: extractErrorMessage(err),
+      life: 4000,
+    });
+  } finally {
+    loadingAdmins.value = false;
+  }
+}
+
 onMounted(() => {
   fetchStudents();
   fetchCoaches();
   if (isAdmin.value) {
     fetchCoordinators();
+    fetchAdmins();
   }
 });
 </script>
@@ -514,13 +552,17 @@ onMounted(() => {
       v-else
       :coaches="coaches"
       :coordinators="coordinators"
+      :admins="admins"
       :loading-coaches="loadingCoaches"
       :loading-coordinators="loadingCoordinators"
+      :loading-admins="loadingAdmins"
       :is-admin="isAdmin"
+      :current-user-id="authState.user?.id ?? null"
       @open-create-coach="coachModalVisible = true"
       @open-create-coordinator="coordinatorModalVisible = true"
       @open-coach-profile="openCoachProfile"
       @open-coordinator-profile="openCoordinatorProfile"
+      @open-admin-profile="openAdminProfile"
       @coaches-changed="fetchCoaches"
       @coordinators-changed="fetchCoordinators"
     />
@@ -531,6 +573,7 @@ onMounted(() => {
       :student="editingStudent"
       @saved="fetchStudents"
       @email-updated="fetchStudents"
+      @role-changed="handleUserRoleChanged"
     />
 
     <CoachesModal
@@ -551,7 +594,7 @@ onMounted(() => {
       :target="profileTarget"
       @edit-student="openEditStudent"
       @email-updated="handleProfileEmailUpdated"
-      @promoted="handleProfileEmailUpdated"
+      @role-changed="handleUserRoleChanged"
     />
   </section>
 </template>

@@ -34,6 +34,7 @@ describe('AuthService (Google OAuth)', () => {
   class MockUserModel {
     static findOne = vi.fn();
     static findById = vi.fn();
+    static countDocuments = vi.fn();
 
     _id = userId;
     name: string;
@@ -44,6 +45,7 @@ describe('AuthService (Google OAuth)', () => {
     role: UserRole;
     student: Types.ObjectId | null;
     active: boolean;
+    tokenVersion: number;
 
     constructor(data: Record<string, unknown>) {
       this.name = typeof data.name === 'string' ? data.name : '';
@@ -54,6 +56,7 @@ describe('AuthService (Google OAuth)', () => {
       this.role = (data.role as UserRole) ?? UserRole.STUDENT;
       this.student = (data.student as Types.ObjectId | null) ?? null;
       this.active = data.active !== false;
+      this.tokenVersion = Number(data.tokenVersion ?? 0);
     }
 
     save = vi.fn().mockImplementation(async () => {
@@ -67,6 +70,7 @@ describe('AuthService (Google OAuth)', () => {
         role: this.role,
         student: this.student,
         active: this.active,
+        tokenVersion: this.tokenVersion,
       });
       return this;
     });
@@ -727,5 +731,202 @@ describe('AuthService (Google OAuth)', () => {
         (await validate(plainToInstance(GoogleRegisterDto, googlePayload))).length,
       ).toBeGreaterThan(0);
     }
+  });
+
+  it('deve alterar perfil de professor para recepção e incrementar tokenVersion', async () => {
+    const coachDoc = {
+      _id: userId,
+      name: 'Prof. Marcos',
+      email: 'marcos@volei.com',
+      role: UserRole.COACH,
+      student: null as Types.ObjectId | null,
+      active: true,
+      tokenVersion: 2,
+      save: vi.fn().mockResolvedValue(undefined),
+    };
+    const actingAdminId = new Types.ObjectId();
+
+    MockUserModel.findById.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue(coachDoc),
+    });
+
+    const result = await service.adminUpdateUserRole(
+      userId.toString(),
+      { role: UserRole.COORDINATOR },
+      actingAdminId.toString(),
+    );
+
+    expect(result).toEqual({
+      userId: userId.toString(),
+      role: UserRole.COORDINATOR,
+      previousRole: UserRole.COACH,
+      studentId: null,
+    });
+    expect(coachDoc.role).toBe(UserRole.COORDINATOR);
+    expect(coachDoc.tokenVersion).toBe(3);
+    expect(coachDoc.save).toHaveBeenCalledTimes(1);
+  });
+
+  it('deve converter professor para aluno criando cadastro quando não existir e exigir telefone/sexo', async () => {
+    const actingAdminId = new Types.ObjectId();
+    const coachDoc = {
+      _id: userId,
+      name: 'Prof. Carla',
+      email: 'carla@volei.com',
+      role: UserRole.COACH,
+      student: null as Types.ObjectId | null,
+      active: true,
+      tokenVersion: 0,
+      save: vi.fn().mockResolvedValue(undefined),
+    };
+
+    MockUserModel.findById.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue(coachDoc),
+    });
+    MockStudentModel.findOne.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue(null),
+    });
+
+    await expect(
+      service.adminUpdateUserRole(
+        userId.toString(),
+        { role: UserRole.STUDENT },
+        actingAdminId.toString(),
+      ),
+    ).rejects.toThrow(BadRequestException);
+
+    MockUserModel.findById.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue(coachDoc),
+    });
+    MockStudentModel.findOne.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue(null),
+    });
+
+    const res = await service.adminUpdateUserRole(
+      userId.toString(),
+      {
+        role: UserRole.STUDENT,
+        phone: '(21) 99999-8888',
+        level: StudentLevel.INTERMEDIARIO,
+        gender: StudentGender.FEMININO,
+      },
+      actingAdminId.toString(),
+    );
+
+    expect(savedStudentDocs).toHaveLength(1);
+    expect(savedStudentDocs[0]).toMatchObject({
+      name: 'Prof. Carla',
+      email: 'carla@volei.com',
+      phone: '(21) 99999-8888',
+      level: StudentLevel.INTERMEDIARIO,
+      gender: StudentGender.FEMININO,
+      active: true,
+    });
+    expect(res).toEqual({
+      userId: userId.toString(),
+      role: UserRole.STUDENT,
+      previousRole: UserRole.COACH,
+      studentId: studentId.toString(),
+    });
+    expect(coachDoc.student).toEqual(studentId);
+    expect(coachDoc.tokenVersion).toBe(1);
+  });
+
+  it('deve reutilizar cadastro de aluno existente por e-mail ao converter para aluno', async () => {
+    const actingAdminId = new Types.ObjectId();
+    const existingStudent = {
+      _id: studentId,
+      name: 'Carla',
+      email: 'carla@volei.com',
+      phone: '(21) 98888-7777',
+      level: StudentLevel.AVANCADO,
+      gender: StudentGender.FEMININO,
+      active: false,
+      save: vi.fn().mockResolvedValue(undefined),
+    };
+    const coachDoc = {
+      _id: userId,
+      name: 'Carla',
+      email: 'carla@volei.com',
+      role: UserRole.COACH,
+      student: null as Types.ObjectId | null,
+      active: true,
+      tokenVersion: 0,
+      save: vi.fn().mockResolvedValue(undefined),
+    };
+
+    MockUserModel.findById.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue(coachDoc),
+    });
+    MockStudentModel.findOne.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue(existingStudent),
+    });
+
+    const res = await service.adminUpdateUserRole(
+      userId.toString(),
+      { role: UserRole.STUDENT },
+      actingAdminId.toString(),
+    );
+
+    expect(savedStudentDocs).toHaveLength(0);
+    expect(existingStudent.active).toBe(true);
+    expect(existingStudent.save).toHaveBeenCalledTimes(1);
+    expect(res.studentId).toBe(studentId.toString());
+    expect(coachDoc.role).toBe(UserRole.STUDENT);
+  });
+
+  it('deve bloquear auto-alteração de perfil e alteração do único administrador ativo', async () => {
+    const actingAdminId = new Types.ObjectId();
+
+    await expect(
+      service.adminUpdateUserRole(
+        actingAdminId.toString(),
+        { role: UserRole.COACH },
+        actingAdminId.toString(),
+      ),
+    ).rejects.toThrow(BadRequestException);
+
+    const targetAdminDoc = {
+      _id: userId,
+      name: 'Outro Admin',
+      email: 'admin2@volei.com',
+      role: UserRole.ADMIN,
+      student: null as Types.ObjectId | null,
+      active: true,
+      tokenVersion: 1,
+      save: vi.fn().mockResolvedValue(undefined),
+    };
+
+    MockUserModel.findById.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue(targetAdminDoc),
+    });
+    MockUserModel.countDocuments.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue(0),
+    });
+
+    await expect(
+      service.adminUpdateUserRole(
+        userId.toString(),
+        { role: UserRole.COACH },
+        actingAdminId.toString(),
+      ),
+    ).rejects.toThrow(BadRequestException);
+
+    MockUserModel.findById.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue(targetAdminDoc),
+    });
+    MockUserModel.countDocuments.mockReturnValueOnce({
+      exec: vi.fn().mockResolvedValue(1),
+    });
+
+    const res = await service.adminUpdateUserRole(
+      userId.toString(),
+      { role: UserRole.COACH },
+      actingAdminId.toString(),
+    );
+
+    expect(res.role).toBe(UserRole.COACH);
+    expect(res.previousRole).toBe(UserRole.ADMIN);
+    expect(targetAdminDoc.tokenVersion).toBe(2);
   });
 });
