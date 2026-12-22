@@ -5,6 +5,7 @@ import DataTable from 'primevue/datatable';
 import Column from 'primevue/column';
 import InputText from 'primevue/inputtext';
 import Select from 'primevue/select';
+import MultiSelect from 'primevue/multiselect';
 import DatePicker from 'primevue/datepicker';
 import Button from 'primevue/button';
 import Tag from 'primevue/tag';
@@ -72,8 +73,8 @@ const tableFirst = shallowRef(0);
 
 const searchTerm = shallowRef('');
 const filterCourtId = shallowRef<string | null>(null);
-const filterLevel = shallowRef<ClassLevel | null>(null);
-const filterStatus = shallowRef<BookingStatus | null>(null);
+const filterLevels = shallowRef<ClassLevel[]>([]);
+const filterStatuses = shallowRef<BookingStatus[]>([]);
 const filterDate = shallowRef<Date | null>(null);
 
 const cancelModalVisible = shallowRef(false);
@@ -130,26 +131,43 @@ const statusOptions: { label: string; value: BookingStatus }[] = [
 
 const filteredBookings = computed(() => {
   const q = searchTerm.value.trim().toLowerCase();
-  const matched = !q
-    ? bookings.value
-    : bookings.value.filter((b) => {
-        const coach = b.coachName?.toLowerCase() ?? '';
-        const notes = b.notes?.toLowerCase() ?? '';
-        const reason = b.cancellationReason?.toLowerCase() ?? '';
-        const level = b.classLevel?.toLowerCase() ?? '';
-        const classType = (b.classType || 'Aula').toLowerCase();
-        const studentMatch = (b.students ?? []).some((s) =>
-          s.name.toLowerCase().includes(q),
-        );
-        return (
-          studentMatch ||
-          coach.includes(q) ||
-          notes.includes(q) ||
-          reason.includes(q) ||
-          level.includes(q) ||
-          classType.includes(q)
-        );
-      });
+  const levelSet =
+    filterLevels.value.length > 0 ? new Set(filterLevels.value) : null;
+  const statusSet =
+    filterStatuses.value.length > 0 ? new Set(filterStatuses.value) : null;
+
+  const matched =
+    !q && !levelSet && !statusSet
+      ? bookings.value
+      : bookings.value.filter((b) => {
+          if (
+            levelSet &&
+            !levelSet.has((b.classLevel || 'Iniciante') as ClassLevel)
+          ) {
+            return false;
+          }
+          if (statusSet && !statusSet.has(b.status)) {
+            return false;
+          }
+          if (!q) return true;
+
+          const coach = b.coachName?.toLowerCase() ?? '';
+          const notes = b.notes?.toLowerCase() ?? '';
+          const reason = b.cancellationReason?.toLowerCase() ?? '';
+          const level = b.classLevel?.toLowerCase() ?? '';
+          const classType = (b.classType || 'Aula').toLowerCase();
+          const studentMatch = (b.students ?? []).some((s) =>
+            s.name.toLowerCase().includes(q),
+          );
+          return (
+            studentMatch ||
+            coach.includes(q) ||
+            notes.includes(q) ||
+            reason.includes(q) ||
+            level.includes(q) ||
+            classType.includes(q)
+          );
+        });
 
   return sortBookingsForPeriod(
     matched,
@@ -169,8 +187,6 @@ async function fetchBookings() {
       startDate?: string;
       endDate?: string;
       courtId?: string;
-      classLevel?: ClassLevel;
-      status?: BookingStatus;
     } = {};
 
     if (filterDate.value) {
@@ -183,12 +199,6 @@ async function fetchBookings() {
 
     if (filterCourtId.value) {
       params.courtId = filterCourtId.value;
-    }
-    if (filterLevel.value) {
-      params.classLevel = filterLevel.value;
-    }
-    if (filterStatus.value) {
-      params.status = filterStatus.value;
     }
 
     const result = await bookingsApi.list(params, controller.signal);
@@ -220,8 +230,8 @@ async function fetchCourts() {
 function clearFilters() {
   searchTerm.value = '';
   filterCourtId.value = null;
-  filterLevel.value = null;
-  filterStatus.value = null;
+  filterLevels.value = [];
+  filterStatuses.value = [];
   filterDate.value = null;
   setPeriodMode('upcoming');
 }
@@ -334,12 +344,12 @@ watch(
   },
 );
 
-watch([periodMode, filterCourtId, filterLevel, filterStatus, filterDate], () => {
+watch([periodMode, filterCourtId, filterDate], () => {
   tableFirst.value = 0;
   fetchBookings();
 });
 
-watch(searchTerm, () => {
+watch([searchTerm, filterLevels, filterStatuses], () => {
   tableFirst.value = 0;
 });
 
@@ -439,25 +449,31 @@ onBeforeUnmount(() => {
           class="filter-court"
         />
 
-        <Select
+        <MultiSelect
           id="bookings-filter-level"
-          v-model="filterLevel"
+          v-model="filterLevels"
           :options="CLASS_LEVELS"
-          aria-label="Filtrar por nível da turma"
+          aria-label="Filtrar por níveis da turma"
           placeholder="Todos os níveis"
-          showClear
+          :max-selected-labels="1"
+          selected-items-label="{0} níveis selecionados"
+          :show-toggle-all="false"
+          show-clear
           class="filter-level"
         />
 
-        <Select
+        <MultiSelect
           id="bookings-filter-status"
-          v-model="filterStatus"
+          v-model="filterStatuses"
           :options="statusOptions"
-          optionLabel="label"
-          optionValue="value"
+          option-label="label"
+          option-value="value"
           aria-label="Filtrar por status da aula"
           placeholder="Todos os status"
-          showClear
+          :max-selected-labels="1"
+          selected-items-label="{0} status selecionados"
+          :show-toggle-all="false"
+          show-clear
           class="filter-status"
         />
 
@@ -477,8 +493,8 @@ onBeforeUnmount(() => {
           v-if="
             searchTerm ||
             filterCourtId ||
-            filterLevel ||
-            filterStatus ||
+            filterLevels.length > 0 ||
+            filterStatuses.length > 0 ||
             filterDate ||
             periodMode === 'past'
           "
@@ -841,11 +857,11 @@ onBeforeUnmount(() => {
 }
 
 .filter-level {
-  min-width: 175px;
+  min-width: 195px;
 }
 
 .filter-status {
-  min-width: 165px;
+  min-width: 190px;
 }
 
 .cell-row-wrap {
